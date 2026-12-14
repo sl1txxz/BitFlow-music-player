@@ -1,0 +1,77 @@
+package com.example.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.RepeatMode
+import com.example.data.model.SortOrder
+import com.example.ui.theme.AppThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "sonora_prefs")
+
+data class UserPreferences(
+    val sortOrder: SortOrder = SortOrder.DATE_MODIFIED,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val dynamicColor: Boolean = false,
+    val lastSyncMs: Long = 0L
+)
+
+class UserPreferencesRepository(private val context: Context) {
+
+    private object Keys {
+        val SORT_ORDER = stringPreferencesKey("sort_order")
+        val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
+        val REPEAT_MODE = stringPreferencesKey("repeat_mode")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val LAST_SYNC_MS = longPreferencesKey("last_sync_ms")
+    }
+
+    val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
+        UserPreferences(
+            sortOrder = SortOrder.fromName(prefs[Keys.SORT_ORDER]),
+            shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
+            repeatMode = prefs[Keys.REPEAT_MODE]?.let { name ->
+                RepeatMode.entries.firstOrNull { it.name == name }
+            } ?: RepeatMode.OFF,
+            themeMode = prefs[Keys.THEME_MODE]?.let { name ->
+                AppThemeMode.entries.firstOrNull { it.name == name }
+            } ?: AppThemeMode.DARK,
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
+            lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L
+        )
+    }
+
+    suspend fun setSortOrder(sortOrder: SortOrder) {
+        context.dataStore.edit { it[Keys.SORT_ORDER] = sortOrder.name }
+    }
+
+    suspend fun setShuffleEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHUFFLE_ENABLED] = enabled }
+    }
+
+    suspend fun setRepeatMode(repeatMode: RepeatMode) {
+        context.dataStore.edit { it[Keys.REPEAT_MODE] = repeatMode.name }
+    }
+
+    suspend fun setThemeMode(themeMode: AppThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = themeMode.name }
+    }
+
+    suspend fun setDynamicColor(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setLastSyncMs(timestampMs: Long) {
+        context.dataStore.edit { it[Keys.LAST_SYNC_MS] = timestampMs }
+    }
+}
