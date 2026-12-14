@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.data.local.SongEntity
+import com.example.data.lyrics.buildLyricsTrackKey
+import com.example.data.lyrics.parseLrc
 import com.example.data.model.SortOrder
 import com.example.data.model.sortSongs
 import com.example.data.sync.computeSyncDiff
@@ -88,5 +90,26 @@ class MusicLibraryLogicTest {
         assertTrue(updated.isFavorite)
         assertEquals(9, updated.playCount)
         assertEquals(999L, updated.lastPlayedAt)
+    }
+
+    @Test
+    fun `parseLrc parses synced timestamps in ascending order and normalizes track key`() {
+        val raw = """
+            [00:45.50]Second line
+            [00:12.25]First line
+            [01:21.000]Third line
+        """.trimIndent()
+
+        val parsed = parseLrc(raw)
+        assertEquals(3, parsed.size)
+        assertEquals(12_250L, parsed[0].timeMs)
+        assertEquals("First line", parsed[0].text)
+        assertEquals(45_500L, parsed[1].timeMs)
+        assertEquals(81_000L, parsed[2].timeMs)
+
+        assertEquals(
+            "the emptiness machine::linkin park",
+            buildLyricsTrackKey(" The Emptiness Machine ", " Linkin Park ")
+        )
     }
 }

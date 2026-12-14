@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.SonoraApplication
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.SongEntity
+import com.example.data.lyrics.LyricsContent
+import com.example.data.lyrics.LyricsSource
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.RepeatMode
@@ -25,7 +27,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MusicLibraryUiState(
@@ -47,10 +52,20 @@ data class MusicLibraryUiState(
     val dynamicColor: Boolean = false
 )
 
+data class LyricsUiState(
+    val queryTitle: String = "",
+    val queryArtist: String = "",
+    val selectedSource: LyricsSource = LyricsSource.AUTO,
+    val lyricsContent: LyricsContent? = null,
+    val isFetching: Boolean = false,
+    val errorMessage: String? = null
+)
+
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as SonoraApplication
     private val repository = app.musicRepository
+    private val lyricsRepository = app.lyricsRepository
     private val prefsRepository = app.preferencesRepository
     private val playbackController = app.playbackController
 
@@ -58,6 +73,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSyncing = MutableStateFlow(false)
     private val _hasPermission = MutableStateFlow(repository.hasAudioPermission())
     private val _lastSyncResult = MutableStateFlow<SyncResult?>(null)
+
+    private val _lyricsState = MutableStateFlow(LyricsUiState())
+    val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
     private val _events = MutableSharedFlow<String>()
     val events: SharedFlow<String> = _events.asSharedFlow()
@@ -118,8 +136,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playbackController.connect()
         viewModelScope.launch {
             prefsRepository.preferencesFlow.collect { prefs ->
-                playbackController.applyInitialModes(prefs.shuffleEnabled, prefs.repeatMode)
+                playbackController.applyInitialPreferences(
+                    shuffleEnabled = prefs.shuffleEnabled,
+                    repeatMode = prefs.repeatMode,
+                    speed = prefs.playbackSpeed,
+                    pitch = prefs.playbackPitch
+                )
             }
+        }
+        viewModelScope.launch {
+            playbackController.playbackErrors.collect { err ->
+                _events.emit(err)
+            }
+        }
+        viewModelScope.launch {
+            playbackController.state
+                .map { it.currentSong }
+                .distinctUntilChanged { a, b -> a?.id == b?.id }
+                .collect { song ->
+                    if (song != null) {
+                        loadCachedOrPrefillLyricsForSong(song)
+                    }
+                }
         }
         if (repository.hasAudioPermission()) {
             syncDeviceMusic(runMediaScanner = false, silentIfNoChanges = true)
@@ -251,9 +289,130 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setRepeatMode(mode) }
     }
 
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = playbackController.setPlaybackSpeed(speed)
+        viewModelScope.launch { prefsRepository.setPlaybackSpeed(clamped) }
+    }
+
+    fun setPlaybackPitch(pitch: Float) {
+        val clamped = playbackController.setPlaybackPitch(pitch)
+        viewModelScope.launch { prefsRepository.setPlaybackPitch(clamped) }
+    }
+
+    fun resetAudioParameters() {
+        playbackController.resetPlaybackParameters()
+        viewModelScope.launch {
+            prefsRepository.setPlaybackSpeed(1.0f)
+            prefsRepository.setPlaybackPitch(1.0f)
+        }
+    }
+
     fun toggleFavorite(song: SongEntity) {
         viewModelScope.launch {
             repository.setFavorite(song.id, !song.isFavorite)
+        }
+    }
+
+    // Lyrics actions
+    fun setLyricsQueryTitle(title: String) {
+        _lyricsState.update { it.copy(queryTitle = title, errorMessage = null) }
+    }
+
+    fun setLyricsQueryArtist(artist: String) {
+        _lyricsState.update { it.copy(queryArtist = artist, errorMessage = null) }
+    }
+
+    fun setLyricsSource(source: LyricsSource) {
+        _lyricsState.update { it.copy(selectedSource = source) }
+    }
+
+    fun useCurrentTrackForLyrics() {
+        val song = playbackState.value.currentSong ?: return
+        viewModelScope.launch {
+            loadCachedOrPrefillLyricsForSong(song)
+        }
+    }
+
+    fun fetchLyrics() {
+        val state = _lyricsState.value
+        val title = state.queryTitle.trim()
+        val artist = state.queryArtist.trim()
+        if (title.isBlank()) return
+
+        val activeSong = playbackState.value.currentSong
+        val album = if (activeSong != null && activeSong.title.equals(title, ignoreCase = true)) {
+            activeSong.album
+        } else ""
+        val durationSec = if (activeSong != null && activeSong.title.equals(title, ignoreCase = true)) {
+            activeSong.durationMs / 1000L
+        } else 0L
+
+        viewModelScope.launch {
+            _lyricsState.update { it.copy(isFetching = true, errorMessage = null) }
+            val result = lyricsRepository.fetchLyrics(
+                title = title,
+                artist = artist,
+                album = album,
+                durationSec = durationSec,
+                source = state.selectedSource
+            )
+            result.fold(
+                onSuccess = { content ->
+                    _lyricsState.update {
+                        it.copy(
+                            lyricsContent = content,
+                            isFetching = false,
+                            errorMessage = null
+                        )
+                    }
+                },
+                onFailure = { error ->
+                    _lyricsState.update {
+                        it.copy(
+                            isFetching = false,
+                            errorMessage = error.message ?: "Unable to fetch lyrics."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun saveCustomLyrics(rawText: String) {
+        val state = _lyricsState.value
+        if (state.queryTitle.isBlank()) return
+        viewModelScope.launch {
+            val saved = lyricsRepository.saveCustomLyrics(
+                title = state.queryTitle,
+                artist = state.queryArtist,
+                rawText = rawText
+            )
+            _lyricsState.update {
+                it.copy(lyricsContent = saved, errorMessage = null)
+            }
+            _events.emit("Saved lyrics for \"${saved.title}\"")
+        }
+    }
+
+    fun clearCachedLyrics() {
+        val state = _lyricsState.value
+        if (state.queryTitle.isBlank()) return
+        viewModelScope.launch {
+            lyricsRepository.clearCachedLyrics(state.queryTitle, state.queryArtist)
+            _lyricsState.update { it.copy(lyricsContent = null, errorMessage = null) }
+        }
+    }
+
+    private suspend fun loadCachedOrPrefillLyricsForSong(song: SongEntity) {
+        val cleanArtist = if (song.artist.equals("Unknown Artist", ignoreCase = true)) "" else song.artist
+        val cached = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
+        _lyricsState.update {
+            it.copy(
+                queryTitle = song.title,
+                queryArtist = cleanArtist,
+                lyricsContent = cached,
+                errorMessage = null
+            )
         }
     }
 

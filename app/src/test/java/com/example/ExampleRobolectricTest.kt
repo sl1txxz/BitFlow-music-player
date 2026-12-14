@@ -9,19 +9,29 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SongEntity
+import com.example.data.lyrics.LyricsContent
+import com.example.data.lyrics.LyricsSource
+import com.example.data.lyrics.SyncedLyricLine
 import com.example.data.model.SortOrder
+import com.example.player.PlaybackService
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LyricsScreen
+import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SmartCollectionType
 import com.example.ui.screens.SongsScreen
 import com.example.ui.theme.SonoraTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -34,21 +44,22 @@ class ExampleRobolectricTest {
 
     private fun sampleSong(
         id: Long = 1L,
-        title: String = "Midnight Echoes",
+        title: String = "The Emptiness Machine",
+        artist: String = "Linkin Park",
         favorite: Boolean = false,
         playCount: Int = 0
     ) = SongEntity(
         id = id,
         uri = "content://media/external/audio/media/$id",
         title = title,
-        artist = "Nova",
-        album = "Afterglow",
+        artist = artist,
+        album = "From Zero",
         albumId = 10L,
-        albumArtist = "Nova",
-        composer = "Alex",
+        albumArtist = artist,
+        composer = "Linkin Park",
         year = 2024,
         trackNumber = 1,
-        durationMs = 210_000L,
+        durationMs = 190_000L,
         dateAddedSec = 1000L,
         dateModifiedSec = 2000L,
         sizeBytes = 4_000_000L,
@@ -120,9 +131,106 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `now playing screen shows speed and pitch sliders, lyrics button, and squiggly bar`() {
+        val song = sampleSong()
+        var lyricsOpened = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 81_000L,
+                        durationMs = 190_000L,
+                        playbackSpeed = 1.0f,
+                        playbackPitch = 1.0f
+                    ),
+                    favoriteSong = false,
+                    onCollapse = {},
+                    onOpenLyrics = { lyricsOpened = true },
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Now Playing").assertIsDisplayed()
+        composeRule.onNodeWithText("The Emptiness Machine").assertIsDisplayed()
+        composeRule.onNodeWithText("Linkin Park").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_speed_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_pitch_slider").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("now_playing_lyrics_button").performScrollTo().performClick()
+        assertTrue(lyricsOpened)
+    }
+
+    @Test
+    fun `lyrics tab supports multi-source selection and displays synced lyrics`() {
+        var selectedSource = LyricsSource.AUTO
+        var fetched = false
+        val song = sampleSong()
+
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = 15_000L,
+                        durationMs = 190_000L
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "the emptiness machine::linkin park",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = "Let you cut me open",
+                        syncedLines = listOf(
+                            SyncedLyricLine(10_000L, "Your blades are sharpened with precision"),
+                            SyncedLyricLine(25_000L, "Flashing your favorite point of view")
+                        ),
+                        sourceName = "LRCLIB"
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = selectedSource,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = { selectedSource = it },
+                    onFetchLyrics = { fetched = true },
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Your blades are sharpened with precision").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_source_lyrics_ovh").performClick()
+        assertEquals(LyricsSource.LYRICS_OVH, selectedSource)
+        composeRule.onNodeWithTag("lyrics_fetch_button").performClick()
+        assertTrue(fetched)
+    }
+
+    @Test
     fun `songs tab three-dots menu opens sort order options and selects option`() {
         var selectedSort = SortOrder.DATE_MODIFIED
-        val sample = sampleSong()
+        val sample = sampleSong(title = "Midnight Echoes", artist = "Nova")
 
         composeRule.setContent {
             SonoraTheme {
@@ -158,5 +266,30 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithText("Album artist").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("sort_option_artist").performScrollTo().performClick()
         assertEquals(SortOrder.ARTIST, selectedSort)
+    }
+
+    @Test
+    fun `playback service session context safely handles absent car connection provider`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val wrappedContext = PlaybackService.buildMediaSessionContext(context)
+        assertTrue(wrappedContext === wrappedContext.applicationContext)
+
+        val fallbackProvider = PlaybackService.CarConnectionFallbackProvider(context.contentResolver)
+        val cursor = fallbackProvider.query(
+            "content://androidx.car.app.connection".toUri(),
+            arrayOf("CarConnectionState"),
+            null,
+            null,
+            null
+        )
+        assertNotNull(cursor)
+        cursor?.use {
+            assertEquals(0, it.count)
+            assertTrue(it.getColumnIndex("CarConnectionState") >= 0)
+        }
+
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        assertNotNull(controller.get())
+        controller.destroy()
     }
 }

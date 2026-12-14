@@ -1,6 +1,6 @@
 package com.example.ui
 
-import android.net.Uri
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -19,18 +19,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -65,12 +64,12 @@ import com.example.data.local.SongEntity
 import com.example.data.sync.DeviceMusicScanner
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.screens.AlbumDetailScreen
-import com.example.ui.screens.AlbumsScreen
 import com.example.ui.screens.ArtistDetailScreen
-import com.example.ui.screens.ArtistsScreen
+import com.example.ui.screens.BrowseScreen
 import com.example.ui.screens.CollectionSongsDetailScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryAndPlaylistsScreen
+import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SmartCollectionType
@@ -80,16 +79,25 @@ import com.example.ui.theme.SonoraTheme
 object SonoraRoutes {
     const val ROUTE_HOME = "home"
     const val ROUTE_SONGS = "songs"
-    const val ROUTE_ALBUMS = "albums"
-    const val ROUTE_ARTISTS = "artists"
+    const val ROUTE_BROWSE = "browse"
+    const val ROUTE_LYRICS = "lyrics"
     const val ROUTE_LIBRARY = "library"
     const val ROUTE_ALBUM_DETAIL = "album/{albumKey}"
     const val ROUTE_ARTIST_DETAIL = "artist/{artistName}"
     const val ROUTE_SMART_COLLECTION = "collection/{type}"
     const val ROUTE_PLAYLIST_DETAIL = "playlist/{playlistId}"
 
-    fun albumDetail(albumKey: String): String = "album/${Uri.encode(albumKey)}"
-    fun artistDetail(artistName: String): String = "artist/${Uri.encode(artistName)}"
+    fun encodeArg(value: String): String =
+        Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+
+    fun decodeArg(encoded: String): String = try {
+        String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+    } catch (_: Throwable) {
+        encoded
+    }
+
+    fun albumDetail(albumKey: String): String = "album/${encodeArg(albumKey)}"
+    fun artistDetail(artistName: String): String = "artist/${encodeArg(artistName)}"
     fun smartCollection(type: SmartCollectionType): String = "collection/${type.name}"
     fun playlistDetail(playlistId: Long): String = "playlist/$playlistId"
 }
@@ -118,18 +126,18 @@ private val topLevelDestinations = listOf(
         testTag = "nav_songs"
     ),
     TopLevelDestination(
-        route = SonoraRoutes.ROUTE_ALBUMS,
-        label = "Albums",
+        route = SonoraRoutes.ROUTE_BROWSE,
+        label = "Browse",
         selectedIcon = Icons.Rounded.Album,
         unselectedIcon = Icons.Outlined.Album,
-        testTag = "nav_albums"
+        testTag = "nav_browse"
     ),
     TopLevelDestination(
-        route = SonoraRoutes.ROUTE_ARTISTS,
-        label = "Artists",
-        selectedIcon = Icons.Rounded.Person,
-        unselectedIcon = Icons.Outlined.Person,
-        testTag = "nav_artists"
+        route = SonoraRoutes.ROUTE_LYRICS,
+        label = "Lyrics",
+        selectedIcon = Icons.Rounded.Lyrics,
+        unselectedIcon = Icons.Outlined.Lyrics,
+        testTag = "nav_lyrics"
     ),
     TopLevelDestination(
         route = SonoraRoutes.ROUTE_LIBRARY,
@@ -144,6 +152,7 @@ private val topLevelDestinations = listOf(
 fun SonoraApp(viewModel: MusicViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var nowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
@@ -196,6 +205,16 @@ fun SonoraApp(viewModel: MusicViewModel) {
         val hasMiniPlayer = playbackState.currentSong != null
         val miniPlayerHeightDp = if (hasMiniPlayer) 80.dp else 0.dp
 
+        val navigateTopLevel: (String) -> Unit = { route ->
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
 
@@ -227,22 +246,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     val selected = isTopLevelSelected(currentRoute, dest.route)
                                     NavigationBarItem(
                                         selected = selected,
-                                        onClick = {
-                                            navController.navigate(dest.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
-                                                }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
+                                        onClick = { navigateTopLevel(dest.route) },
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                                 contentDescription = dest.label
                                             )
                                         },
-                                        label = { Text(dest.label) },
+                                        label = { Text(dest.label, maxLines = 1) },
                                         modifier = Modifier.testTag(dest.testTag)
                                     )
                                 }
@@ -270,15 +281,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 val selected = isTopLevelSelected(currentRoute, dest.route)
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = {
-                                        navController.navigate(dest.route) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
+                                    onClick = { navigateTopLevel(dest.route) },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -311,15 +314,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onImportFilesClick = launchFilesPicker,
                                     onImportFolderClick = launchFolderPicker,
                                     onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
-                                    onOpenSettingsClick = {
-                                        navController.navigate(SonoraRoutes.ROUTE_LIBRARY) {
-                                            popUpTo(navController.graph.findStartDestination().id) {
-                                                saveState = true
-                                            }
-                                            launchSingleTop = true
-                                            restoreState = true
-                                        }
-                                    },
+                                    onOpenSettingsClick = { navigateTopLevel(SonoraRoutes.ROUTE_LIBRARY) },
                                     onShuffleAllClick = { viewModel.shuffleAll(uiState.songs) },
                                     onOpenSmartCollection = { type ->
                                         navController.navigate(SonoraRoutes.smartCollection(type))
@@ -353,13 +348,38 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 )
                             }
 
-                            composable(SonoraRoutes.ROUTE_ALBUMS) {
-                                AlbumsScreen(
+                            composable(SonoraRoutes.ROUTE_BROWSE) {
+                                BrowseScreen(
                                     albums = uiState.albums,
+                                    artists = uiState.artists,
                                     bottomContentPadding = contentBottomPadding,
                                     onAlbumClick = { album ->
                                         navController.navigate(SonoraRoutes.albumDetail(album.albumKey))
+                                    },
+                                    onArtistClick = { artist ->
+                                        navController.navigate(SonoraRoutes.artistDetail(artist.artistName))
                                     }
+                                )
+                            }
+
+                            composable(SonoraRoutes.ROUTE_LYRICS) {
+                                LyricsScreen(
+                                    playbackState = playbackState,
+                                    lyricsContent = lyricsState.lyricsContent,
+                                    isFetching = lyricsState.isFetching,
+                                    errorMessage = lyricsState.errorMessage,
+                                    selectedSource = lyricsState.selectedSource,
+                                    queryTitle = lyricsState.queryTitle,
+                                    queryArtist = lyricsState.queryArtist,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onQueryTitleChange = viewModel::setLyricsQueryTitle,
+                                    onQueryArtistChange = viewModel::setLyricsQueryArtist,
+                                    onSelectSource = viewModel::setLyricsSource,
+                                    onFetchLyrics = viewModel::fetchLyrics,
+                                    onUseCurrentTrack = viewModel::useCurrentTrackForLyrics,
+                                    onSeekToMs = viewModel::seekTo,
+                                    onSaveCustomLyrics = viewModel::saveCustomLyrics,
+                                    onClearLyrics = viewModel::clearCachedLyrics
                                 )
                             }
 
@@ -368,7 +388,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 arguments = listOf(navArgument("albumKey") { type = NavType.StringType })
                             ) { backStack ->
                                 val encoded = backStack.arguments?.getString("albumKey").orEmpty()
-                                val albumKey = Uri.decode(encoded)
+                                val albumKey = SonoraRoutes.decodeArg(encoded)
                                 val album = uiState.albums.firstOrNull { it.albumKey == albumKey }
                                 val albumSongs = uiState.songs.filter { "${it.album}__${it.albumId}" == albumKey }
                                 AlbumDetailScreen(
@@ -387,21 +407,13 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 )
                             }
 
-                            composable(SonoraRoutes.ROUTE_ARTISTS) {
-                                ArtistsScreen(
-                                    artists = uiState.artists,
-                                    bottomContentPadding = contentBottomPadding,
-                                    onArtistClick = { artist ->
-                                        navController.navigate(SonoraRoutes.artistDetail(artist.artistName))
-                                    }
-                                )
-                            }
-
                             composable(
                                 route = SonoraRoutes.ROUTE_ARTIST_DETAIL,
                                 arguments = listOf(navArgument("artistName") { type = NavType.StringType })
                             ) { backStack ->
-                                val artistName = Uri.decode(backStack.arguments?.getString("artistName").orEmpty())
+                                val artistName = SonoraRoutes.decodeArg(
+                                    backStack.arguments?.getString("artistName").orEmpty()
+                                )
                                 val artistSongs = uiState.songs.filter { it.artist == artistName }
                                 ArtistDetailScreen(
                                     artistName = artistName,
@@ -532,6 +544,11 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     playbackState = playbackState,
                     favoriteSong = isFavorite,
                     onCollapse = { nowPlayingExpanded = false },
+                    onOpenLyrics = {
+                        nowPlayingExpanded = false
+                        viewModel.useCurrentTrackForLyrics()
+                        navigateTopLevel(SonoraRoutes.ROUTE_LYRICS)
+                    },
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSkipNext = viewModel::skipNext,
                     onSkipPrevious = viewModel::skipPrevious,
@@ -539,6 +556,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onToggleShuffle = viewModel::toggleShuffle,
                     onCycleRepeat = viewModel::cycleRepeatMode,
                     onToggleFavorite = viewModel::toggleFavorite,
+                    onSpeedChange = viewModel::setPlaybackSpeed,
+                    onPitchChange = viewModel::setPlaybackPitch,
+                    onResetAudioParams = viewModel::resetAudioParameters,
                     onSelectQueueIndex = viewModel::skipToQueueIndex
                 )
             }
@@ -564,8 +584,10 @@ private fun isTopLevelSelected(currentRoute: String?, destRoute: String): Boolea
     return when (destRoute) {
         SonoraRoutes.ROUTE_HOME -> currentRoute == SonoraRoutes.ROUTE_HOME
         SonoraRoutes.ROUTE_SONGS -> currentRoute == SonoraRoutes.ROUTE_SONGS
-        SonoraRoutes.ROUTE_ALBUMS -> currentRoute == SonoraRoutes.ROUTE_ALBUMS || currentRoute == SonoraRoutes.ROUTE_ALBUM_DETAIL
-        SonoraRoutes.ROUTE_ARTISTS -> currentRoute == SonoraRoutes.ROUTE_ARTISTS || currentRoute == SonoraRoutes.ROUTE_ARTIST_DETAIL
+        SonoraRoutes.ROUTE_BROWSE -> currentRoute == SonoraRoutes.ROUTE_BROWSE ||
+            currentRoute == SonoraRoutes.ROUTE_ALBUM_DETAIL ||
+            currentRoute == SonoraRoutes.ROUTE_ARTIST_DETAIL
+        SonoraRoutes.ROUTE_LYRICS -> currentRoute == SonoraRoutes.ROUTE_LYRICS
         SonoraRoutes.ROUTE_LIBRARY -> currentRoute == SonoraRoutes.ROUTE_LIBRARY ||
             currentRoute == SonoraRoutes.ROUTE_SMART_COLLECTION ||
             currentRoute == SonoraRoutes.ROUTE_PLAYLIST_DETAIL

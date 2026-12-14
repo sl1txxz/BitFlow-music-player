@@ -85,4 +85,13 @@ interface MusicDao {
 
     @Query("DELETE FROM playlist_songs WHERE playlistId = :playlistId AND songId = :songId")
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long)
+
+    @Query("SELECT * FROM lyrics WHERE trackKey = :trackKey LIMIT 1")
+    suspend fun getLyrics(trackKey: String): LyricsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLyrics(lyrics: LyricsEntity)
+
+    @Query("DELETE FROM lyrics WHERE trackKey = :trackKey")
+    suspend fun deleteLyrics(trackKey: String)
 }

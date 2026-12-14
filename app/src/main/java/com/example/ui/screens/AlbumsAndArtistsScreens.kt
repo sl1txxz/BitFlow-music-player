@@ -30,13 +30,21 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +58,60 @@ import com.example.player.PlaybackUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.SongListItem
 import com.example.ui.components.formatDuration
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowseScreen(
+    albums: List<AlbumGroup>,
+    artists: List<ArtistGroup>,
+    bottomContentPadding: Dp,
+    onAlbumClick: (AlbumGroup) -> Unit,
+    onArtistClick: (ArtistGroup) -> Unit
+) {
+    var selectedSegment by rememberSaveable { mutableIntStateOf(0) }
+    val segments = listOf("Albums (${albums.size})", "Artists (${artists.size})")
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("Browse", style = MaterialTheme.typography.headlineMedium)
+        }
+
+        SingleChoiceSegmentedButtonRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        ) {
+            segments.forEachIndexed { index, label ->
+                SegmentedButton(
+                    selected = selectedSegment == index,
+                    onClick = { selectedSegment = index },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = segments.size),
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        if (selectedSegment == 0) {
+            AlbumsGridContent(
+                albums = albums,
+                bottomContentPadding = bottomContentPadding,
+                onAlbumClick = onAlbumClick
+            )
+        } else {
+            ArtistsListContent(
+                artists = artists,
+                bottomContentPadding = bottomContentPadding,
+                onArtistClick = onArtistClick
+            )
+        }
+    }
+}
 
 @Composable
 fun AlbumsScreen(
@@ -73,63 +135,71 @@ fun AlbumsScreen(
                 )
             }
         }
+        AlbumsGridContent(albums, bottomContentPadding, onAlbumClick)
+    }
+}
 
-        if (albums.isEmpty()) {
-            SimpleEmptyTab(
-                icon = Icons.Rounded.Album,
-                title = "No albums found",
-                subtitle = "Sync your device audio library from the Songs tab to organize tracks by album.",
-                bottomPadding = bottomContentPadding
-            )
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 156.dp),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 4.dp,
-                    bottom = bottomContentPadding + 16.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(albums, key = { it.albumKey }) { album ->
-                    Card(
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onAlbumClick(album) }
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp)) {
-                            AlbumArtwork(
-                                artUri = album.artUri,
-                                contentDescription = album.title,
-                                shape = RoundedCornerShape(14.dp),
-                                iconSize = 44.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = album.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${album.artist} • ${album.songCount} ${if (album.songCount == 1) "song" else "songs"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+@Composable
+private fun AlbumsGridContent(
+    albums: List<AlbumGroup>,
+    bottomContentPadding: Dp,
+    onAlbumClick: (AlbumGroup) -> Unit
+) {
+    if (albums.isEmpty()) {
+        SimpleEmptyTab(
+            icon = Icons.Rounded.Album,
+            title = "No albums found",
+            subtitle = "Sync your device audio library from Home or Songs to organize tracks by album.",
+            bottomPadding = bottomContentPadding
+        )
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 156.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = bottomContentPadding + 16.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(albums, key = { it.albumKey }) { album ->
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onAlbumClick(album) }
+                ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
+                        AlbumArtwork(
+                            artUri = album.artUri,
+                            contentDescription = album.title,
+                            shape = RoundedCornerShape(14.dp),
+                            iconSize = 44.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = album.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${album.artist} • ${album.songCount} ${if (album.songCount == 1) "song" else "songs"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -288,54 +358,62 @@ fun ArtistsScreen(
                 )
             }
         }
+        ArtistsListContent(artists, bottomContentPadding, onArtistClick)
+    }
+}
 
-        if (artists.isEmpty()) {
-            SimpleEmptyTab(
-                icon = Icons.Rounded.Person,
-                title = "No artists found",
-                subtitle = "Sync your device audio library from the Songs tab to browse artists.",
-                bottomPadding = bottomContentPadding
-            )
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(
-                    start = 12.dp,
-                    end = 12.dp,
-                    top = 4.dp,
-                    bottom = bottomContentPadding + 16.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(artists, key = { it.artistName }) { artist ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onArtistClick(artist) }
-                            .minimumInteractiveComponentSize()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AlbumArtwork(
-                            artUri = artist.artUri,
-                            contentDescription = artist.artistName,
-                            shape = CircleShape,
-                            iconSize = 26.dp,
-                            modifier = Modifier.size(54.dp)
+@Composable
+fun ArtistsListContent(
+    artists: List<ArtistGroup>,
+    bottomContentPadding: Dp,
+    onArtistClick: (ArtistGroup) -> Unit
+) {
+    if (artists.isEmpty()) {
+        SimpleEmptyTab(
+            icon = Icons.Rounded.Person,
+            title = "No artists found",
+            subtitle = "Sync your device audio library from Home or Songs to browse artists.",
+            bottomPadding = bottomContentPadding
+        )
+    } else {
+        LazyColumn(
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = 8.dp,
+                bottom = bottomContentPadding + 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items(artists, key = { it.artistName }) { artist ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onArtistClick(artist) }
+                        .minimumInteractiveComponentSize()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AlbumArtwork(
+                        artUri = artist.artUri,
+                        contentDescription = artist.artistName,
+                        shape = CircleShape,
+                        iconSize = 26.dp,
+                        modifier = Modifier.size(54.dp)
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = artist.artistName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = artist.artistName,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} • ${artist.songCount} ${if (artist.songCount == 1) "song" else "songs"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(
+                            text = "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"} • ${artist.songCount} ${if (artist.songCount == 1) "song" else "songs"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

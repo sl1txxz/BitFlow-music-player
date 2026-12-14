@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Size
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
@@ -18,7 +19,9 @@ import com.example.data.local.SongEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.FileOutputStream
 import kotlin.coroutines.resume
 
 class DeviceMusicScanner(private val context: Context) {
@@ -51,14 +54,16 @@ class DeviceMusicScanner(private val context: Context) {
 
         if (musicDirs.isEmpty()) return@withContext
 
-        suspendCancellableCoroutine { continuation ->
-            MediaScannerConnection.scanFile(
-                context,
-                musicDirs.toTypedArray(),
-                arrayOf("audio/*")
-            ) { _, _ ->
-                if (continuation.isActive) {
-                    continuation.resume(Unit)
+        withTimeoutOrNull(4_000L) {
+            suspendCancellableCoroutine { continuation ->
+                MediaScannerConnection.scanFile(
+                    context,
+                    musicDirs.toTypedArray(),
+                    arrayOf("audio/*")
+                ) { _, _ ->
+                    if (continuation.isActive) {
+                        continuation.resume(Unit)
+                    }
                 }
             }
         }
@@ -328,6 +333,27 @@ class DeviceMusicScanner(private val context: Context) {
     }
 
     private fun probeAlbumArt(albumId: Long, songUri: Uri): String? {
+        val cacheDir = File(context.filesDir, "album_art_cache").apply { mkdirs() }
+        val cachedFile = File(cacheDir, "album_${albumId}.jpg")
+        if (albumId > 0L && cachedFile.exists() && cachedFile.length() > 0L) {
+            return Uri.fromFile(cachedFile).toString()
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val bitmap = context.contentResolver.loadThumbnail(songUri, Size(512, 512), null)
+                FileOutputStream(cachedFile).use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+                }
+                bitmap.recycle()
+                if (cachedFile.exists() && cachedFile.length() > 0L) {
+                    return Uri.fromFile(cachedFile).toString()
+                }
+            } catch (_: Throwable) {
+                // Fall back to albumart URI or embedded metadata probe below
+            }
+        }
+
         if (albumId > 0L) {
             val albumArtUri = ContentUris.withAppendedId(
                 "content://media/external/audio/albumart".toUri(),
@@ -337,7 +363,7 @@ class DeviceMusicScanner(private val context: Context) {
                 context.contentResolver.openAssetFileDescriptor(albumArtUri, "r")?.use { fd ->
                     fd.length != 0L
                 } ?: false
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 false
             }
             if (hasMediaStoreArt) {
@@ -345,27 +371,22 @@ class DeviceMusicScanner(private val context: Context) {
             }
         }
 
-        // Fallback probe on embedded artwork for files MediaStore hasn't cached art for yet
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(context, songUri)
             val embedded = retriever.embeddedPicture
             if (embedded != null && embedded.isNotEmpty()) {
-                val cacheDir = File(context.filesDir, "album_art_cache").apply { mkdirs() }
-                val artFile = File(cacheDir, "album_${albumId}.jpg")
-                if (!artFile.exists()) {
-                    artFile.writeBytes(embedded)
-                }
-                Uri.fromFile(artFile).toString()
+                cachedFile.writeBytes(embedded)
+                Uri.fromFile(cachedFile).toString()
             } else {
                 null
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         } finally {
             try {
                 retriever.release()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }

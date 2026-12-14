@@ -80,3 +80,13 @@ val StatMostPlayedLight = Color(0xFFD7E2FF)
 val StatSyncButtonLight = Color(0xFFF0D7F7)
 val StatAddButtonLight = Color(0xFFE4D1FF)
 
+// Now Playing expressive palette (matches screenshot maroon-berry fallback & dark accents)
+val NowPlayingBerryBase = Color(0xFF53233A)
+val NowPlayingBerryDeep = Color(0xFF431B2F)
+val NowPlayingControlSurface = Color(0xFF6B3B52)
+val NowPlayingPlaySurface = Color(0xFFEFD2DF)
+val NowPlayingPlayIcon = Color(0xFF3E182B)
+val NowPlayingDockBackground = Color(0xFF3F192B)
+val NowPlayingDockButton = Color(0xFF56293F)
+
+

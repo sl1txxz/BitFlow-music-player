@@ -2,9 +2,11 @@ package com.example.player
 
 import android.content.ComponentName
 import android.content.Context
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -18,8 +20,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -33,7 +38,9 @@ data class PlaybackUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val shuffleEnabled: Boolean = false,
-    val repeatMode: RepeatMode = RepeatMode.OFF
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f
 )
 
 class PlaybackController(
@@ -44,6 +51,9 @@ class PlaybackController(
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private val _playbackErrors = MutableSharedFlow<String>()
+    val playbackErrors: SharedFlow<String> = _playbackErrors.asSharedFlow()
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
@@ -94,6 +104,23 @@ class PlaybackController(
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             _state.update { it.copy(repeatMode = fromMedia3RepeatMode(repeatMode)) }
+        }
+
+        override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+            _state.update {
+                it.copy(
+                    playbackSpeed = playbackParameters.speed,
+                    playbackPitch = playbackParameters.pitch
+                )
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            scope.launch {
+                _playbackErrors.emit(
+                    "Unable to play track: ${error.localizedMessage ?: "Unsupported or missing file"}"
+                )
+            }
         }
     }
 
@@ -245,11 +272,47 @@ class PlaybackController(
         return next
     }
 
-    fun applyInitialModes(shuffleEnabled: Boolean, repeatMode: RepeatMode) {
-        _state.update { it.copy(shuffleEnabled = shuffleEnabled, repeatMode = repeatMode) }
+    fun setPlaybackSpeed(speed: Float): Float {
+        val clamped = speed.coerceIn(0.5f, 2.0f)
+        val pitch = _state.value.playbackPitch
+        _state.update { it.copy(playbackSpeed = clamped) }
+        mediaController?.playbackParameters = PlaybackParameters(clamped, pitch)
+        return clamped
+    }
+
+    fun setPlaybackPitch(pitch: Float): Float {
+        val clamped = pitch.coerceIn(0.5f, 2.0f)
+        val speed = _state.value.playbackSpeed
+        _state.update { it.copy(playbackPitch = clamped) }
+        mediaController?.playbackParameters = PlaybackParameters(speed, clamped)
+        return clamped
+    }
+
+    fun resetPlaybackParameters() {
+        _state.update { it.copy(playbackSpeed = 1.0f, playbackPitch = 1.0f) }
+        mediaController?.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+    }
+
+    fun applyInitialPreferences(
+        shuffleEnabled: Boolean,
+        repeatMode: RepeatMode,
+        speed: Float,
+        pitch: Float
+    ) {
+        val safeSpeed = speed.coerceIn(0.5f, 2.0f)
+        val safePitch = pitch.coerceIn(0.5f, 2.0f)
+        _state.update {
+            it.copy(
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = repeatMode,
+                playbackSpeed = safeSpeed,
+                playbackPitch = safePitch
+            )
+        }
         mediaController?.let {
             it.shuffleModeEnabled = shuffleEnabled
             it.repeatMode = toMedia3RepeatMode(repeatMode)
+            it.playbackParameters = PlaybackParameters(safeSpeed, safePitch)
         }
     }
 
@@ -270,6 +333,10 @@ class PlaybackController(
                 durationMs = song.durationMs
             )
         }
+        controller.playbackParameters = PlaybackParameters(
+            _state.value.playbackSpeed,
+            _state.value.playbackPitch
+        )
         controller.setMediaItems(items, startIndex, 0L)
         controller.prepare()
         if (autoPlay) {
@@ -285,6 +352,10 @@ class PlaybackController(
         val index = controller.currentMediaItemIndex
         val currentQueue = _state.value.queue
         val song = currentQueue.getOrNull(index)
+        controller.playbackParameters = PlaybackParameters(
+            _state.value.playbackSpeed,
+            _state.value.playbackPitch
+        )
         _state.update {
             it.copy(
                 currentSong = song ?: it.currentSong,
@@ -331,12 +402,12 @@ class PlaybackController(
             .setComposer(composer.ifBlank { null })
 
         if (!artUri.isNullOrBlank()) {
-            metadataBuilder.setArtworkUri(Uri.parse(artUri))
+            metadataBuilder.setArtworkUri(artUri.toUri())
         }
 
         return MediaItem.Builder()
             .setMediaId(id.toString())
-            .setUri(Uri.parse(uri))
+            .setUri(uri.toUri())
             .setMediaMetadata(metadataBuilder.build())
             .build()
     }

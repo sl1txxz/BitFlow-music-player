@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -22,7 +23,9 @@ data class UserPreferences(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val dynamicColor: Boolean = false,
-    val lastSyncMs: Long = 0L
+    val lastSyncMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f,
+    val playbackPitch: Float = 1.0f
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -34,6 +37,8 @@ class UserPreferencesRepository(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val LAST_SYNC_MS = longPreferencesKey("last_sync_ms")
+        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
+        val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -47,7 +52,9 @@ class UserPreferencesRepository(private val context: Context) {
                 AppThemeMode.entries.firstOrNull { it.name == name }
             } ?: AppThemeMode.DARK,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
-            lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L
+            lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
+            playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
         )
     }
 
@@ -73,5 +80,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setLastSyncMs(timestampMs: Long) {
         context.dataStore.edit { it[Keys.LAST_SYNC_MS] = timestampMs }
+    }
+
+    suspend fun setPlaybackSpeed(speed: Float) {
+        context.dataStore.edit { it[Keys.PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
+    }
+
+    suspend fun setPlaybackPitch(pitch: Float) {
+        context.dataStore.edit { it[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.5f, 2.0f) }
     }
 }

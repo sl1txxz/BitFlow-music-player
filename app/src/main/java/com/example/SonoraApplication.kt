@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import com.example.data.local.SonoraDatabase
+import com.example.data.lyrics.LyricsRepository
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.MusicRepository
 import com.example.data.sync.DeviceMusicScanner
@@ -18,6 +19,9 @@ class SonoraApplication : Application() {
     lateinit var musicRepository: MusicRepository
         private set
 
+    lateinit var lyricsRepository: LyricsRepository
+        private set
+
     lateinit var playbackController: PlaybackController
         private set
 
@@ -31,6 +35,7 @@ class SonoraApplication : Application() {
             scanner = scanner,
             prefsRepository = preferencesRepository
         )
+        lyricsRepository = LyricsRepository(database.musicDao())
         playbackController = PlaybackController(
             context = this,
             repository = musicRepository
