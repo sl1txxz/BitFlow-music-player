@@ -1,16 +1,6 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,26 +20,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -57,11 +38,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,136 +73,55 @@ fun SongsScreen(
     onToggleFavorite: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit
 ) {
-    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        SongsListPanel(
+            uiState = uiState,
+            playbackState = playbackState,
+            bottomContentPadding = bottomContentPadding,
+            onSelectSortOrder = onSelectSortOrder,
+            onSyncClick = onSyncClick,
+            onRequestPermissionClick = onRequestPermissionClick,
+            onImportFilesClick = onImportFilesClick,
+            onImportFolderClick = onImportFolderClick,
+            onSongClick = onSongClick,
+            onShuffleAll = onShuffleAll,
+            onPlayNext = onPlayNext,
+            onAddToQueue = onAddToQueue,
+            onToggleFavorite = onToggleFavorite,
+            onAddToPlaylist = onAddToPlaylist
+        )
+    }
+}
+
+@Composable
+fun SongsListPanel(
+    uiState: MusicLibraryUiState,
+    playbackState: PlaybackUiState,
+    bottomContentPadding: Dp,
+    onSelectSortOrder: (SortOrder) -> Unit,
+    onSyncClick: () -> Unit,
+    onRequestPermissionClick: () -> Unit,
+    onImportFilesClick: () -> Unit,
+    onImportFolderClick: () -> Unit,
+    onSongClick: (SongEntity) -> Unit,
+    onShuffleAll: () -> Unit,
+    onPlayNext: (SongEntity) -> Unit,
+    onAddToQueue: (SongEntity) -> Unit,
+    onToggleFavorite: (SongEntity) -> Unit,
+    onAddToPlaylist: (SongEntity) -> Unit
+) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "syncRotation")
-    val syncRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "syncAngle"
-    )
-
     Column(modifier = Modifier.fillMaxSize()) {
-        // Top header bar with Search, Sync, and corner Three-Dots Sort Menu
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Songs",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = if (uiState.searchQuery.isNotBlank()) {
-                        "${uiState.songs.size} of ${uiState.allSongsCount} tracks"
-                    } else {
-                        "${uiState.allSongsCount} tracks • ${uiState.sortOrder.label}"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            IconButton(
-                onClick = {
-                    searchExpanded = !searchExpanded
-                    if (!searchExpanded) onSearchQueryChange("")
-                },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("songs_search_toggle")
-            ) {
-                Icon(
-                    imageVector = if (searchExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = if (searchExpanded) "Close search" else "Search songs"
-                )
-            }
-
-            IconButton(
-                onClick = {
-                    if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
-                },
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("songs_sync_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Sync,
-                    contentDescription = "Sync device music",
-                    modifier = if (uiState.isSyncing) Modifier.rotate(syncRotation) else Modifier,
-                    tint = if (uiState.isSyncing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            // Corner Three-Dots button expanding the Sort Order menu
-            Box {
-                IconButton(
-                    onClick = { sortMenuExpanded = true },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("songs_sort_menu_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Sort order options"
-                    )
-                }
-
-                SortOrderDropdownMenu(
-                    expanded = sortMenuExpanded,
-                    currentSortOrder = uiState.sortOrder,
-                    onSelectSortOrder = onSelectSortOrder,
-                    onDismiss = { sortMenuExpanded = false }
-                )
-            }
-        }
-
         if (uiState.isSyncing) {
             LinearProgressIndicator(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp)
-            )
-        }
-
-        // Expandable Search Field
-        AnimatedVisibility(
-            visible = searchExpanded || uiState.searchQuery.isNotEmpty(),
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            OutlinedTextField(
-                value = uiState.searchQuery,
-                onValueChange = onSearchQueryChange,
-                placeholder = { Text("Search songs, artists, albums, composers") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("songs_search_input")
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
             )
         }
 
@@ -242,56 +141,76 @@ fun SongsScreen(
                 contentPadding = PaddingValues(
                     start = 12.dp,
                     end = 12.dp,
-                    top = 4.dp,
+                    top = 12.dp,
                     bottom = bottomContentPadding + 16.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // Header row inside Songs panel matching screenshot3: Pill Shuffle left + circular Sort menu right
                 item(key = "songs_quick_actions") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 2.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Button(
-                            onClick = onShuffleAll,
-                            shape = RoundedCornerShape(14.dp),
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onShuffleAll)
                                 .testTag("songs_shuffle_button")
                         ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Shuffle")
-                        }
-
-                        FilledTonalButton(
-                            onClick = onPlayAll,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .testTag("songs_play_all_button")
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Play all")
-                        }
-
-                        AssistChip(
-                            onClick = { sortMenuExpanded = true },
-                            label = { Text(uiState.sortOrder.label, maxLines = 1) },
-                            leadingIcon = {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Icon(
-                                    Icons.AutoMirrored.Rounded.Sort,
-                                    contentDescription = "Current sort order",
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Shuffle",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
-                        )
+                        }
+
+                        Box {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable { sortMenuExpanded = true }
+                                    .testTag("songs_sort_menu_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                        contentDescription = "Sort order options",
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+
+                            SortOrderDropdownMenu(
+                                expanded = sortMenuExpanded,
+                                currentSortOrder = uiState.sortOrder,
+                                onSelectSortOrder = onSelectSortOrder,
+                                onDismiss = { sortMenuExpanded = false }
+                            )
+                        }
                     }
                 }
 

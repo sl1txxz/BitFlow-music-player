@@ -1,10 +1,12 @@
 <resources>
     <string name="app_name">EchoX</string>
     <string name="tab_home">Home</string>
+    <string name="tab_search">Search</string>
     <string name="tab_songs">Songs</string>
     <string name="tab_albums">Albums</string>
     <string name="tab_artists">Artists</string>
     <string name="tab_playlists">Library</string>
+    <string name="tab_lyrics">Lyrics</string>
     <string name="sort_order">Sort order</string>
     <string name="search_songs_hint">Search songs, artists, albums, composers</string>
     <string name="sync_music">Sync music</string>

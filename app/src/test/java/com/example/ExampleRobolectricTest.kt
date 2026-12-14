@@ -18,8 +18,12 @@ import com.example.data.lyrics.SyncedLyricLine
 import com.example.data.model.SortOrder
 import com.example.player.PlaybackService
 import com.example.player.PlaybackUiState
+import com.example.ui.LyricsUiState
 import com.example.ui.MusicLibraryUiState
+import com.example.ui.SonoraBottomNavigationBar
+import com.example.ui.SonoraRoutes
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LibraryAndPlaylistsScreen
 import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SmartCollectionType
@@ -131,9 +135,14 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `now playing screen shows speed and pitch sliders, lyrics button, and squiggly bar`() {
+    fun `now playing screen hides speed and pitch sliders behind three-dots and integrates lyrics inside player`() {
         val song = sampleSong()
-        var lyricsOpened = false
+        var prepareLyricsCalled = false
+        var toggledPlayPause = false
+        val synced = listOf(
+            SyncedLyricLine(10_000L, "Your blades are sharpened with precision"),
+            SyncedLyricLine(25_000L, "Flashing your favorite point of view")
+        )
 
         composeRule.setContent {
             SonoraTheme {
@@ -143,15 +152,27 @@ class ExampleRobolectricTest {
                         queue = listOf(song),
                         currentIndex = 0,
                         isPlaying = true,
-                        positionMs = 81_000L,
+                        positionMs = 15_000L,
                         durationMs = 190_000L,
                         playbackSpeed = 1.0f,
                         playbackPitch = 1.0f
                     ),
                     favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        queryTitle = song.title,
+                        queryArtist = song.artist,
+                        lyricsContent = LyricsContent(
+                            trackKey = "the emptiness machine::linkin park",
+                            title = song.title,
+                            artist = song.artist,
+                            plainLyrics = "Let you cut me open",
+                            syncedLines = synced,
+                            sourceName = "LRCLIB"
+                        )
+                    ),
                     onCollapse = {},
-                    onOpenLyrics = { lyricsOpened = true },
-                    onTogglePlayPause = {},
+                    onPrepareLyrics = { prepareLyricsCalled = true },
+                    onTogglePlayPause = { toggledPlayPause = true },
                     onSkipNext = {},
                     onSkipPrevious = {},
                     onSeekTo = {},
@@ -170,17 +191,62 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithText("The Emptiness Machine").assertIsDisplayed()
         composeRule.onNodeWithText("Linkin Park").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("now_playing_speed_slider").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("now_playing_pitch_slider").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("now_playing_lyrics_button").performScrollTo().performClick()
-        assertTrue(lyricsOpened)
+        // Speed & Pitch must be hidden behind corner three-dots button initially
+        composeRule.onNodeWithTag("now_playing_speed_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_pitch_slider").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.onNodeWithTag("now_playing_speed_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_pitch_slider").assertIsDisplayed()
+
+        // Dismiss menu before switching to integrated Lyrics tab inside Now Playing
+        composeRule.onNodeWithTag("reset_speed_pitch_button").performClick()
+        composeRule.onNodeWithTag("now_playing_lyrics_button").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(prepareLyricsCalled)
+        composeRule.onNodeWithTag("lyrics_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_mode_synced").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_mode_static").assertIsDisplayed()
+        composeRule.onNodeWithText("Your blades are sharpened with precision").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
+        assertTrue(toggledPlayPause)
+
+        composeRule.onNodeWithTag("lyrics_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
     }
 
     @Test
-    fun `lyrics tab supports multi-source selection and displays synced lyrics`() {
+    fun `bottom navigation shows home search and library without lyrics tab`() {
+        var selectedRoute = SonoraRoutes.ROUTE_HOME
+
+        composeRule.setContent {
+            SonoraTheme {
+                SonoraBottomNavigationBar(
+                    currentRoute = selectedRoute,
+                    onNavigate = { selectedRoute = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_search").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_lyrics").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("nav_library").performClick()
+        assertEquals(SonoraRoutes.ROUTE_LIBRARY, selectedRoute)
+    }
+
+    @Test
+    fun `lyrics screen displays synced and static pills, floating playback dock, and multi-source fetch`() {
         var selectedSource = LyricsSource.AUTO
         var fetched = false
+        var toggledPlayPause = false
         val song = sampleSong()
 
         composeRule.setContent {
@@ -208,6 +274,8 @@ class ExampleRobolectricTest {
                     queryTitle = song.title,
                     queryArtist = song.artist,
                     bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = { toggledPlayPause = true },
                     onQueryTitleChange = {},
                     onQueryArtistChange = {},
                     onSelectSource = { selectedSource = it },
@@ -220,11 +288,68 @@ class ExampleRobolectricTest {
             }
         }
 
+        composeRule.onNodeWithTag("lyrics_mode_synced").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_mode_static").assertIsDisplayed()
         composeRule.onNodeWithText("Your blades are sharpened with precision").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
+        assertTrue(toggledPlayPause)
+
+        composeRule.onNodeWithTag("lyrics_mode_static").performClick()
+        composeRule.onNodeWithText("Let you cut me open").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("lyrics_search_toggle_button").performClick()
         composeRule.onNodeWithTag("lyrics_source_lyrics_ovh").performClick()
         assertEquals(LyricsSource.LYRICS_OVH, selectedSource)
         composeRule.onNodeWithTag("lyrics_fetch_button").performClick()
         assertTrue(fetched)
+    }
+
+    @Test
+    fun `library screen displays pill tabs, shuffle pill, and sort options`() {
+        var selectedSort = SortOrder.DATE_MODIFIED
+        val sample = sampleSong(title = "Breaking the Habit", artist = "Linkin Park")
+
+        composeRule.setContent {
+            SonoraTheme {
+                LibraryAndPlaylistsScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongsCount = 1,
+                        sortOrder = selectedSort,
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSelectSortOrder = { selectedSort = it },
+                    onSongClick = { _, _ -> },
+                    onShuffleAll = {},
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onAlbumClick = {},
+                    onArtistClick = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSmartCollection = {},
+                    onOpenPlaylist = {},
+                    onCreatePlaylist = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_settings_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_songs").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_albums").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_artist").assertIsDisplayed()
+        composeRule.onNodeWithTag("songs_shuffle_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Breaking the Habit").assertIsDisplayed()
     }
 
     @Test

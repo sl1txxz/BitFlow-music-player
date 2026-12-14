@@ -1,0 +1,179 @@
+package com.example
+
+import com.example.data.local.LyricsEntity
+import com.example.data.local.MusicDao
+import com.example.data.local.PlaylistEntity
+import com.example.data.local.PlaylistSongCrossRef
+import com.example.data.local.PlaylistSummary
+import com.example.data.local.SongEntity
+import com.example.data.lyrics.HttpFetchResult
+import com.example.data.lyrics.LyricsRepository
+import com.example.data.lyrics.LyricsSource
+import com.example.data.lyrics.cleanArtistName
+import com.example.data.lyrics.cleanFetchedLyricsText
+import com.example.data.lyrics.cleanTrackTitle
+import com.example.data.lyrics.extractPrimaryArtist
+import com.example.data.lyrics.normalizeTrackQuery
+import com.example.data.lyrics.parseLrc
+import com.example.data.lyrics.pickBestLrcLibCandidate
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LyricsRepositoryTest {
+
+    private class FakeLyricsDao : MusicDao {
+        private val store = mutableMapOf<String, LyricsEntity>()
+
+        override fun observeAllSongs(): Flow<List<SongEntity>> = emptyFlow()
+        override fun observeFavoriteSongs(): Flow<List<SongEntity>> = emptyFlow()
+        override suspend fun getSongsBySourceType(sourceType: String): List<SongEntity> = emptyList()
+        override suspend fun upsertSongs(songs: List<SongEntity>) {}
+        override suspend fun deleteSongsByIds(ids: List<Long>) {}
+        override suspend fun setFavorite(songId: Long, favorite: Boolean) {}
+        override suspend fun recordPlay(songId: Long, playedAtMs: Long) {}
+        override fun observePlaylistSummaries(): Flow<List<PlaylistSummary>> = emptyFlow()
+        override fun observeSongsInPlaylist(playlistId: Long): Flow<List<SongEntity>> = emptyFlow()
+        override suspend fun insertPlaylist(playlist: PlaylistEntity): Long = 0L
+        override suspend fun renamePlaylist(playlistId: Long, newName: String) {}
+        override suspend fun deletePlaylist(playlistId: Long) {}
+        override suspend fun addSongToPlaylist(crossRef: PlaylistSongCrossRef) {}
+        override suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {}
+
+        override suspend fun getLyrics(trackKey: String): LyricsEntity? = store[trackKey]
+        override suspend fun upsertLyrics(lyrics: LyricsEntity) {
+            store[lyrics.trackKey] = lyrics
+        }
+        override suspend fun deleteLyrics(trackKey: String) {
+            store.remove(trackKey)
+        }
+    }
+
+    @Test
+    fun `normalizeTrackQuery strips extensions track numbers collaborations and remaster tags`() {
+        val q1 = normalizeTrackQuery("01 - The Emptiness Machine (Official Video) [FLAC].mp3", "Linkin Park feat. Guest")
+        assertEquals("The Emptiness Machine", q1.cleanTitle)
+        assertEquals("Linkin Park", q1.cleanArtist)
+        assertEquals("Linkin Park", q1.primaryArtist)
+
+        val q2 = normalizeTrackQuery("Linkin Park - Numb - 2011 Remastered", "<unknown>")
+        assertEquals("Numb", q2.cleanTitle)
+        assertEquals("Linkin Park", q2.cleanArtist)
+
+        val q3 = normalizeTrackQuery("1-03. Breaking the Habit (Live at Milton Keynes)", "Artist A, Artist B")
+        assertEquals("Breaking the Habit", q3.cleanTitle)
+        assertEquals("Artist A, Artist B", q3.cleanArtist)
+        assertEquals("Artist A", q3.primaryArtist)
+    }
+
+    @Test
+    fun `cleanFetchedLyricsText strips lyrics ovh header and decodes html entities`() {
+        val raw = "Paroles de la chanson Numb par Linkin Park\r\nI&apos;m tired of being what you want me &amp; feel"
+        val cleaned = cleanFetchedLyricsText(raw)
+        assertEquals("I'm tired of being what you want me & feel", cleaned)
+        assertEquals("Linkin Park", cleanArtistName("Linkin Park [2024]"))
+        assertEquals("Linkin Park", extractPrimaryArtist("Linkin Park & Jay-Z"))
+        assertEquals("Song Title", cleanTrackTitle("04 - Song Title (Radio Edit)"))
+    }
+
+    @Test
+    fun `pickBestLrcLibCandidate skips instrumental and prefers synced matching artist`() {
+        val array = JSONArray(
+            """
+            [
+              {
+                "trackName": "The Emptiness Machine",
+                "artistName": "Instrumental Backing Band",
+                "instrumental": true,
+                "plainLyrics": ""
+              },
+              {
+                "trackName": "The Emptiness Machine",
+                "artistName": "Acoustic Cover Artist",
+                "duration": 190,
+                "plainLyrics": "Wrong cover version",
+                "syncedLyrics": ""
+              },
+              {
+                "trackName": "The Emptiness Machine",
+                "artistName": "Linkin Park",
+                "duration": 191,
+                "plainLyrics": "Your blades are sharpened with precision",
+                "syncedLyrics": "[00:10.00] Your blades are sharpened with precision"
+              }
+            ]
+            """.trimIndent()
+        )
+
+        val picked = pickBestLrcLibCandidate(
+            arr = array,
+            targetTitle = "The Emptiness Machine",
+            targetArtist = "Linkin Park",
+            primaryArtist = "Linkin Park",
+            targetDurationSec = 190L
+        )
+
+        assertNotNull(picked)
+        assertTrue(picked!!.rawSyncedLrc!!.contains("[00:10.00]"))
+        assertEquals("Your blades are sharpened with precision", picked.plainLyrics)
+    }
+
+    @Test
+    fun `fetchLyrics retries across sources and reports network error honestly`() = runBlocking {
+        val dao = FakeLyricsDao()
+        val requestedUrls = mutableListOf<String>()
+
+        val repo = LyricsRepository(dao) { url ->
+            requestedUrls += url
+            when {
+                url.contains("lrclib.net") -> HttpFetchResult.HttpError(404)
+                url.contains("api.lyrics.ovh/v1/Linkin%20Park/Numb") -> HttpFetchResult.Success(
+                    """{"lyrics":"Paroles de la chanson Numb par Linkin Park\nI've become so numb"}"""
+                )
+                else -> HttpFetchResult.HttpError(404)
+            }
+        }
+
+        val result = repo.fetchLyrics(
+            title = "02 - Numb (20th Anniversary)",
+            artist = "Linkin Park feat. Jay-Z",
+            source = LyricsSource.AUTO
+        )
+
+        assertTrue(result.isSuccess)
+        val content = result.getOrNull()!!
+        assertEquals("Lyrics.ovh", content.sourceName)
+        assertEquals("I've become so numb", content.plainLyrics)
+        assertTrue(requestedUrls.any { it.contains("track_name=Numb") })
+
+        // Verify cache hit also works for normalized query
+        val cached = repo.getCachedLyrics("Numb", "Linkin Park")
+        assertNotNull(cached)
+
+        // Verify network failure reports useful message instead of null/generic fallback
+        val offlineRepo = LyricsRepository(FakeLyricsDao()) {
+            HttpFetchResult.NetworkError("timeout")
+        }
+        val offlineResult = offlineRepo.fetchLyrics(title = "Numb", artist = "Linkin Park")
+        assertTrue(offlineResult.isFailure)
+        assertTrue(offlineResult.exceptionOrNull()!!.message!!.contains("internet", ignoreCase = true))
+
+        // Verify parseLrc parses multi-timestamp and centisecond tags
+        val parsed = parseLrc("[00:05.50][01:05.50] Chorus line")
+        assertEquals(2, parsed.size)
+        assertEquals(5_500L, parsed[0].timeMs)
+        assertEquals(65_500L, parsed[1].timeMs)
+        assertNull(repo.getCachedLyrics("Nonexistent Song", "Unknown"))
+    }
+}

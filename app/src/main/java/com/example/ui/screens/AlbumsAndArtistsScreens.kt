@@ -140,7 +140,7 @@ fun AlbumsScreen(
 }
 
 @Composable
-private fun AlbumsGridContent(
+internal fun AlbumsGridContent(
     albums: List<AlbumGroup>,
     bottomContentPadding: Dp,
     onAlbumClick: (AlbumGroup) -> Unit
@@ -149,7 +149,7 @@ private fun AlbumsGridContent(
         SimpleEmptyTab(
             icon = Icons.Rounded.Album,
             title = "No albums found",
-            subtitle = "Sync your device audio library from Home or Songs to organize tracks by album.",
+            subtitle = "Sync your device audio library from Home or Library Settings to organize tracks by album.",
             bottomPadding = bottomContentPadding
         )
     } else {
@@ -169,7 +169,7 @@ private fun AlbumsGridContent(
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

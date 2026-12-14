@@ -9,6 +9,8 @@ import com.example.data.local.PlaylistSummary
 import com.example.data.local.SongEntity
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
+import com.example.data.lyrics.cleanArtistName
+import com.example.data.lyrics.cleanTrackTitle
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.RepeatMode
@@ -18,6 +20,7 @@ import com.example.data.model.sortSongs
 import com.example.data.preferences.UserPreferences
 import com.example.player.PlaybackUiState
 import com.example.ui.theme.AppThemeMode
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +79,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _lyricsState = MutableStateFlow(LyricsUiState())
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
+    private var lyricsFetchJob: Job? = null
 
     private val _events = MutableSharedFlow<String>()
     val events: SharedFlow<String> = _events.asSharedFlow()
@@ -333,6 +337,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun ensureLyricsLoadedForCurrentSong() {
+        val song = playbackState.value.currentSong ?: return
+        viewModelScope.launch {
+            val cleanedArtist = cleanArtistName(song.artist)
+            val current = _lyricsState.value
+            val sameTrack = current.queryTitle.trim().equals(song.title.trim(), ignoreCase = true) &&
+                current.queryArtist.trim().equals(cleanedArtist, ignoreCase = true)
+
+            if (!sameTrack) {
+                loadCachedOrPrefillLyricsForSong(song)
+            }
+
+            val updated = _lyricsState.value
+            if (updated.lyricsContent == null && !updated.isFetching && updated.queryTitle.isNotBlank()) {
+                fetchLyrics()
+            }
+        }
+    }
+
     fun fetchLyrics() {
         val state = _lyricsState.value
         val title = state.queryTitle.trim()
@@ -340,14 +363,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (title.isBlank()) return
 
         val activeSong = playbackState.value.currentSong
-        val album = if (activeSong != null && activeSong.title.equals(title, ignoreCase = true)) {
-            activeSong.album
-        } else ""
-        val durationSec = if (activeSong != null && activeSong.title.equals(title, ignoreCase = true)) {
-            activeSong.durationMs / 1000L
-        } else 0L
+        val matchesActiveSong = activeSong != null && (
+            activeSong.title.equals(title, ignoreCase = true) ||
+                cleanTrackTitle(activeSong.title).equals(cleanTrackTitle(title), ignoreCase = true)
+            )
+        val album = if (activeSong != null && matchesActiveSong) activeSong.album else ""
+        val durationSec = if (activeSong != null && matchesActiveSong) activeSong.durationMs / 1000L else 0L
 
-        viewModelScope.launch {
+        lyricsFetchJob?.cancel()
+        lyricsFetchJob = viewModelScope.launch {
             _lyricsState.update { it.copy(isFetching = true, errorMessage = null) }
             val result = lyricsRepository.fetchLyrics(
                 title = title,
@@ -404,13 +428,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun loadCachedOrPrefillLyricsForSong(song: SongEntity) {
-        val cleanArtist = if (song.artist.equals("Unknown Artist", ignoreCase = true)) "" else song.artist
+        lyricsFetchJob?.cancel()
+        val cleanArtist = cleanArtistName(song.artist)
         val cached = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
         _lyricsState.update {
             it.copy(
                 queryTitle = song.title,
                 queryArtist = cleanArtist,
                 lyricsContent = cached,
+                isFetching = false,
                 errorMessage = null
             )
         }

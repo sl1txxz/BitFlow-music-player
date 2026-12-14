@@ -18,38 +18,38 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 private val SonoraDarkColorScheme = darkColorScheme(
-    primary = LavenderPrimary,
-    onPrimary = LavenderOnPrimary,
-    primaryContainer = LavenderPrimaryContainer,
-    onPrimaryContainer = LavenderOnPrimaryContainer,
-    secondary = PlumSecondary,
-    onSecondary = PlumOnSecondary,
-    secondaryContainer = PlumSecondaryContainer,
-    onSecondaryContainer = PlumOnSecondaryContainer,
+    primary = PeriwinklePrimary,
+    onPrimary = PeriwinkleOnPrimary,
+    primaryContainer = PeriwinklePrimaryContainer,
+    onPrimaryContainer = PeriwinkleOnPrimaryContainer,
+    secondary = NavySecondary,
+    onSecondary = NavyOnSecondary,
+    secondaryContainer = NavySecondaryContainer,
+    onSecondaryContainer = NavyOnSecondaryContainer,
     tertiary = RoseTertiary,
     onTertiary = RoseOnTertiary,
     tertiaryContainer = RoseTertiaryContainer,
     onTertiaryContainer = RoseOnTertiaryContainer,
-    background = PlumBackground,
-    onBackground = PlumOnSurface,
-    surface = PlumSurface,
-    onSurface = PlumOnSurface,
-    surfaceVariant = PlumSurfaceContainerHigh,
-    onSurfaceVariant = PlumOnSurfaceVariant,
-    surfaceContainerLowest = PlumSurfaceLowest,
-    surfaceContainerLow = PlumSurfaceLow,
-    surfaceContainer = PlumSurfaceContainer,
-    surfaceContainerHigh = PlumSurfaceContainerHigh,
-    surfaceContainerHighest = PlumSurfaceContainerHighest,
-    outline = PlumOutline,
-    outlineVariant = PlumOutlineVariant
+    background = NavyBackground,
+    onBackground = NavyOnSurface,
+    surface = NavySurface,
+    onSurface = NavyOnSurface,
+    surfaceVariant = NavySurfaceContainerHigh,
+    onSurfaceVariant = NavyOnSurfaceVariant,
+    surfaceContainerLowest = NavySurfaceLowest,
+    surfaceContainerLow = NavySurfaceLow,
+    surfaceContainer = NavySurfaceContainer,
+    surfaceContainerHigh = NavySurfaceContainerHigh,
+    surfaceContainerHighest = NavySurfaceContainerHighest,
+    outline = NavyOutline,
+    outlineVariant = NavyOutlineVariant
 )
 
 private val SonoraLightColorScheme = lightColorScheme(
-    primary = VioletPrimary,
-    onPrimary = VioletOnPrimary,
-    primaryContainer = VioletPrimaryContainer,
-    onPrimaryContainer = VioletOnPrimaryContainer,
+    primary = IndigoPrimary,
+    onPrimary = IndigoOnPrimary,
+    primaryContainer = IndigoPrimaryContainer,
+    onPrimaryContainer = IndigoOnPrimaryContainer,
     secondary = MistSecondary,
     onSecondary = MistOnSecondary,
     secondaryContainer = MistSecondaryContainer,
@@ -83,7 +83,14 @@ data class EchoXExtendedColors(
     val statCardSubtext: Color,
     val syncActionBg: Color,
     val addActionBg: Color,
-    val actionIconTint: Color
+    val actionIconTint: Color,
+    val libraryBgTop: Color,
+    val libraryBgBottom: Color,
+    val settingsButtonBg: Color,
+    val settingsButtonIcon: Color,
+    val songCardBg: Color,
+    val songCardMoreBg: Color,
+    val pillTabInactiveBg: Color
 )
 
 private val DarkExtendedColors = EchoXExtendedColors(
@@ -92,10 +99,17 @@ private val DarkExtendedColors = EchoXExtendedColors(
     favoritesCard = StatFavoritesDark,
     mostPlayedCard = StatMostPlayedDark,
     statCardContent = Color.White,
-    statCardSubtext = Color(0xFFD5CCE4),
+    statCardSubtext = Color(0xFFD7DFF5),
     syncActionBg = StatSyncButtonDark,
     addActionBg = StatAddButtonDark,
-    actionIconTint = Color.White
+    actionIconTint = Color.White,
+    libraryBgTop = NavyBackground,
+    libraryBgBottom = NavyBackgroundDeep,
+    settingsButtonBg = CobaltSettingsBgDark,
+    settingsButtonIcon = CobaltSettingsIconDark,
+    songCardBg = NavySurfaceContainerHigh,
+    songCardMoreBg = NavySurfaceContainerHighest,
+    pillTabInactiveBg = NavySurfaceContainer
 )
 
 private val LightExtendedColors = EchoXExtendedColors(
@@ -107,7 +121,14 @@ private val LightExtendedColors = EchoXExtendedColors(
     statCardSubtext = MistOnSurfaceVariant,
     syncActionBg = StatSyncButtonLight,
     addActionBg = StatAddButtonLight,
-    actionIconTint = MistOnSurface
+    actionIconTint = MistOnSurface,
+    libraryBgTop = MistBackground,
+    libraryBgBottom = MistSurfaceLow,
+    settingsButtonBg = CobaltSettingsBgLight,
+    settingsButtonIcon = CobaltSettingsIconLight,
+    songCardBg = MistSurfaceLowest,
+    songCardMoreBg = MistSurfaceContainer,
+    pillTabInactiveBg = MistSurfaceContainer
 )
 
 val LocalEchoXExtendedColors = staticCompositionLocalOf { DarkExtendedColors }
@@ -121,7 +142,7 @@ val SonoraShapes = Shapes(
 )
 
 enum class AppThemeMode(val label: String) {
-    DARK("Dark Plum"),
+    DARK("Dark Navy"),
     LIGHT("Light Mist"),
     SYSTEM("Follow System")
 }

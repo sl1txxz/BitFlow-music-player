@@ -8,8 +8,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 enum class LyricsSource(val label: String) {
     AUTO("Auto (All Sites)"),
@@ -35,27 +37,65 @@ data class LyricsContent(
     val isSynced: Boolean get() = syncedLines.isNotEmpty()
 }
 
-private val LRC_LINE_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?](.*)""")
+internal data class NormalizedTrackQuery(
+    val cleanTitle: String,
+    val rawCleanTitle: String,
+    val cleanArtist: String,
+    val primaryArtist: String
+)
+
+internal sealed interface HttpFetchResult {
+    data class Success(val body: String) : HttpFetchResult
+    data class HttpError(val code: Int) : HttpFetchResult
+    data class NetworkError(val message: String) : HttpFetchResult
+}
+
+private val LRC_TIMESTAMP_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+private val AUDIO_EXT_REGEX = Regex("""\.(mp3|flac|m4a|wav|ogg|opus|aac|wma|alac)$""", RegexOption.IGNORE_CASE)
+private val LEADING_TRACK_NUM_REGEX = Regex("""^\d{1,2}(?:-\d{1,2})?\s*(?:[.)]\s*|-\s+)""")
+private val BRACKET_TAG_REGEX = Regex("""\s*\[[^]]*]""")
+private val PAREN_NOISE_REGEX = Regex(
+    """\s*\([^)]*(?:\bfeat\.?|\bft\.?|\bfeaturing|\bwith\b|\bofficial|\blyric|\baudio|\bvideo|\bremaster|\blive\b|\bacoustic|\bradio\s+edit|\bexplicit|\bclean\b|\bdeluxe|\banniversary|\bbonus|\bmono\b|\bstereo\b|\bsingle\s+version|\balbum\s+version)[^)]*\)""",
+    RegexOption.IGNORE_CASE
+)
+private val TRAILING_DASH_TAG_REGEX = Regex(
+    """\s+[-–—]\s+(?:feat\.?|ft\.?|featuring|remaster(?:ed)?(?:\s+\d{4})?|live(?:\s+at.*)?|radio\s+edit|acoustic(?:\s+version)?|explicit|clean|deluxe.*|single\s+version|album\s+version|\d{4}\s+remaster).*$""",
+    RegexOption.IGNORE_CASE
+)
+private val INLINE_FEAT_REGEX = Regex("""\s+(?:feat\.?|ft\.?|featuring)\s+.*$""", RegexOption.IGNORE_CASE)
+private val ARTIST_SPLIT_REGEX = Regex("""\s*(?:,|;|/|&|\+|\bx\b|\bvs\.?\b|\bwith\b)\s*""", RegexOption.IGNORE_CASE)
+private val WHITESPACE_REGEX = Regex("""\s+""")
+private val PAROLES_HEADER_REGEX = Regex("""^Paroles de la chanson .+ par .+\n+""", RegexOption.IGNORE_CASE)
+private val NON_ALNUM_REGEX = Regex("""[^\p{L}\p{N}\s]""")
+
+private val UNKNOWN_ARTIST_VALUES = setOf(
+    "", "<unknown>", "unknown", "unknown artist", "various artists", "v.a.", "va"
+)
+private val UNKNOWN_ALBUM_VALUES = setOf(
+    "", "<unknown>", "unknown", "unknown album", "music", "downloads"
+)
 
 fun parseLrc(rawLrc: String?): List<SyncedLyricLine> {
     if (rawLrc.isNullOrBlank()) return emptyList()
     val result = mutableListOf<SyncedLyricLine>()
     rawLrc.lineSequence().forEach { line ->
-        val matches = LRC_LINE_REGEX.findAll(line).toList()
+        val matches = LRC_TIMESTAMP_REGEX.findAll(line).toList()
         if (matches.isNotEmpty()) {
-            val text = matches.last().groupValues[4].trim()
-            matches.forEach { m ->
-                val min = m.groupValues[1].toLongOrNull() ?: 0L
-                val sec = m.groupValues[2].toLongOrNull() ?: 0L
-                val fracRaw = m.groupValues[3]
-                val msPart = when (fracRaw.length) {
-                    0 -> 0L
-                    1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                    2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                    else -> fracRaw.take(3).toLongOrNull() ?: 0L
-                }
-                val timeMs = min * 60_000L + sec * 1_000L + msPart
-                if (text.isNotEmpty()) {
+            val text = line.substring(matches.last().range.last + 1)
+                .replace(Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>"""), "")
+                .trim()
+            if (text.isNotEmpty()) {
+                matches.forEach { m ->
+                    val min = m.groupValues[1].toLongOrNull() ?: 0L
+                    val sec = m.groupValues[2].toLongOrNull() ?: 0L
+                    val fracRaw = m.groupValues[3]
+                    val msPart = when (fracRaw.length) {
+                        0 -> 0L
+                        1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+                        2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+                        else -> fracRaw.take(3).toLongOrNull() ?: 0L
+                    }
+                    val timeMs = min * 60_000L + sec * 1_000L + msPart
                     result.add(SyncedLyricLine(timeMs = timeMs, text = text))
                 }
             }
@@ -68,7 +108,208 @@ fun buildLyricsTrackKey(title: String, artist: String): String {
     return "${title.trim().lowercase()}::${artist.trim().lowercase()}"
 }
 
-class LyricsRepository(private val dao: MusicDao) {
+internal fun cleanTrackTitle(raw: String, aggressive: Boolean = true): String {
+    var s = raw.trim()
+        .replace('_', ' ')
+        .replace(AUDIO_EXT_REGEX, "")
+        .replace(LEADING_TRACK_NUM_REGEX, "")
+        .replace(BRACKET_TAG_REGEX, "")
+        .replace(PAREN_NOISE_REGEX, "")
+        .replace(INLINE_FEAT_REGEX, "")
+        .trim()
+
+    if (aggressive) {
+        s = s.replace(TRAILING_DASH_TAG_REGEX, "").trim()
+    }
+    return s.replace(WHITESPACE_REGEX, " ").trim()
+}
+
+internal fun cleanArtistName(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.lowercase() in UNKNOWN_ARTIST_VALUES) return ""
+    return trimmed
+        .replace(BRACKET_TAG_REGEX, "")
+        .replace(PAREN_NOISE_REGEX, "")
+        .replace(INLINE_FEAT_REGEX, "")
+        .replace(WHITESPACE_REGEX, " ")
+        .trim()
+}
+
+internal fun extractPrimaryArtist(cleanArtist: String): String {
+    if (cleanArtist.isBlank()) return ""
+    return ARTIST_SPLIT_REGEX.split(cleanArtist)
+        .firstOrNull { it.isNotBlank() }
+        ?.trim()
+        .orEmpty()
+}
+
+internal fun normalizeTrackQuery(rawTitle: String, rawArtist: String): NormalizedTrackQuery {
+    var artist = cleanArtistName(rawArtist)
+    var titleStep = rawTitle.trim()
+        .replace(AUDIO_EXT_REGEX, "")
+        .replace(LEADING_TRACK_NUM_REGEX, "")
+        .trim()
+
+    // Handle filename/tag format "Artist - Title" when artist is missing
+    if (artist.isBlank() && titleStep.contains(" - ")) {
+        val parts = titleStep.split(" - ", limit = 2)
+        val possibleArtist = cleanArtistName(parts[0])
+        val possibleTitle = parts[1].trim()
+        if (possibleArtist.isNotBlank() && possibleTitle.isNotBlank() &&
+            !possibleArtist.startsWith("disc ", ignoreCase = true)
+        ) {
+            artist = possibleArtist
+            titleStep = possibleTitle
+        }
+    }
+
+    val rawCleanTitle = cleanTrackTitle(titleStep, aggressive = false)
+    val cleanTitle = cleanTrackTitle(titleStep, aggressive = true).ifBlank { rawCleanTitle }
+    val primaryArtist = extractPrimaryArtist(artist).ifBlank { artist }
+
+    return NormalizedTrackQuery(
+        cleanTitle = cleanTitle,
+        rawCleanTitle = rawCleanTitle,
+        cleanArtist = artist,
+        primaryArtist = primaryArtist
+    )
+}
+
+internal fun cleanFetchedLyricsText(raw: String): String {
+    return raw
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace(PAROLES_HEADER_REGEX, "")
+        .replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace(Regex("""\n{3,}"""), "\n\n")
+        .trim()
+}
+
+private fun normalizeForComparison(text: String): String {
+    return text.lowercase()
+        .replace(NON_ALNUM_REGEX, " ")
+        .replace(WHITESPACE_REGEX, " ")
+        .trim()
+}
+
+private fun tokenOverlapRatio(a: String, b: String): Double {
+    val tokensA = normalizeForComparison(a).split(' ').filter { it.isNotBlank() }.toSet()
+    val tokensB = normalizeForComparison(b).split(' ').filter { it.isNotBlank() }.toSet()
+    if (tokensA.isEmpty() || tokensB.isEmpty()) return 0.0
+    val common = tokensA.intersect(tokensB).size
+    return common.toDouble() / maxOf(tokensA.size, tokensB.size).toDouble()
+}
+
+internal data class RankedLyricsCandidate(
+    val score: Int,
+    val plainLyrics: String,
+    val rawSyncedLrc: String?,
+    val sourceName: String
+)
+
+internal fun pickBestLrcLibCandidate(
+    arr: JSONArray,
+    targetTitle: String,
+    targetArtist: String,
+    primaryArtist: String,
+    targetDurationSec: Long
+): RankedLyricsCandidate? {
+    val normTargetTitle = normalizeForComparison(targetTitle)
+    val normTargetArtist = normalizeForComparison(targetArtist)
+    val normPrimaryArtist = normalizeForComparison(primaryArtist)
+
+    var best: RankedLyricsCandidate? = null
+
+    for (i in 0 until arr.length()) {
+        val item = arr.optJSONObject(i) ?: continue
+        if (item.optBoolean("instrumental", false)) continue
+
+        val synced = item.optString("syncedLyrics", "").trim().ifBlank { null }
+        val parsedSynced = parseLrc(synced)
+        val plainRaw = cleanFetchedLyricsText(item.optString("plainLyrics", ""))
+        val plain = plainRaw.ifBlank { parsedSynced.joinToString("\n") { it.text } }
+        if (plain.isBlank() && parsedSynced.isEmpty()) continue
+
+        val candidateTitle = item.optString("trackName", "").ifBlank { item.optString("name", "") }
+        val candidateArtist = item.optString("artistName", "")
+        val normCandTitle = normalizeForComparison(cleanTrackTitle(candidateTitle))
+        val normCandArtist = normalizeForComparison(cleanArtistName(candidateArtist))
+
+        var score = 0
+
+        // Title match scoring
+        score += when {
+            normCandTitle == normTargetTitle && normTargetTitle.isNotBlank() -> 100
+            normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle) -> 65
+            else -> (tokenOverlapRatio(normCandTitle, normTargetTitle) * 60.0).toInt()
+        }
+
+        // Reject completely unrelated titles
+        if (score < 30) continue
+
+        // Artist match scoring when target artist is known
+        if (normTargetArtist.isNotBlank()) {
+            val artistScore = when {
+                normCandArtist == normTargetArtist ||
+                    (normPrimaryArtist.isNotBlank() && normCandArtist == normPrimaryArtist) -> 80
+                normCandArtist.contains(normTargetArtist) ||
+                    normTargetArtist.contains(normCandArtist) ||
+                    (normPrimaryArtist.isNotBlank() &&
+                        (normCandArtist.contains(normPrimaryArtist) || normPrimaryArtist.contains(normCandArtist))) -> 55
+                else -> {
+                    val overlap = maxOf(
+                        tokenOverlapRatio(normCandArtist, normTargetArtist),
+                        if (normPrimaryArtist.isNotBlank()) tokenOverlapRatio(normCandArtist, normPrimaryArtist) else 0.0
+                    )
+                    if (overlap > 0.0) (overlap * 50.0).toInt() else -70
+                }
+            }
+            score += artistScore
+            if (artistScore < 0 && score < 55) continue
+        }
+
+        // Prefer entries that actually carry synced timestamps
+        if (parsedSynced.isNotEmpty()) {
+            score += 40
+        }
+
+        // Duration closeness bonus/penalty when track duration is known
+        val candDuration = item.optDouble("duration", -1.0).toLong()
+        if (targetDurationSec > 0L && candDuration > 0L) {
+            val diff = abs(candDuration - targetDurationSec)
+            score += when {
+                diff <= 3L -> 25
+                diff <= 10L -> 15
+                diff <= 25L -> 5
+                diff > 60L -> -25
+                else -> 0
+            }
+        }
+
+        if (best == null || score > best.score) {
+            best = RankedLyricsCandidate(
+                score = score,
+                plainLyrics = plain,
+                rawSyncedLrc = if (parsedSynced.isNotEmpty()) synced else null,
+                sourceName = "LRCLIB"
+            )
+        }
+    }
+
+    return best
+}
+
+class LyricsRepository internal constructor(
+    private val dao: MusicDao,
+    private val httpFetcher: ((String) -> HttpFetchResult)? = null
+) {
+
+    constructor(dao: MusicDao) : this(dao, null)
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -76,8 +317,16 @@ class LyricsRepository(private val dao: MusicDao) {
         .build()
 
     suspend fun getCachedLyrics(title: String, artist: String): LyricsContent? = withContext(Dispatchers.IO) {
-        val key = buildLyricsTrackKey(title, artist)
-        val cached = dao.getLyrics(key) ?: return@withContext null
+        val normalized = normalizeTrackQuery(title, artist)
+        val keysToCheck = linkedSetOf(
+            buildLyricsTrackKey(title, artist),
+            buildLyricsTrackKey(normalized.cleanTitle, normalized.cleanArtist),
+            buildLyricsTrackKey(normalized.cleanTitle, normalized.primaryArtist)
+        ).filter { it.isNotBlank() && !it.startsWith("::") }
+
+        val cached = keysToCheck.firstNotNullOfOrNull { key -> dao.getLyrics(key) }
+            ?: return@withContext null
+
         LyricsContent(
             trackKey = cached.trackKey,
             title = cached.title,
@@ -96,12 +345,13 @@ class LyricsRepository(private val dao: MusicDao) {
         sourceName: String = "Manual"
     ): LyricsContent = withContext(Dispatchers.IO) {
         val key = buildLyricsTrackKey(title, artist)
-        val parsedLrc = parseLrc(rawText)
-        val syncedLrc = if (parsedLrc.isNotEmpty()) rawText else null
+        val cleanedRaw = cleanFetchedLyricsText(rawText)
+        val parsedLrc = parseLrc(cleanedRaw)
+        val syncedLrc = if (parsedLrc.isNotEmpty()) cleanedRaw else null
         val plain = if (parsedLrc.isNotEmpty()) {
             parsedLrc.joinToString("\n") { it.text }
         } else {
-            rawText.trim()
+            cleanedRaw
         }
         val entity = LyricsEntity(
             trackKey = key,
@@ -124,7 +374,12 @@ class LyricsRepository(private val dao: MusicDao) {
     }
 
     suspend fun clearCachedLyrics(title: String, artist: String) = withContext(Dispatchers.IO) {
+        val normalized = normalizeTrackQuery(title, artist)
         dao.deleteLyrics(buildLyricsTrackKey(title, artist))
+        if (normalized.cleanTitle.isNotBlank()) {
+            dao.deleteLyrics(buildLyricsTrackKey(normalized.cleanTitle, normalized.cleanArtist))
+            dao.deleteLyrics(buildLyricsTrackKey(normalized.cleanTitle, normalized.primaryArtist))
+        }
     }
 
     suspend fun fetchLyrics(
@@ -134,37 +389,41 @@ class LyricsRepository(private val dao: MusicDao) {
         durationSec: Long = 0L,
         source: LyricsSource = LyricsSource.AUTO
     ): Result<LyricsContent> = withContext(Dispatchers.IO) {
-        val cleanTitle = cleanTrackMetadata(title)
-        val cleanArtist = cleanTrackMetadata(artist)
-        if (cleanTitle.isBlank()) {
+        val normalized = normalizeTrackQuery(title, artist)
+        if (normalized.cleanTitle.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("Enter a song title to fetch lyrics."))
         }
 
+        val cleanAlbum = if (album.trim().lowercase() in UNKNOWN_ALBUM_VALUES) "" else album.trim()
         val sourcesToTry = when (source) {
             LyricsSource.AUTO -> listOf(LyricsSource.LRCLIB, LyricsSource.LYRICS_OVH, LyricsSource.LYRIST)
             else -> listOf(source)
         }
 
-        var lastError: Throwable? = null
+        val errorTracker = ErrorTracker()
         for (candidate in sourcesToTry) {
             val fetched = when (candidate) {
-                LyricsSource.LRCLIB -> fetchFromLrcLib(cleanTitle, cleanArtist, album, durationSec)
-                LyricsSource.LYRICS_OVH -> fetchFromLyricsOvh(cleanTitle, cleanArtist)
-                LyricsSource.LYRIST -> fetchFromLyrist(cleanTitle, cleanArtist)
+                LyricsSource.LRCLIB -> fetchFromLrcLib(normalized, cleanAlbum, durationSec, errorTracker)
+                LyricsSource.LYRICS_OVH -> fetchFromLyricsOvh(normalized, errorTracker)
+                LyricsSource.LYRIST -> fetchFromLyrist(normalized, errorTracker)
                 LyricsSource.AUTO -> null
             }
             if (fetched != null) {
                 val trackKey = buildLyricsTrackKey(title, artist)
-                dao.upsertLyrics(
-                    LyricsEntity(
-                        trackKey = trackKey,
-                        title = title.trim(),
-                        artist = artist.trim(),
-                        plainLyrics = fetched.plainLyrics,
-                        syncedLrc = fetched.rawSyncedLrc,
-                        sourceName = fetched.sourceName
-                    )
+                val primaryEntity = LyricsEntity(
+                    trackKey = trackKey,
+                    title = title.trim(),
+                    artist = artist.trim(),
+                    plainLyrics = fetched.plainLyrics,
+                    syncedLrc = fetched.rawSyncedLrc,
+                    sourceName = fetched.sourceName
                 )
+                dao.upsertLyrics(primaryEntity)
+
+                val normalizedKey = buildLyricsTrackKey(normalized.cleanTitle, normalized.primaryArtist)
+                if (normalizedKey != trackKey) {
+                    dao.upsertLyrics(primaryEntity.copy(trackKey = normalizedKey))
+                }
                 return@withContext Result.success(
                     LyricsContent(
                         trackKey = trackKey,
@@ -179,125 +438,231 @@ class LyricsRepository(private val dao: MusicDao) {
             }
         }
 
-        Result.failure(
-            lastError ?: NoSuchElementException("No lyrics found across selected sources for \"$cleanTitle\".")
-        )
+        val errorMessage = when {
+            errorTracker.sawNetworkError && !errorTracker.sawAnySuccessfulHttpResponse ->
+                "Unable to reach lyrics services. Check your internet connection and try again."
+            normalized.cleanArtist.isNotBlank() ->
+                "No lyrics found for \"${normalized.cleanTitle}\" by ${normalized.cleanArtist}."
+            else ->
+                "No lyrics found for \"${normalized.cleanTitle}\"."
+        }
+        Result.failure(NoSuchElementException(errorMessage))
     }
 
     private fun fetchFromLrcLib(
-        title: String,
-        artist: String,
+        query: NormalizedTrackQuery,
         album: String,
-        durationSec: Long
+        durationSec: Long,
+        errorTracker: ErrorTracker
     ): RemoteLyricsPayload? {
-        val encodedTitle = encode(title)
-        val encodedArtist = encode(artist)
-        val encodedAlbum = encode(album)
-        val directUrl = buildString {
-            append("https://lrclib.net/api/get?track_name=").append(encodedTitle)
-            if (artist.isNotBlank() && !artist.equals("Unknown Artist", ignoreCase = true)) {
-                append("&artist_name=").append(encodedArtist)
-            }
-            if (album.isNotBlank() && !album.equals("Unknown Album", ignoreCase = true)) {
-                append("&album_name=").append(encodedAlbum)
-            }
-            if (durationSec > 0L) {
+        // 1. Exact /api/get when full track signature is available
+        if (query.cleanArtist.isNotBlank() && album.isNotBlank() && durationSec > 0L) {
+            val directUrl = buildString {
+                append("https://lrclib.net/api/get?track_name=").append(encode(query.cleanTitle))
+                append("&artist_name=").append(encode(query.cleanArtist))
+                append("&album_name=").append(encode(album))
                 append("&duration=").append(durationSec)
             }
+            executeGet(directUrl, errorTracker)?.let { body ->
+                runCatching { parseLrcLibObject(JSONObject(body)) }.getOrNull()?.let { return it }
+            }
         }
 
-        executeGet(directUrl)?.let { body ->
-            runCatching { parseLrcLibObject(JSONObject(body)) }.getOrNull()?.let { return it }
+        // 2. Build progressive /api/search URLs from most specific to broadest
+        val searchUrls = linkedSetOf<String>()
+        if (query.cleanArtist.isNotBlank()) {
+            searchUrls += "https://lrclib.net/api/search?track_name=${encode(query.cleanTitle)}&artist_name=${encode(query.cleanArtist)}"
+            if (query.primaryArtist != query.cleanArtist) {
+                searchUrls += "https://lrclib.net/api/search?track_name=${encode(query.cleanTitle)}&artist_name=${encode(query.primaryArtist)}"
+            }
+            searchUrls += "https://lrclib.net/api/search?q=${encode("${query.primaryArtist} ${query.cleanTitle}")}"
+        } else {
+            searchUrls += "https://lrclib.net/api/search?track_name=${encode(query.cleanTitle)}"
+            searchUrls += "https://lrclib.net/api/search?q=${encode(query.cleanTitle)}"
         }
 
-        val query = listOf(artist, title)
-            .filter { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
-            .joinToString(" ")
-        val searchUrl = "https://lrclib.net/api/search?q=${encode(query)}"
-        executeGet(searchUrl)?.let { body ->
-            val arr = runCatching { JSONArray(body) }.getOrNull() ?: return@let
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                parseLrcLibObject(item)?.let { return it }
+        if (query.rawCleanTitle != query.cleanTitle) {
+            val prefix = if (query.primaryArtist.isNotBlank()) "${query.primaryArtist} " else ""
+            searchUrls += "https://lrclib.net/api/search?q=${encode("$prefix${query.rawCleanTitle}")}"
+        }
+
+        if (query.cleanArtist.isNotBlank()) {
+            // Final LRCLIB fallback: search by title only, relying on pickBestLrcLibCandidate scoring
+            searchUrls += "https://lrclib.net/api/search?track_name=${encode(query.cleanTitle)}"
+        }
+
+        var bestPlainFallback: RemoteLyricsPayload? = null
+
+        for (url in searchUrls) {
+            val body = executeGet(url, errorTracker) ?: continue
+            val arr = runCatching { JSONArray(body) }.getOrNull() ?: continue
+            val ranked = pickBestLrcLibCandidate(
+                arr = arr,
+                targetTitle = query.cleanTitle,
+                targetArtist = query.cleanArtist,
+                primaryArtist = query.primaryArtist,
+                targetDurationSec = durationSec
+            ) ?: continue
+
+            val payload = RemoteLyricsPayload(
+                plainLyrics = ranked.plainLyrics,
+                rawSyncedLrc = ranked.rawSyncedLrc,
+                sourceName = ranked.sourceName
+            )
+            if (ranked.rawSyncedLrc != null) {
+                return payload
+            }
+            if (bestPlainFallback == null) {
+                bestPlainFallback = payload
+            }
+        }
+
+        return bestPlainFallback
+    }
+
+    private fun parseLrcLibObject(json: JSONObject): RemoteLyricsPayload? {
+        if (json.optBoolean("instrumental", false)) return null
+        val synced = json.optString("syncedLyrics", "").trim().ifBlank { null }
+        val parsedSynced = parseLrc(synced)
+        val plainRaw = cleanFetchedLyricsText(json.optString("plainLyrics", ""))
+        val plain = plainRaw.ifBlank { parsedSynced.joinToString("\n") { it.text } }
+        if (plain.isBlank() && parsedSynced.isEmpty()) return null
+        return RemoteLyricsPayload(
+            plainLyrics = plain,
+            rawSyncedLrc = if (parsedSynced.isNotEmpty()) synced else null,
+            sourceName = "LRCLIB"
+        )
+    }
+
+    private fun fetchFromLyricsOvh(
+        query: NormalizedTrackQuery,
+        errorTracker: ErrorTracker
+    ): RemoteLyricsPayload? {
+        val artistsToTry = listOf(query.primaryArtist, query.cleanArtist)
+            .filter { it.isNotBlank() }
+            .distinct()
+        if (artistsToTry.isEmpty()) return null
+
+        val titlesToTry = listOf(query.cleanTitle, query.rawCleanTitle)
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        for (artistCandidate in artistsToTry) {
+            for (titleCandidate in titlesToTry) {
+                val url = "https://api.lyrics.ovh/v1/${encodePathSegment(artistCandidate)}/${encodePathSegment(titleCandidate)}"
+                val body = executeGet(url, errorTracker) ?: continue
+                val lyricsRaw = runCatching { JSONObject(body).optString("lyrics", "") }
+                    .getOrNull()
+                    .orEmpty()
+                val lyrics = cleanFetchedLyricsText(lyricsRaw)
+                if (lyrics.isNotBlank()) {
+                    val parsedLrc = parseLrc(lyrics)
+                    return if (parsedLrc.isNotEmpty()) {
+                        RemoteLyricsPayload(
+                            plainLyrics = parsedLrc.joinToString("\n") { it.text },
+                            rawSyncedLrc = lyrics,
+                            sourceName = "Lyrics.ovh"
+                        )
+                    } else {
+                        RemoteLyricsPayload(
+                            plainLyrics = lyrics,
+                            rawSyncedLrc = null,
+                            sourceName = "Lyrics.ovh"
+                        )
+                    }
+                }
             }
         }
         return null
     }
 
-    private fun parseLrcLibObject(json: JSONObject): RemoteLyricsPayload? {
-        val synced = json.optString("syncedLyrics", "").trim().ifBlank { null }
-        val plainRaw = json.optString("plainLyrics", "").trim()
-        val plain = plainRaw.ifBlank {
-            parseLrc(synced).joinToString("\n") { it.text }
+    private fun fetchFromLyrist(
+        query: NormalizedTrackQuery,
+        errorTracker: ErrorTracker
+    ): RemoteLyricsPayload? {
+        val artistsToTry = listOf(query.primaryArtist, query.cleanArtist, "")
+            .distinct()
+            .filter { it.isNotBlank() || query.cleanArtist.isBlank() }
+
+        val titlePath = encodePathSegment(query.cleanTitle)
+        for (artistCandidate in artistsToTry) {
+            val artistPath = if (artistCandidate.isNotBlank()) "/${encodePathSegment(artistCandidate)}" else ""
+            val url = "https://lyrist.vercel.app/api/$titlePath$artistPath"
+            val body = executeGet(url, errorTracker) ?: continue
+            val lyricsRaw = runCatching { JSONObject(body).optString("lyrics", "") }
+                .getOrNull()
+                .orEmpty()
+            val lyrics = cleanFetchedLyricsText(lyricsRaw)
+            if (lyrics.isNotBlank()) {
+                val parsedLrc = parseLrc(lyrics)
+                return if (parsedLrc.isNotEmpty()) {
+                    RemoteLyricsPayload(
+                        plainLyrics = parsedLrc.joinToString("\n") { it.text },
+                        rawSyncedLrc = lyrics,
+                        sourceName = "Lyrist"
+                    )
+                } else {
+                    RemoteLyricsPayload(
+                        plainLyrics = lyrics,
+                        rawSyncedLrc = null,
+                        sourceName = "Lyrist"
+                    )
+                }
+            }
         }
-        if (plain.isBlank() && synced.isNullOrBlank()) return null
-        return RemoteLyricsPayload(
-            plainLyrics = plain,
-            rawSyncedLrc = synced,
-            sourceName = "LRCLIB"
-        )
+        return null
     }
 
-    private fun fetchFromLyricsOvh(title: String, artist: String): RemoteLyricsPayload? {
-        if (artist.isBlank() || artist.equals("Unknown Artist", ignoreCase = true)) return null
-        val artistPath = encodePathSegment(artist)
-        val titlePath = encodePathSegment(title)
-        val url = "https://api.lyrics.ovh/v1/$artistPath/$titlePath"
-        val body = executeGet(url) ?: return null
-        val lyrics = runCatching { JSONObject(body).optString("lyrics", "").trim() }
-            .getOrNull()
-            .orEmpty()
-        if (lyrics.isBlank()) return null
-        return RemoteLyricsPayload(
-            plainLyrics = lyrics,
-            rawSyncedLrc = null,
-            sourceName = "Lyrics.ovh"
-        )
+    private fun executeGet(url: String, errorTracker: ErrorTracker): String? {
+        val result = httpFetcher?.invoke(url) ?: executeOkHttpGet(url)
+        return when (result) {
+            is HttpFetchResult.Success -> {
+                errorTracker.sawAnySuccessfulHttpResponse = true
+                result.body
+            }
+            is HttpFetchResult.HttpError -> {
+                // 404 means the server was reached and responded cleanly with no match
+                if (result.code in 400..499 && result.code != 429) {
+                    errorTracker.sawAnySuccessfulHttpResponse = true
+                }
+                null
+            }
+            is HttpFetchResult.NetworkError -> {
+                errorTracker.sawNetworkError = true
+                null
+            }
+        }
     }
 
-    private fun fetchFromLyrist(title: String, artist: String): RemoteLyricsPayload? {
-        val titlePath = encodePathSegment(title)
-        val artistPath = if (artist.isNotBlank() && !artist.equals("Unknown Artist", ignoreCase = true)) {
-            "/${encodePathSegment(artist)}"
-        } else ""
-        val url = "https://lyrist.vercel.app/api/$titlePath$artistPath"
-        val body = executeGet(url) ?: return null
-        val lyrics = runCatching { JSONObject(body).optString("lyrics", "").trim() }
-            .getOrNull()
-            .orEmpty()
-        if (lyrics.isBlank()) return null
-        return RemoteLyricsPayload(
-            plainLyrics = lyrics,
-            rawSyncedLrc = null,
-            sourceName = "Lyrist"
-        )
-    }
-
-    private fun executeGet(url: String): String? {
+    private fun executeOkHttpGet(url: String): HttpFetchResult {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "EchoXMusicPlayer/1.0 (Android)")
             .build()
         return try {
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) null else resp.body?.string()
+                if (!resp.isSuccessful) {
+                    HttpFetchResult.HttpError(resp.code)
+                } else {
+                    HttpFetchResult.Success(resp.body?.string().orEmpty())
+                }
             }
-        } catch (_: Exception) {
-            null
+        } catch (e: IOException) {
+            HttpFetchResult.NetworkError(e.message ?: "Network error")
+        } catch (e: Exception) {
+            HttpFetchResult.NetworkError(e.message ?: "Request failed")
         }
-    }
-
-    private fun cleanTrackMetadata(raw: String): String {
-        return raw
-            .replace(Regex("""\s*\([^)]*(feat\.|ft\.|official|video|audio|remaster|lyrics)[^)]*\)""", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("""\s*\[[^]]*]"""), "")
-            .trim()
     }
 
     private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8")
 
     private fun encodePathSegment(value: String): String =
-        URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+        URLEncoder.encode(value.replace("/", " "), "UTF-8").replace("+", "%20")
+
+    private class ErrorTracker {
+        var sawAnySuccessfulHttpResponse: Boolean = false
+        var sawNetworkError: Boolean = false
+    }
 
     private data class RemoteLyricsPayload(
         val plainLyrics: String,
