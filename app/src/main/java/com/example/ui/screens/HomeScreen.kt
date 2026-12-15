@@ -2,12 +2,16 @@ package com.example.ui.screens
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +71,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +84,7 @@ import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.SongListItem
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
 import java.util.Calendar
 
@@ -223,91 +229,159 @@ fun HomeScreen(
                     }
                 }
 
-                // Circular Sync button
-                Surface(
-                    shape = CircleShape,
-                    color = extendedColors.syncActionBg,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
-                        }
-                        .testTag("home_sync_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = "Sync music",
-                            tint = extendedColors.actionIconTint,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .then(if (uiState.isSyncing) Modifier.rotate(syncRotation) else Modifier)
-                        )
-                    }
-                }
+                // Connected M3 Expressive Sync + Add button pair
+                val syncInteraction = remember { MutableInteractionSource() }
+                val syncPressed by syncInteraction.collectIsPressedAsState()
+                val syncInnerCorner by animateDpAsState(
+                    targetValue = if (syncPressed) 18.dp else 8.dp,
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    label = "homeSyncCorner"
+                )
+                val syncScale by animateFloatAsState(
+                    targetValue = if (syncPressed) 0.92f else 1f,
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    label = "homeSyncScale"
+                )
 
-                // Circular Add (+) button
-                Box {
+                val addInteraction = remember { MutableInteractionSource() }
+                val addPressed by addInteraction.collectIsPressedAsState()
+                val addInnerCorner by animateDpAsState(
+                    targetValue = if (addPressed) 18.dp else 8.dp,
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    label = "homeAddCorner"
+                )
+                val addScale by animateFloatAsState(
+                    targetValue = if (addPressed) 0.92f else 1f,
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    label = "homeAddScale"
+                )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val syncShape = RoundedCornerShape(
+                        topStart = 22.dp,
+                        bottomStart = 22.dp,
+                        topEnd = syncInnerCorner,
+                        bottomEnd = syncInnerCorner
+                    )
                     Surface(
-                        shape = CircleShape,
-                        color = extendedColors.addActionBg,
+                        shape = syncShape,
+                        color = extendedColors.syncActionBg,
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(CircleShape)
-                            .clickable { addMenuExpanded = true }
-                            .testTag("home_add_button")
+                            .graphicsLayer {
+                                scaleX = syncScale
+                                scaleY = syncScale
+                            }
+                            .clip(syncShape)
+                            .clickable(
+                                interactionSource = syncInteraction,
+                                indication = androidx.compose.material3.ripple()
+                            ) {
+                                if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
+                            }
+                            .testTag("home_sync_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Import or create",
-                                tint = extendedColors.actionIconTint,
-                                modifier = Modifier.size(22.dp)
+                                imageVector = Icons.Rounded.Sync,
+                                contentDescription = "Sync music",
+                                tint = extendedColors.syncActionContent,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .then(if (uiState.isSyncing) Modifier.rotate(syncRotation) else Modifier)
                             )
                         }
                     }
 
-                    DropdownMenu(
-                        expanded = addMenuExpanded,
-                        onDismissRequest = { addMenuExpanded = false },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Add music folder") },
-                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
-                            onClick = {
-                                addMenuExpanded = false
-                                onImportFolderClick()
-                            }
+                    Box {
+                        val addShape = RoundedCornerShape(
+                            topStart = addInnerCorner,
+                            bottomStart = addInnerCorner,
+                            topEnd = 22.dp,
+                            bottomEnd = 22.dp
                         )
-                        DropdownMenuItem(
-                            text = { Text("Add audio files") },
-                            leadingIcon = { Icon(Icons.Rounded.AudioFile, contentDescription = null) },
-                            onClick = {
-                                addMenuExpanded = false
-                                onImportFilesClick()
+                        Surface(
+                            shape = addShape,
+                            color = extendedColors.addActionBg,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .graphicsLayer {
+                                    scaleX = addScale
+                                    scaleY = addScale
+                                }
+                                .clip(addShape)
+                                .clickable(
+                                    interactionSource = addInteraction,
+                                    indication = androidx.compose.material3.ripple()
+                                ) { addMenuExpanded = true }
+                                .testTag("home_add_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = "Import or create",
+                                    tint = extendedColors.addActionContent,
+                                    modifier = Modifier.size(22.dp)
+                                )
                             }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("New playlist") },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                            onClick = {
-                                addMenuExpanded = false
-                                showCreatePlaylistDialog = true
-                            }
-                        )
+                        }
+
+                        DropdownMenu(
+                            expanded = addMenuExpanded,
+                            onDismissRequest = { addMenuExpanded = false },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Add music folder") },
+                                leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                                onClick = {
+                                    addMenuExpanded = false
+                                    onImportFolderClick()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Add audio files") },
+                                leadingIcon = { Icon(Icons.Rounded.AudioFile, contentDescription = null) },
+                                onClick = {
+                                    addMenuExpanded = false
+                                    onImportFilesClick()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("New playlist") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                                onClick = {
+                                    addMenuExpanded = false
+                                    showCreatePlaylistDialog = true
+                                }
+                            )
+                        }
                     }
                 }
 
-                // Circular Equalizer / Library settings button
+                // M3 Expressive Equalizer / Library settings button
+                val settingsInteraction = remember { MutableInteractionSource() }
+                val settingsPressed by settingsInteraction.collectIsPressedAsState()
+                val settingsCorner by animateDpAsState(
+                    targetValue = if (settingsPressed) 14.dp else 22.dp,
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    label = "homeSettingsCorner"
+                )
+                val settingsShape = RoundedCornerShape(settingsCorner)
                 Surface(
-                    shape = CircleShape,
+                    shape = settingsShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenSettingsClick)
+                        .clip(settingsShape)
+                        .clickable(
+                            interactionSource = settingsInteraction,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onOpenSettingsClick
+                        )
                         .testTag("home_settings_button")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -392,8 +466,8 @@ fun HomeScreen(
                             count = uiState.allSongsCount,
                             icon = Icons.Rounded.Shuffle,
                             containerColor = extendedColors.shuffleCard,
-                            contentColor = extendedColors.statCardContent,
-                            subtitleColor = extendedColors.statCardSubtext,
+                            contentColor = extendedColors.shuffleCardContent,
+                            subtitleColor = extendedColors.shuffleCardContent.copy(alpha = 0.84f),
                             onClick = onShuffleAllClick,
                             modifier = Modifier
                                 .weight(1f)
@@ -404,8 +478,8 @@ fun HomeScreen(
                             count = uiState.recentSongs.size,
                             icon = Icons.Rounded.Schedule,
                             containerColor = extendedColors.recentCard,
-                            contentColor = extendedColors.statCardContent,
-                            subtitleColor = extendedColors.statCardSubtext,
+                            contentColor = extendedColors.recentCardContent,
+                            subtitleColor = extendedColors.recentCardContent.copy(alpha = 0.84f),
                             onClick = { onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -421,8 +495,8 @@ fun HomeScreen(
                             count = uiState.favoriteSongs.size,
                             icon = Icons.Rounded.Favorite,
                             containerColor = extendedColors.favoritesCard,
-                            contentColor = extendedColors.statCardContent,
-                            subtitleColor = extendedColors.statCardSubtext,
+                            contentColor = extendedColors.favoritesCardContent,
+                            subtitleColor = extendedColors.favoritesCardContent.copy(alpha = 0.84f),
                             onClick = { onOpenSmartCollection(SmartCollectionType.FAVORITES) },
                             modifier = Modifier
                                 .weight(1f)
@@ -433,8 +507,8 @@ fun HomeScreen(
                             count = uiState.mostPlayedSongs.size,
                             icon = Icons.AutoMirrored.Rounded.TrendingUp,
                             containerColor = extendedColors.mostPlayedCard,
-                            contentColor = extendedColors.statCardContent,
-                            subtitleColor = extendedColors.statCardSubtext,
+                            contentColor = extendedColors.mostPlayedCardContent,
+                            subtitleColor = extendedColors.mostPlayedCardContent.copy(alpha = 0.84f),
                             onClick = { onOpenSmartCollection(SmartCollectionType.MOST_PLAYED) },
                             modifier = Modifier
                                 .weight(1f)
@@ -447,7 +521,7 @@ fun HomeScreen(
             if (uiState.allSongsCount == 0) {
                 item(key = "home_empty_prompt") {
                     Card(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(28.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainer
                         ),
@@ -637,13 +711,35 @@ private fun HomeStatCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val cornerRadius by animateDpAsState(
+        targetValue = if (pressed) 30.dp else 26.dp,
+        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        label = "statCardCorner"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.965f else 1f,
+        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        label = "statCardScale"
+    )
+    val cardShape = RoundedCornerShape(cornerRadius)
+
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = cardShape,
         color = containerColor,
         modifier = modifier
             .height(94.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(cardShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
     ) {
         Row(
             modifier = Modifier

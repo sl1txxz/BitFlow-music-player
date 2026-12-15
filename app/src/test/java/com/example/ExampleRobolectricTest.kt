@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -12,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SongEntity
+import com.example.data.preferences.UserPreferences
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.lyrics.SyncedLyricLine
@@ -190,7 +192,27 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithText("Now Playing").assertIsDisplayed()
         composeRule.onNodeWithText("The Emptiness Machine").assertIsDisplayed()
         composeRule.onNodeWithText("Linkin Park").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_play_pause").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_next").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_bottom_dock").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_shuffle").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_repeat").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_favorite").assertIsDisplayed()
+
+        val titleBounds = composeRule.onNodeWithText("The Emptiness Machine")
+            .fetchSemanticsNode().boundsInRoot
+        val playBounds = composeRule.onNodeWithTag("now_playing_play_pause")
+            .fetchSemanticsNode().boundsInRoot
+        val seekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar")
+            .fetchSemanticsNode().boundsInRoot
+        val dockBounds = composeRule.onNodeWithTag("now_playing_bottom_dock")
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue("Play/pause should be below title", playBounds.top > titleBounds.bottom)
+        assertTrue("Transport buttons should be above seek bar", seekBounds.top >= playBounds.bottom)
+        assertTrue("Bottom dock should be pinned below seek bar", dockBounds.top >= seekBounds.bottom)
 
         // Speed & Pitch must be hidden behind corner three-dots button initially
         composeRule.onNodeWithTag("now_playing_speed_slider").assertDoesNotExist()
@@ -217,6 +239,12 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("lyrics_back_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dynamic wallpaper color defaults to enabled`() {
+        assertTrue(UserPreferences().dynamicColor)
+        assertTrue(MusicLibraryUiState().dynamicColor)
     }
 
     @Test
@@ -348,8 +376,12 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("library_tab_songs").assertIsDisplayed()
         composeRule.onNodeWithTag("library_tab_albums").assertIsDisplayed()
         composeRule.onNodeWithTag("library_tab_artist").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_playlists").assertIsDisplayed()
         composeRule.onNodeWithTag("songs_shuffle_button").assertIsDisplayed()
         composeRule.onNodeWithText("Breaking the Habit").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("library_tab_albums").performClick()
+        composeRule.onNodeWithText("No albums found").assertIsDisplayed()
     }
 
     @Test

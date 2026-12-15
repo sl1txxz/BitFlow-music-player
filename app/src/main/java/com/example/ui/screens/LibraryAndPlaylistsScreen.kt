@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import android.os.Build
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,7 +44,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -79,8 +82,10 @@ import com.example.data.model.SortOrder
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.SongListItem
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -174,58 +179,27 @@ fun LibraryAndPlaylistsScreen(
             }
         }
 
-        // Scrollable horizontal filter pill tabs (SONGS, ALBUMS, ARTIST, PLAYLISTS)
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            items(LibraryFilterTab.entries) { tab ->
-                val selected = tab == selectedTab
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.testTag("library_tab_${tab.name.lowercase()}")
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) MaterialTheme.colorScheme.primary else extendedColors.pillTabInactiveBg,
-                        modifier = Modifier
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(50))
-                            .clickable { selectedTab = tab }
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 24.dp)
-                        ) {
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    if (selected) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 22.dp, height = 3.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                    } else {
-                        Spacer(Modifier.height(3.dp))
-                    }
-                }
-            }
-        }
+        // M3 Expressive Connected Filter Button Group (SONGS, ALBUMS, ARTIST, PLAYLISTS)
+        ExpressiveConnectedButtonGroup(
+            items = LibraryFilterTab.entries,
+            selectedItem = selectedTab,
+            labelProvider = { it.label },
+            onSelect = { selectedTab = it },
+            testTagProvider = { tab -> "library_tab_${tab.name.lowercase()}" },
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedContentColor = MaterialTheme.colorScheme.onPrimary,
+            unselectedContainerColor = extendedColors.pillTabInactiveBg,
+            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+        )
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
 
-        // Rounded outer surface panel matching screenshot3
+        // Expressive M3 surface panel
         Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier
                 .fillMaxWidth()
@@ -567,19 +541,16 @@ fun LibrarySettingsSheetContent(
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Appearance", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = uiState.themeMode == mode,
-                            onClick = { onThemeModeChange(mode) },
-                            label = { Text(mode.label, maxLines = 1) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+                ExpressiveConnectedButtonGroup(
+                    items = AppThemeMode.entries,
+                    selectedItem = uiState.themeMode,
+                    labelProvider = { it.label },
+                    onSelect = onThemeModeChange,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     Spacer(Modifier.height(10.dp))
@@ -617,10 +588,34 @@ private fun SmartCollectionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val corner by animateDpAsState(
+        targetValue = if (pressed) 26.dp else 20.dp,
+        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        label = "collectionTileCorner"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        label = "collectionTileScale"
+    )
+    val shape = RoundedCornerShape(corner)
+
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = modifier.clickable(onClick = onClick)
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Icon(
@@ -714,11 +709,19 @@ fun CollectionSongsDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Button(
                             onClick = { onShuffleAll(songs) },
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(
+                                topStart = 24.dp,
+                                bottomStart = 24.dp,
+                                topEnd = 8.dp,
+                                bottomEnd = 8.dp
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
                         ) {
                             Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -726,7 +729,15 @@ fun CollectionSongsDetailScreen(
                         }
                         FilledTonalButton(
                             onClick = { onPlayAll(songs) },
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(
+                                topStart = 8.dp,
+                                bottomStart = 8.dp,
+                                topEnd = 24.dp,
+                                bottomEnd = 24.dp
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))

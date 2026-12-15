@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,6 +13,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +93,9 @@ import androidx.compose.ui.unit.sp
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.player.PlaybackUiState
+import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.formatDuration
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LyricsBackCircleBg
 import com.example.ui.theme.LyricsFloatingDockBg
 import com.example.ui.theme.LyricsPlaySquircleIcon
@@ -309,30 +316,23 @@ fun LyricsScreen(
                 }
             }
 
-            // Segmented Synced / Static Pill Selector matching screenshot4
-            Row(
+            // M3 Expressive Connected Synced / Static Button Group
+            ExpressiveConnectedButtonGroup(
+                items = LyricsViewMode.entries,
+                selectedItem = viewMode,
+                labelProvider = { mode ->
+                    if (mode == LyricsViewMode.SYNCED) "Synced" else "Static"
+                },
+                onSelect = { viewMode = it },
+                testTagProvider = { mode -> "lyrics_mode_${mode.name.lowercase()}" },
+                selectedContainerColor = NowPlayingPlaySurface,
+                selectedContentColor = NowPlayingPlayIcon,
+                unselectedContainerColor = NowPlayingControlSurface.copy(alpha = 0.72f),
+                unselectedContentColor = Color.White,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                LyricsModePill(
-                    label = "Synced",
-                    selected = viewMode == LyricsViewMode.SYNCED,
-                    onClick = { viewMode = LyricsViewMode.SYNCED },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("lyrics_mode_synced")
-                )
-                LyricsModePill(
-                    label = "Static",
-                    selected = viewMode == LyricsViewMode.STATIC,
-                    onClick = { viewMode = LyricsViewMode.STATIC },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("lyrics_mode_static")
-                )
-            }
+                    .padding(horizontal = 20.dp, vertical = 4.dp)
+            )
 
             Spacer(Modifier.height(6.dp))
 
@@ -647,15 +647,40 @@ fun LyricsScreen(
                         .padding(horizontal = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Floating pastel sage-cream squircle Play/Pause button
+                    // Floating M3 Expressive Play/Pause button (circle paused <-> squircle playing)
+                    val playInteraction = remember { MutableInteractionSource() }
+                    val playPressed by playInteraction.collectIsPressedAsState()
+                    val playCorner by animateDpAsState(
+                        targetValue = when {
+                            playPressed -> 14.dp
+                            playbackState.isPlaying -> 20.dp
+                            else -> 36.dp
+                        },
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "lyricsPlayCorner"
+                    )
+                    val playScale by animateFloatAsState(
+                        targetValue = if (playPressed) 0.93f else 1f,
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "lyricsPlayScale"
+                    )
+                    val playShape = RoundedCornerShape(playCorner)
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
+                        shape = playShape,
                         color = LyricsPlaySquircleSurface,
                         shadowElevation = 10.dp,
                         modifier = Modifier
                             .size(72.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                            .clickable(onClick = onTogglePlayPause)
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            }
+                            .clip(playShape)
+                            .clickable(
+                                interactionSource = playInteraction,
+                                indication = androidx.compose.material3.ripple(),
+                                onClick = onTogglePlayPause
+                            )
                             .testTag("lyrics_play_pause_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -760,34 +785,6 @@ fun LyricsScreen(
                 TextButton(onClick = { showEditDialog = false }) { Text("Cancel") }
             }
         )
-    }
-}
-
-@Composable
-private fun LyricsModePill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = if (selected) NowPlayingPlaySurface else NowPlayingControlSurface.copy(alpha = 0.72f),
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) NowPlayingPlayIcon else Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
     }
 }
 

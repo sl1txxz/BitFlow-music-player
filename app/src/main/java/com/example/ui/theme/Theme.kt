@@ -1,8 +1,11 @@
 package com.example.ui.theme
 
 import android.os.Build
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -15,6 +18,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val SonoraDarkColorScheme = darkColorScheme(
@@ -73,17 +77,40 @@ private val SonoraLightColorScheme = lightColorScheme(
     outlineVariant = MistOutlineVariant
 )
 
+/**
+ * Material 3 Expressive physics-driven spring motion specs aligned with m3.material.io.
+ */
+object ExpressiveMotion {
+    fun <T> spatialSpring() = spring<T>(
+        dampingRatio = 0.72f,
+        stiffness = Spring.StiffnessMediumLow
+    )
+
+    fun <T> bouncySpatialSpring() = spring<T>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessMedium
+    )
+
+    fun <T> fastEffectsSpring() = spring<T>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium
+    )
+}
+
 @Immutable
 data class EchoXExtendedColors(
     val shuffleCard: Color,
+    val shuffleCardContent: Color,
     val recentCard: Color,
+    val recentCardContent: Color,
     val favoritesCard: Color,
+    val favoritesCardContent: Color,
     val mostPlayedCard: Color,
-    val statCardContent: Color,
-    val statCardSubtext: Color,
+    val mostPlayedCardContent: Color,
     val syncActionBg: Color,
+    val syncActionContent: Color,
     val addActionBg: Color,
-    val actionIconTint: Color,
+    val addActionContent: Color,
     val libraryBgTop: Color,
     val libraryBgBottom: Color,
     val settingsButtonBg: Color,
@@ -93,64 +120,102 @@ data class EchoXExtendedColors(
     val pillTabInactiveBg: Color
 )
 
-private val DarkExtendedColors = EchoXExtendedColors(
-    shuffleCard = StatShuffleDark,
-    recentCard = StatRecentDark,
-    favoritesCard = StatFavoritesDark,
-    mostPlayedCard = StatMostPlayedDark,
-    statCardContent = Color.White,
-    statCardSubtext = Color(0xFFD7DFF5),
-    syncActionBg = StatSyncButtonDark,
-    addActionBg = StatAddButtonDark,
-    actionIconTint = Color.White,
-    libraryBgTop = NavyBackground,
-    libraryBgBottom = NavyBackgroundDeep,
-    settingsButtonBg = CobaltSettingsBgDark,
-    settingsButtonIcon = CobaltSettingsIconDark,
-    songCardBg = NavySurfaceContainerHigh,
-    songCardMoreBg = NavySurfaceContainerHighest,
-    pillTabInactiveBg = NavySurfaceContainer
-)
+private fun buildExtendedColors(
+    colorScheme: ColorScheme,
+    isDark: Boolean,
+    usingDynamicColor: Boolean
+): EchoXExtendedColors {
+    return if (usingDynamicColor) {
+        EchoXExtendedColors(
+            shuffleCard = colorScheme.primaryContainer,
+            shuffleCardContent = colorScheme.onPrimaryContainer,
+            recentCard = colorScheme.tertiaryContainer,
+            recentCardContent = colorScheme.onTertiaryContainer,
+            favoritesCard = colorScheme.surfaceContainerHigh,
+            favoritesCardContent = colorScheme.onSurface,
+            mostPlayedCard = colorScheme.secondaryContainer,
+            mostPlayedCardContent = colorScheme.onSecondaryContainer,
+            syncActionBg = colorScheme.secondaryContainer,
+            syncActionContent = colorScheme.onSecondaryContainer,
+            addActionBg = colorScheme.primaryContainer,
+            addActionContent = colorScheme.onPrimaryContainer,
+            libraryBgTop = colorScheme.surface,
+            libraryBgBottom = colorScheme.surfaceContainerLowest,
+            settingsButtonBg = colorScheme.primaryContainer,
+            settingsButtonIcon = colorScheme.onPrimaryContainer,
+            songCardBg = colorScheme.surfaceContainerHigh,
+            songCardMoreBg = colorScheme.surfaceContainerHighest,
+            pillTabInactiveBg = colorScheme.surfaceContainer
+        )
+    } else if (isDark) {
+        EchoXExtendedColors(
+            shuffleCard = StatShuffleDark,
+            shuffleCardContent = Color.White,
+            recentCard = StatRecentDark,
+            recentCardContent = Color.White,
+            favoritesCard = StatFavoritesDark,
+            favoritesCardContent = Color.White,
+            mostPlayedCard = StatMostPlayedDark,
+            mostPlayedCardContent = Color.White,
+            syncActionBg = StatSyncButtonDark,
+            syncActionContent = Color.White,
+            addActionBg = StatAddButtonDark,
+            addActionContent = Color.White,
+            libraryBgTop = NavyBackground,
+            libraryBgBottom = NavyBackgroundDeep,
+            settingsButtonBg = CobaltSettingsBgDark,
+            settingsButtonIcon = CobaltSettingsIconDark,
+            songCardBg = NavySurfaceContainerHigh,
+            songCardMoreBg = NavySurfaceContainerHighest,
+            pillTabInactiveBg = NavySurfaceContainer
+        )
+    } else {
+        EchoXExtendedColors(
+            shuffleCard = StatShuffleLight,
+            shuffleCardContent = MistOnSurface,
+            recentCard = StatRecentLight,
+            recentCardContent = MistOnSurface,
+            favoritesCard = StatFavoritesLight,
+            favoritesCardContent = MistOnSurface,
+            mostPlayedCard = StatMostPlayedLight,
+            mostPlayedCardContent = MistOnSurface,
+            syncActionBg = StatSyncButtonLight,
+            syncActionContent = MistOnSurface,
+            addActionBg = StatAddButtonLight,
+            addActionContent = MistOnSurface,
+            libraryBgTop = MistBackground,
+            libraryBgBottom = MistSurfaceLow,
+            settingsButtonBg = CobaltSettingsBgLight,
+            settingsButtonIcon = CobaltSettingsIconLight,
+            songCardBg = MistSurfaceLowest,
+            songCardMoreBg = MistSurfaceContainer,
+            pillTabInactiveBg = MistSurfaceContainer
+        )
+    }
+}
 
-private val LightExtendedColors = EchoXExtendedColors(
-    shuffleCard = StatShuffleLight,
-    recentCard = StatRecentLight,
-    favoritesCard = StatFavoritesLight,
-    mostPlayedCard = StatMostPlayedLight,
-    statCardContent = MistOnSurface,
-    statCardSubtext = MistOnSurfaceVariant,
-    syncActionBg = StatSyncButtonLight,
-    addActionBg = StatAddButtonLight,
-    actionIconTint = MistOnSurface,
-    libraryBgTop = MistBackground,
-    libraryBgBottom = MistSurfaceLow,
-    settingsButtonBg = CobaltSettingsBgLight,
-    settingsButtonIcon = CobaltSettingsIconLight,
-    songCardBg = MistSurfaceLowest,
-    songCardMoreBg = MistSurfaceContainer,
-    pillTabInactiveBg = MistSurfaceContainer
-)
-
-val LocalEchoXExtendedColors = staticCompositionLocalOf { DarkExtendedColors }
+val LocalEchoXExtendedColors = staticCompositionLocalOf {
+    buildExtendedColors(SonoraDarkColorScheme, isDark = true, usingDynamicColor = false)
+}
 
 val SonoraShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 enum class AppThemeMode(val label: String) {
-    DARK("Dark Navy"),
-    LIGHT("Light Mist"),
-    SYSTEM("Follow System")
+    DARK("Dark"),
+    LIGHT("Light"),
+    SYSTEM("System")
 }
 
 @Composable
 fun SonoraTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
-    dynamicColor: Boolean = false,
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val isDark = when (themeMode) {
@@ -159,8 +224,9 @@ fun SonoraTheme(
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
 
+    val usingDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        usingDynamic -> {
             val context = LocalContext.current
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
@@ -168,7 +234,11 @@ fun SonoraTheme(
         else -> SonoraLightColorScheme
     }
 
-    val extendedColors = if (isDark) DarkExtendedColors else LightExtendedColors
+    val extendedColors = buildExtendedColors(
+        colorScheme = colorScheme,
+        isDark = isDark,
+        usingDynamicColor = usingDynamic
+    )
 
     CompositionLocalProvider(LocalEchoXExtendedColors provides extendedColors) {
         MaterialTheme(

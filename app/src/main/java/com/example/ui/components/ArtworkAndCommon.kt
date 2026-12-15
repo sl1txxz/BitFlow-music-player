@@ -1,7 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,10 +52,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -60,6 +70,7 @@ import coil.request.ImageRequest
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.SongEntity
 import com.example.data.model.SortOrder
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.MissingArtContainerDark
 import com.example.ui.theme.MissingArtContainerLight
@@ -186,6 +197,112 @@ fun SortOrderDropdownMenu(
     }
 }
 
+/**
+ * Material 3 Expressive connected toggle button group with shape-morphing active states
+ * and spring-physics transitions aligned with m3.material.io.
+ */
+@Composable
+fun <T> ExpressiveConnectedButtonGroup(
+    items: List<T>,
+    selectedItem: T,
+    labelProvider: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    testTagProvider: ((T) -> String)? = null,
+    selectedContainerColor: Color = MaterialTheme.colorScheme.primary,
+    selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
+    unselectedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items.forEachIndexed { index, item ->
+            val selected = item == selectedItem
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+
+            val outerRadius = 24.dp
+            val innerRestingRadius = when {
+                selected -> 24.dp
+                pressed -> 16.dp
+                else -> 8.dp
+            }
+            val startCorner by animateDpAsState(
+                targetValue = if (index == 0) outerRadius else innerRestingRadius,
+                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                label = "connectedStartCorner"
+            )
+            val endCorner by animateDpAsState(
+                targetValue = if (index == items.lastIndex) outerRadius else innerRestingRadius,
+                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                label = "connectedEndCorner"
+            )
+            val containerColor by animateColorAsState(
+                targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
+                animationSpec = ExpressiveMotion.fastEffectsSpring(),
+                label = "connectedBg"
+            )
+            val contentColor by animateColorAsState(
+                targetValue = if (selected) selectedContentColor else unselectedContentColor,
+                animationSpec = ExpressiveMotion.fastEffectsSpring(),
+                label = "connectedFg"
+            )
+            val pressScale by animateFloatAsState(
+                targetValue = if (pressed) 0.96f else 1f,
+                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                label = "connectedScale"
+            )
+
+            val shape = RoundedCornerShape(
+                topStart = startCorner,
+                bottomStart = startCorner,
+                topEnd = endCorner,
+                bottomEnd = endCorner
+            )
+
+            Surface(
+                shape = shape,
+                color = containerColor,
+                modifier = Modifier
+                    .weight(if (selected) 1.08f else 1f)
+                    .height(48.dp)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                    .clip(shape)
+                    .semantics { role = Role.RadioButton }
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = { onSelect(item) }
+                    )
+                    .let { mod ->
+                        val tag = testTagProvider?.invoke(item)
+                        if (tag != null) mod.testTag(tag) else mod
+                    }
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                ) {
+                    Text(
+                        text = labelProvider(item),
+                        style = if (items.size >= 4) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun SongListItem(
     song: SongEntity,
@@ -203,20 +320,50 @@ fun SongListItem(
     var menuExpanded by remember { mutableStateOf(false) }
     var showDetailsDialog by remember { mutableStateOf(false) }
     val extendedColors = LocalEchoXExtendedColors.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
 
-    val cardBg = if (isPlayingCurrent) {
+    val targetBg = if (isPlayingCurrent) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
         extendedColors.songCardBg
     }
+    val cardBg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = ExpressiveMotion.fastEffectsSpring(),
+        label = "songCardBg"
+    )
+    val cardRadius by animateDpAsState(
+        targetValue = when {
+            pressed -> 26.dp
+            isPlayingCurrent -> 24.dp
+            else -> 18.dp
+        },
+        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        label = "songCardRadius"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        label = "songCardScale"
+    )
+    val cardShape = RoundedCornerShape(cardRadius)
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = cardShape,
         color = cardBg,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(cardShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .minimumInteractiveComponentSize()
     ) {
         Row(

@@ -22,7 +22,7 @@ data class UserPreferences(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val dynamicColor: Boolean = false,
+    val dynamicColor: Boolean = true,
     val lastSyncMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f
@@ -51,7 +51,7 @@ class UserPreferencesRepository(private val context: Context) {
             themeMode = prefs[Keys.THEME_MODE]?.let { name ->
                 AppThemeMode.entries.firstOrNull { it.name == name }
             } ?: AppThemeMode.DARK,
-            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
+            dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
             lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
             playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)

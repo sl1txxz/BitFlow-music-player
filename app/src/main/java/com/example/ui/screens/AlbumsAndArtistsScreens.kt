@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,25 +32,24 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -56,8 +59,10 @@ import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.player.PlaybackUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.SongListItem
 import com.example.ui.components.formatDuration
+import com.example.ui.theme.ExpressiveMotion
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,20 +87,15 @@ fun BrowseScreen(
             Text("Browse", style = MaterialTheme.typography.headlineMedium)
         }
 
-        SingleChoiceSegmentedButtonRow(
+        ExpressiveConnectedButtonGroup(
+            items = listOf(0, 1),
+            selectedItem = selectedSegment,
+            labelProvider = { segments[it] },
+            onSelect = { selectedSegment = it },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
-        ) {
-            segments.forEachIndexed { index, label ->
-                SegmentedButton(
-                    selected = selectedSegment == index,
-                    onClick = { selectedSegment = index },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = segments.size),
-                    label = { Text(label) }
-                )
-            }
-        }
+        )
 
         if (selectedSegment == 0) {
             AlbumsGridContent(
@@ -166,20 +166,40 @@ internal fun AlbumsGridContent(
             modifier = Modifier.fillMaxSize()
         ) {
             items(albums, key = { it.albumKey }) { album ->
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
+                val interactionSource = remember { MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                val cardCorner by animateDpAsState(
+                    targetValue = if (pressed) 28.dp else 22.dp,
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    label = "albumCardCorner"
+                )
+                val pressScale by animateFloatAsState(
+                    targetValue = if (pressed) 0.965f else 1f,
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    label = "albumCardScale"
+                )
+                val cardShape = RoundedCornerShape(cardCorner)
+
+                Surface(
+                    shape = cardShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onAlbumClick(album) }
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                        }
+                        .clip(cardShape)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = androidx.compose.material3.ripple()
+                        ) { onAlbumClick(album) }
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         AlbumArtwork(
                             artUri = album.artUri,
                             contentDescription = album.title,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(16.dp),
                             iconSize = 44.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -296,12 +316,20 @@ fun AlbumDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Button(
                         onClick = { onShuffleAll(orderedSongs) },
                         enabled = orderedSongs.isNotEmpty(),
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(
+                            topStart = 24.dp,
+                            bottomStart = 24.dp,
+                            topEnd = 8.dp,
+                            bottomEnd = 8.dp
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -310,7 +338,15 @@ fun AlbumDetailScreen(
                     FilledTonalButton(
                         onClick = { onPlayAll(orderedSongs) },
                         enabled = orderedSongs.isNotEmpty(),
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(
+                            topStart = 8.dp,
+                            bottomStart = 8.dp,
+                            topEnd = 24.dp,
+                            bottomEnd = 24.dp
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -468,12 +504,20 @@ fun ArtistDetailScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Button(
                         onClick = { onShuffleAll(songs) },
                         enabled = songs.isNotEmpty(),
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(
+                            topStart = 24.dp,
+                            bottomStart = 24.dp,
+                            topEnd = 8.dp,
+                            bottomEnd = 8.dp
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -482,7 +526,15 @@ fun ArtistDetailScreen(
                     FilledTonalButton(
                         onClick = { onPlayAll(songs) },
                         enabled = songs.isNotEmpty(),
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(
+                            topStart = 8.dp,
+                            bottomStart = 8.dp,
+                            topEnd = 24.dp,
+                            bottomEnd = 24.dp
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
