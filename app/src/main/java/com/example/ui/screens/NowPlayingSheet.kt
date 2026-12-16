@@ -15,6 +15,8 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -81,9 +83,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -102,8 +104,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.example.data.local.SongEntity
+import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.model.RepeatMode
 import com.example.player.PlaybackUiState
@@ -119,8 +120,6 @@ import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.components.ExpressiveConnectedButtonGroup
-import com.example.ui.components.Md3ExpressiveArtShapeType
-import com.example.ui.components.Md3ExpressiveMorphShape
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.ExpressiveMotion
@@ -341,6 +340,10 @@ fun NowPlayingOverlay(
         }
     }
 
+    LaunchedEffect(song.id) {
+        onPrepareLyrics()
+    }
+
     LaunchedEffect(song.id, showLyricsPanel) {
         if (showLyricsPanel) {
             onPrepareLyrics()
@@ -361,20 +364,15 @@ fun NowPlayingOverlay(
         albumArtPalette = extractAlbumArtPalette(context, song.artUri)
     }
 
-    // Track song changes to morph Expressive artwork shape across MD3E shapes
-    val md3Shapes = Md3ExpressiveArtShapeType.entries
-    var activeShapeIdx by rememberSaveable { mutableIntStateOf(0) }
-    var previousShapeIdx by rememberSaveable { mutableIntStateOf(0) }
+    // Track song changes with a playful bouncy pop for Expressive square artwork
     var lastTrackedSongKey by rememberSaveable { mutableStateOf("${song.id}:${song.uri}") }
-    val shapeMorphAnim = remember { Animatable(1f) }
+    val trackSwitchPop = remember { Animatable(1f) }
     val currentTrackKey = "${song.id}:${song.uri}"
     LaunchedEffect(currentTrackKey) {
         if (currentTrackKey != lastTrackedSongKey) {
-            previousShapeIdx = activeShapeIdx
-            activeShapeIdx = (activeShapeIdx + 1) % md3Shapes.size
             lastTrackedSongKey = currentTrackKey
-            shapeMorphAnim.snapTo(0f)
-            shapeMorphAnim.animateTo(1f, ExpressiveMotion.spatialSpring())
+            trackSwitchPop.snapTo(0.88f)
+            trackSwitchPop.animateTo(1f, ExpressiveMotion.bouncySpatialSpring())
         }
     }
 
@@ -786,26 +784,62 @@ fun NowPlayingOverlay(
                     Modifier
                 }
 
-                if (isExpressiveLook) {
-                    val scallopWidth = if (compactHeight) {
-                        minOf(maxWidth * 0.88f, (maxHeight - 170.dp).coerceIn(130.dp, 250.dp) * 1.12f)
-                    } else {
-                        minOf(maxWidth * 0.96f, (maxHeight - 235.dp).coerceAtLeast(210.dp) * 1.10f)
+                val currentLyricPreview by remember(
+                    lyricsState.lyricsContent,
+                    lyricsState.queryTitle,
+                    lyricsState.isFetching,
+                    song.title,
+                    playbackState.positionMs
+                ) {
+                    derivedStateOf {
+                        resolveCurrentLyricLine(
+                            lyricsContent = lyricsState.lyricsContent,
+                            queryTitle = lyricsState.queryTitle,
+                            songTitle = song.title,
+                            positionMs = playbackState.positionMs
+                        )
                     }
-                    val scallopHeight = scallopWidth * 0.86f
-                    val fromShape = md3Shapes[previousShapeIdx]
-                    val toShape = md3Shapes[activeShapeIdx]
-                    val morphingArtShape = Md3ExpressiveMorphShape(
-                        fromType = fromShape,
-                        toType = toShape,
-                        progress = shapeMorphAnim.value
+                }
+
+                if (isExpressiveLook) {
+                    val buttonSize = if (compactHeight) 48.dp else 66.dp
+                    val squareSize = if (compactHeight) {
+                        minOf(maxWidth * 0.72f, (maxHeight - 244.dp).coerceIn(72.dp, 180.dp))
+                    } else {
+                        minOf(maxWidth * 0.90f, (maxHeight - 290.dp).coerceIn(190.dp, 326.dp))
+                    }
+                    val squareCorner by animateDpAsState(
+                        targetValue = if (playbackState.isPlaying) 24.dp else 18.dp,
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "expressiveSquareCorner"
                     )
-                    val scallopScale by animateFloatAsState(
+                    val squarePlayScale by animateFloatAsState(
                         targetValue = if (playbackState.isPlaying) 1f else 0.96f,
                         animationSpec = ExpressiveMotion.bouncySpatialSpring(),
                         label = "expressiveArtScale"
                     )
-                    val buttonSize = if (compactHeight) 56.dp else 68.dp
+
+                    val expPlayInteraction = remember { MutableInteractionSource() }
+                    val expPlayPressed by expPlayInteraction.collectIsPressedAsState()
+                    val expPlayScale by animateFloatAsState(
+                        targetValue = if (expPlayPressed) 0.94f else 1f,
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "expPlayScale"
+                    )
+                    val expPrevInteraction = remember { MutableInteractionSource() }
+                    val expPrevPressed by expPrevInteraction.collectIsPressedAsState()
+                    val expPrevScale by animateFloatAsState(
+                        targetValue = if (expPrevPressed) 0.90f else 1f,
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "expPrevScale"
+                    )
+                    val expNextInteraction = remember { MutableInteractionSource() }
+                    val expNextPressed by expNextInteraction.collectIsPressedAsState()
+                    val expNextScale by animateFloatAsState(
+                        targetValue = if (expNextPressed) 0.90f else 1f,
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "expNextScale"
+                    )
 
                     Column(
                         modifier = Modifier
@@ -814,36 +848,39 @@ fun NowPlayingOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Box(
+                        // Big crisp square album artwork container (Expressive Look only)
+                        Surface(
+                            shape = RoundedCornerShape(squareCorner),
+                            color = Color.Transparent,
+                            shadowElevation = if (playbackState.isPlaying) 16.dp else 8.dp,
                             modifier = Modifier
-                                .width(scallopWidth)
-                                .height(scallopHeight)
+                                .size(squareSize)
+                                .aspectRatio(1f)
                                 .graphicsLayer {
-                                    scaleX = scallopScale
-                                    scaleY = scallopScale
+                                    val combined = squarePlayScale * trackSwitchPop.value
+                                    scaleX = combined
+                                    scaleY = combined
                                 }
-                                .semantics { stateDescription = toShape.name }
-                                .testTag("expressive_scallop_artwork"),
-                            contentAlignment = Alignment.Center
+                                .testTag("expressive_square_artwork")
                         ) {
                             AlbumArtwork(
                                 artUri = song.artUri,
                                 contentDescription = "Album cover for ${song.title}",
-                                shape = morphingArtShape,
-                                iconSize = (scallopHeight * 0.34f).coerceIn(44.dp, 110.dp),
+                                shape = RoundedCornerShape(squareCorner),
+                                iconSize = (squareSize * 0.34f).coerceIn(36.dp, 120.dp),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
 
-                        Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
+                        Spacer(Modifier.height(if (compactHeight) 4.dp else 12.dp))
 
                         Text(
                             text = song.title,
                             fontFamily = PlayfairDisplayFontFamily,
                             fontStyle = FontStyle.Italic,
                             fontWeight = FontWeight.Bold,
-                            fontSize = if (compactHeight) 32.sp else 44.sp,
-                            lineHeight = if (compactHeight) 36.sp else 48.sp,
+                            fontSize = if (compactHeight) 26.sp else 42.sp,
+                            lineHeight = if (compactHeight) 30.sp else 46.sp,
                             color = expPillAccent,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
@@ -852,7 +889,7 @@ fun NowPlayingOverlay(
                                 .fillMaxWidth()
                                 .testTag("expressive_title")
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(if (compactHeight) 1.dp else 2.dp))
                         Text(
                             text = song.artist,
                             style = MaterialTheme.typography.titleSmall,
@@ -863,14 +900,14 @@ fun NowPlayingOverlay(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Spacer(Modifier.height(if (compactHeight) 10.dp else 18.dp))
+                        Spacer(Modifier.height(if (compactHeight) 4.dp else 14.dp))
 
                         // Asymmetric 2-row controls tinted dynamically from album art palette
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("expressive_transport_grid"),
-                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 4.dp else 10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -883,8 +920,16 @@ fun NowPlayingOverlay(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(buttonSize)
+                                        .graphicsLayer {
+                                            scaleX = expPlayScale
+                                            scaleY = expPlayScale
+                                        }
                                         .clip(CircleShape)
-                                        .clickable(onClick = onTogglePlayPause)
+                                        .clickable(
+                                            interactionSource = expPlayInteraction,
+                                            indication = androidx.compose.material3.ripple(),
+                                            onClick = onTogglePlayPause
+                                        )
                                         .testTag("now_playing_play_pause")
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -903,8 +948,16 @@ fun NowPlayingOverlay(
                                     color = expPillAccent,
                                     modifier = Modifier
                                         .size(buttonSize)
+                                        .graphicsLayer {
+                                            scaleX = expPrevScale
+                                            scaleY = expPrevScale
+                                        }
                                         .clip(CircleShape)
-                                        .clickable(onClick = onSkipPrevious)
+                                        .clickable(
+                                            interactionSource = expPrevInteraction,
+                                            indication = androidx.compose.material3.ripple(),
+                                            onClick = onSkipPrevious
+                                        )
                                         .testTag("now_playing_previous")
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -912,7 +965,7 @@ fun NowPlayingOverlay(
                                             imageVector = Icons.Rounded.SkipPrevious,
                                             contentDescription = "Previous track",
                                             tint = expOnPillAccent,
-                                            modifier = Modifier.size(30.dp)
+                                            modifier = Modifier.size(if (compactHeight) 24.dp else 30.dp)
                                         )
                                     }
                                 }
@@ -928,8 +981,16 @@ fun NowPlayingOverlay(
                                     color = expPillAccent,
                                     modifier = Modifier
                                         .size(buttonSize)
+                                        .graphicsLayer {
+                                            scaleX = expNextScale
+                                            scaleY = expNextScale
+                                        }
                                         .clip(CircleShape)
-                                        .clickable(onClick = onSkipNext)
+                                        .clickable(
+                                            interactionSource = expNextInteraction,
+                                            indication = androidx.compose.material3.ripple(),
+                                            onClick = onSkipNext
+                                        )
                                         .testTag("now_playing_next")
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
@@ -937,7 +998,7 @@ fun NowPlayingOverlay(
                                             imageVector = Icons.Rounded.SkipNext,
                                             contentDescription = "Next track",
                                             tint = expOnPillAccent,
-                                            modifier = Modifier.size(30.dp)
+                                            modifier = Modifier.size(if (compactHeight) 24.dp else 30.dp)
                                         )
                                     }
                                 }
@@ -983,17 +1044,31 @@ fun NowPlayingOverlay(
                                     }
                                 }
                             }
+
+                            // Single-line active lyrics preview directly under the seek bar
+                            CurrentLyricPreviewStrip(
+                                currentLine = currentLyricPreview,
+                                isFetching = lyricsState.isFetching,
+                                accentColor = expPillAccent,
+                                containerColor = Color.Black.copy(alpha = 0.22f),
+                                onClick = { showLyricsPanel = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("expressive_lyrics_preview")
+                            )
                         }
                     }
                 } else {
+                    val hasLyricsLine = !currentLyricPreview.isNullOrBlank()
+                    val reservedVertical = (if (compactHeight) 182.dp else 224.dp) + if (hasLyricsLine) 54.dp else 0.dp
                     val artSize = if (compactHeight) {
-                        minOf(maxWidth * 0.85f, (maxHeight - 176.dp).coerceIn(120.dp, 240.dp))
+                        minOf(maxWidth * 0.80f, (maxHeight - reservedVertical).coerceIn(72.dp, 220.dp))
                     } else {
-                        minOf(maxWidth * 0.96f, (maxHeight - 216.dp).coerceAtLeast(220.dp))
+                        minOf(maxWidth * 0.96f, (maxHeight - reservedVertical).coerceAtLeast(190.dp))
                     }
-                    val afterArtGap = if (compactHeight) 8.dp else 14.dp
-                    val beforeTransportGap = if (compactHeight) 8.dp else 12.dp
-                    val afterTransportGap = if (compactHeight) 6.dp else 12.dp
+                    val afterArtGap = if (compactHeight) 6.dp else 14.dp
+                    val beforeTransportGap = if (compactHeight) 6.dp else 12.dp
+                    val afterTransportGap = if (compactHeight) 4.dp else 10.dp
                     val artCorner by animateDpAsState(
                         targetValue = if (playbackState.isPlaying) 34.dp else 24.dp,
                         animationSpec = ExpressiveMotion.spatialSpring(),
@@ -1020,15 +1095,16 @@ fun NowPlayingOverlay(
                             modifier = Modifier
                                 .size(artSize)
                                 .graphicsLayer {
-                                    scaleX = artScale
-                                    scaleY = artScale
+                                    val combined = artScale * trackSwitchPop.value
+                                    scaleX = combined
+                                    scaleY = combined
                                 }
                         ) {
                             AlbumArtwork(
                                 artUri = song.artUri,
                                 contentDescription = "Album cover for ${song.title}",
                                 shape = RoundedCornerShape(artCorner),
-                                iconSize = (artSize * 0.34f).coerceIn(48.dp, 128.dp),
+                                iconSize = (artSize * 0.34f).coerceIn(36.dp, 128.dp),
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1099,6 +1175,20 @@ fun NowPlayingOverlay(
                                 text = formatDuration(duration),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = NowPlayingPlaySurface.copy(alpha = 0.88f)
+                            )
+                        }
+
+                        if (!currentLyricPreview.isNullOrBlank()) {
+                            Spacer(Modifier.height(if (compactHeight) 4.dp else 6.dp))
+                            CurrentLyricPreviewStrip(
+                                currentLine = currentLyricPreview,
+                                isFetching = lyricsState.isFetching,
+                                accentColor = NowPlayingPlaySurface,
+                                containerColor = Color.Black.copy(alpha = 0.20f),
+                                onClick = { showLyricsPanel = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("default_lyrics_preview")
                             )
                         }
 
@@ -1690,5 +1780,108 @@ internal suspend fun extractDarkTintFromArt(
         )
     } catch (_: Throwable) {
         null
+    }
+}
+
+internal fun resolveCurrentLyricLine(
+    lyricsContent: LyricsContent?,
+    queryTitle: String,
+    songTitle: String,
+    positionMs: Long
+): String? {
+    val content = lyricsContent ?: return null
+    val titleMatches = queryTitle.isBlank() ||
+        queryTitle.trim().equals(songTitle.trim(), ignoreCase = true) ||
+        content.title.trim().equals(songTitle.trim(), ignoreCase = true)
+    if (!titleMatches) return null
+
+    val synced = content.syncedLines
+    if (synced.isNotEmpty()) {
+        val active = synced.lastOrNull { it.timeMs <= positionMs + 250L && it.text.isNotBlank() }
+            ?: synced.firstOrNull { it.text.isNotBlank() }
+        return active?.text?.trim()?.takeIf { it.isNotEmpty() }
+    }
+    return content.plainLyrics
+        .lineSequence()
+        .map { it.trim() }
+        .firstOrNull { it.isNotEmpty() }
+}
+
+@Composable
+private fun CurrentLyricPreviewStrip(
+    currentLine: String?,
+    isFetching: Boolean,
+    accentColor: Color,
+    containerColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        label = "lyricPreviewScale"
+    )
+    val displayText = when {
+        !currentLine.isNullOrBlank() -> currentLine
+        isFetching -> "Finding lyrics..."
+        else -> "Tap for lyrics"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lyrics,
+                contentDescription = "Current lyric preview",
+                tint = accentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            AnimatedContent(
+                targetState = displayText,
+                transitionSpec = {
+                    (slideInVertically(
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        initialOffsetY = { it / 2 }
+                    ) + fadeIn(tween(180))) togetherWith
+                        (slideOutVertically(
+                            animationSpec = tween(140),
+                            targetOffsetY = { -it / 2 }
+                        ) + fadeOut(tween(140)))
+                },
+                label = "currentLyricLineAnim",
+                modifier = Modifier.weight(1f)
+            ) { lineText ->
+                Text(
+                    text = lineText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (currentLine.isNullOrBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                    color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

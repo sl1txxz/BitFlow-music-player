@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import com.example.data.local.SongEntity
 import com.example.data.model.RepeatMode
 import com.example.data.repository.MusicRepository
+import com.example.widget.EchoXWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +74,8 @@ class PlaybackController(
                 progressJob?.cancel()
                 syncPositionFromPlayer()
             }
+            val current = _state.value
+            EchoXWidgetProvider.updateAllWidgets(context, current.currentSong, isPlaying)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -92,6 +95,7 @@ class PlaybackController(
                 lastRecordedSongId = song.id
                 scope.launch { repository.recordPlay(song.id) }
             }
+            EchoXWidgetProvider.updateAllWidgets(context, song, _state.value.isPlaying)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -217,6 +221,40 @@ class PlaybackController(
         }
     }
 
+    fun toggleOrStartFromWidget(fallbackSongs: List<SongEntity>) {
+        val controller = mediaController
+        if (controller != null && controller.mediaItemCount > 0) {
+            togglePlayPause()
+            return
+        }
+        val queueToStart = _state.value.queue.ifEmpty { fallbackSongs }
+        if (queueToStart.isNotEmpty()) {
+            val idx = _state.value.currentIndex.coerceIn(0, queueToStart.lastIndex)
+            playQueue(queueToStart, idx)
+        } else {
+            connect()
+        }
+    }
+
+    fun skipNextOrStartFromWidget(fallbackSongs: List<SongEntity>) {
+        val controller = mediaController
+        if (controller != null && controller.mediaItemCount > 0) {
+            skipNext()
+            return
+        }
+        val queueToStart = _state.value.queue.ifEmpty { fallbackSongs }
+        if (queueToStart.isNotEmpty()) {
+            val nextIdx = if (_state.value.currentIndex >= 0) {
+                (_state.value.currentIndex + 1) % queueToStart.size
+            } else {
+                0
+            }
+            playQueue(queueToStart, nextIdx)
+        } else {
+            connect()
+        }
+    }
+
     fun skipNext() {
         val controller = mediaController ?: return
         if (controller.hasNextMediaItem()) {
@@ -305,6 +343,8 @@ class PlaybackController(
             } else current.currentSong
             current.copy(currentSong = updatedCurrent, queue = updatedQueue)
         }
+        val after = _state.value
+        EchoXWidgetProvider.updateAllWidgets(context, after.currentSong, after.isPlaying)
     }
 
     fun applyInitialPreferences(
@@ -360,6 +400,7 @@ class PlaybackController(
             lastRecordedSongId = song.id
             scope.launch { repository.recordPlay(song.id) }
         }
+        EchoXWidgetProvider.updateAllWidgets(context, song, autoPlay)
     }
 
     private fun syncFullStateFromPlayer(controller: MediaController) {
@@ -381,6 +422,7 @@ class PlaybackController(
                 repeatMode = fromMedia3RepeatMode(controller.repeatMode)
             )
         }
+        EchoXWidgetProvider.updateAllWidgets(context, song ?: _state.value.currentSong, controller.isPlaying)
         if (controller.isPlaying) {
             startProgressLoop()
         }
@@ -402,7 +444,7 @@ class PlaybackController(
         progressJob = scope.launch {
             while (isActive) {
                 syncPositionFromPlayer()
-                delay(250L)
+                delay(120L)
             }
         }
     }

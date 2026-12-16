@@ -21,6 +21,8 @@ class MusicRepository(
     val favoriteSongs: Flow<List<SongEntity>> = dao.observeFavoriteSongs()
     val playlistSummaries: Flow<List<PlaylistSummary>> = dao.observePlaylistSummaries()
 
+    suspend fun getAllSongsSnapshot(): List<SongEntity> = dao.getAllSongsSnapshot()
+
     fun observeSongsInPlaylist(playlistId: Long): Flow<List<SongEntity>> =
         dao.observeSongsInPlaylist(playlistId)
 

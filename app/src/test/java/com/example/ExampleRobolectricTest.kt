@@ -31,10 +31,13 @@ import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
+import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
+import com.example.widget.EchoXWidgetRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -471,7 +474,8 @@ class ExampleRobolectricTest {
                     onNowPlayingLookChange = { selectedLook = it },
                     onSelectPreferredLyricsSource = {},
                     onToggleAutoFetchLyrics = {},
-                    onClearLyricsCache = {}
+                    onClearLyricsCache = {},
+                    onPinHomeWidget = { albumThemeEnabled = !albumThemeEnabled }
                 )
             }
         }
@@ -483,15 +487,22 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_np_look_default").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_np_look_expressive").assertIsDisplayed().performClick()
         assertEquals(NowPlayingLook.EXPRESSIVE, selectedLook)
+
+        composeRule.onNodeWithTag("settings_pin_widget_button").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun `expressive now playing look cycles MD3E artwork shapes on track change and shows album-tinted controls`() {
+    fun `expressive now playing look shows big square artwork, current lyric preview under seek bar, and keeps controls`() {
         val song1 = sampleSong(id = 1L, title = "Serafina", artist = "Bambii")
         val song2 = sampleSong(id = 2L, title = "Papercut", artist = "Linkin Park")
-        var currentSong = androidx.compose.runtime.mutableStateOf(song1)
+        val currentSong = androidx.compose.runtime.mutableStateOf(song1)
+        val positionMs = androidx.compose.runtime.mutableLongStateOf(15_000L)
         var selectedLook = NowPlayingLook.EXPRESSIVE
         var toggledPlay = false
+        val synced = listOf(
+            SyncedLyricLine(10_000L, "First glowing line"),
+            SyncedLyricLine(30_000L, "Second chorus line")
+        )
 
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
@@ -502,10 +513,22 @@ class ExampleRobolectricTest {
                         queue = listOf(song1, song2),
                         currentIndex = if (currentSong.value.id == 1L) 0 else 1,
                         isPlaying = false,
-                        positionMs = 35_000L,
+                        positionMs = positionMs.longValue,
                         durationMs = 200_000L
                     ),
                     favoriteSong = true,
+                    lyricsState = LyricsUiState(
+                        queryTitle = currentSong.value.title,
+                        queryArtist = currentSong.value.artist,
+                        lyricsContent = LyricsContent(
+                            trackKey = "serafina::bambii",
+                            title = currentSong.value.title,
+                            artist = currentSong.value.artist,
+                            plainLyrics = "First glowing line\nSecond chorus line",
+                            syncedLines = synced,
+                            sourceName = "LRCLIB"
+                        )
+                    ),
                     nowPlayingLook = selectedLook,
                     onNowPlayingLookChange = { selectedLook = it },
                     onCollapse = {},
@@ -525,31 +548,48 @@ class ExampleRobolectricTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
 
-        val initialShape = composeRule.onNodeWithTag("expressive_scallop_artwork")
+        val artBounds = composeRule.onNodeWithTag("expressive_square_artwork")
             .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
-        assertEquals("SCALLOP_COOKIE", initialShape)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(artBounds.width, artBounds.height, 2f)
 
         composeRule.onNodeWithTag("expressive_title").assertIsDisplayed()
         composeRule.onNodeWithText("PLAY").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_play_pause").performClick()
         assertTrue(toggledPlay)
 
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        val seekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar")
+            .fetchSemanticsNode().boundsInRoot
+        val previewBounds = composeRule.onNodeWithTag("expressive_lyrics_preview")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyrics preview should appear below seek bar", previewBounds.top >= seekBounds.bottom)
+        composeRule.onNodeWithText("First glowing line").assertIsDisplayed()
+
+        // Advance playback position to next synced line -> only current line updates
+        positionMs.longValue = 35_000L
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.onNodeWithText("Second chorus line").assertIsDisplayed()
+
         composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_next").performClick()
-        repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.onNodeWithText("Papercut").assertIsDisplayed()
 
-        val updatedShape = composeRule.onNodeWithTag("expressive_scallop_artwork")
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-            .config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
-        assertEquals("CLOVER_FOUR_LEAF", updatedShape)
-
-        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_bottom_dock").assertIsDisplayed()
 
+        // Tapping the preview opens the full integrated lyrics panel
+        composeRule.onNodeWithTag("expressive_lyrics_preview").performClick()
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("lyrics_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_back_button").performClick()
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.mainClock.advanceTimeByFrame()
+
         composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.mainClock.advanceTimeBy(150L)
         composeRule.mainClock.advanceTimeByFrame()
         composeRule.onNodeWithTag("np_menu_look_default").assertIsDisplayed().performClick()
         assertEquals(NowPlayingLook.DEFAULT, selectedLook)
@@ -642,5 +682,31 @@ class ExampleRobolectricTest {
         val controller = Robolectric.buildService(PlaybackService::class.java).create()
         assertNotNull(controller.get())
         controller.destroy()
+    }
+
+    @Test
+    fun `widget renderer generates album-art-tinted and fallback card bitmaps`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fallbackColors = EchoXWidgetRenderer.resolveColors(null)
+        val artPalette = AlbumArtPalette(
+            seed = androidx.compose.ui.graphics.Color(0xFF1E88E5),
+            vibrant = androidx.compose.ui.graphics.Color(0xFF00ACC1),
+            darkSurface = androidx.compose.ui.graphics.Color(0xFF092229),
+            accent = androidx.compose.ui.graphics.Color(0xFFFFB300)
+        )
+        val artColors = EchoXWidgetRenderer.resolveColors(artPalette)
+        assertNotEquals(fallbackColors.containerBg, artColors.containerBg)
+        assertNotEquals(fallbackColors.leftCardBg, artColors.leftCardBg)
+
+        val bitmaps = EchoXWidgetRenderer.render(
+            context = context,
+            title = "Tak Bisa Ke Lain Hati",
+            artist = "KLa Project",
+            isPlaying = true,
+            palette = artPalette
+        )
+        assertTrue(bitmaps.background.width > 0)
+        assertTrue(bitmaps.leftCard.width > bitmaps.playPauseCard.width)
+        assertTrue(bitmaps.playPauseCard.width > bitmaps.nextCard.width)
     }
 }

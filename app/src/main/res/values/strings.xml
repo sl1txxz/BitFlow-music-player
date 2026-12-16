@@ -24,4 +24,6 @@
     <string name="recently_added">Recently Added</string>
     <string name="most_played">Most Played</string>
     <string name="edit_track_info">Search / Edit Track Info</string>
+    <string name="widget_echox_name">EchoX Player</string>
+    <string name="widget_echox_description">EchoX album-tinted now playing widget with quick playback controls.</string>
 </resources>

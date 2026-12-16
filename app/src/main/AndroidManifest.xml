@@ -59,6 +59,20 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".widget.EchoXWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_echox_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.example.action.WIDGET_TOGGLE_PLAY_PAUSE" />
+                <action android:name="com.example.action.WIDGET_SKIP_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echox_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

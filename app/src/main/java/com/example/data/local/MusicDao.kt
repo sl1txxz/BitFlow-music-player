@@ -12,6 +12,9 @@ interface MusicDao {
     @Query("SELECT * FROM songs")
     fun observeAllSongs(): Flow<List<SongEntity>>
 
+    @Query("SELECT * FROM songs ORDER BY lastPlayedAt DESC, title COLLATE NOCASE ASC")
+    suspend fun getAllSongsSnapshot(): List<SongEntity>
+
     @Query("SELECT * FROM songs WHERE isFavorite = 1 ORDER BY title COLLATE NOCASE ASC")
     fun observeFavoriteSongs(): Flow<List<SongEntity>>
 

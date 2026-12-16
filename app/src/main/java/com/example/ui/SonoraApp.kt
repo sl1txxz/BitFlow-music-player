@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -48,8 +50,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.ExpressiveMotion
+import com.example.widget.EchoXWidgetProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -143,6 +148,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val cachedLyricsCount by viewModel.cachedLyricsCount.collectAsStateWithLifecycle()
 
+    val context = LocalContext.current
+    val uiScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var nowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -513,8 +520,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
             // Full-screen Now Playing modal overlay (with integrated Lyrics & 3-dots Speed/Pitch)
             AnimatedVisibility(
                 visible = nowPlayingExpanded && playbackState.currentSong != null,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                enter = slideInVertically(
+                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    initialOffsetY = { it }
+                ) + fadeIn(ExpressiveMotion.fastEffectsSpring()),
+                exit = slideOutVertically(
+                    animationSpec = ExpressiveMotion.spatialSpring(),
+                    targetOffsetY = { it }
+                ) + fadeOut(ExpressiveMotion.fastEffectsSpring())
             ) {
                 val activeSong = playbackState.currentSong
                 val isFavorite = activeSong?.let { s ->
@@ -566,7 +579,23 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onNowPlayingLookChange = viewModel::setNowPlayingLook,
                     onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
                     onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
-                    onClearLyricsCache = viewModel::clearAllCachedLyrics
+                    onClearLyricsCache = viewModel::clearAllCachedLyrics,
+                    onPinHomeWidget = {
+                        val launched = EchoXWidgetProvider.requestPinWidget(context)
+                        EchoXWidgetProvider.updateAllWidgets(
+                            context = context,
+                            song = playbackState.currentSong,
+                            isPlaying = playbackState.isPlaying
+                        )
+                        if (!launched) {
+                            showSettingsSheet = false
+                            uiScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "Long-press your home screen and choose Widgets -> EchoX"
+                                )
+                            }
+                        }
+                    }
                 )
             }
 

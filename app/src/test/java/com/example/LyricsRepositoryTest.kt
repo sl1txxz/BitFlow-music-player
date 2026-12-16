@@ -37,6 +37,7 @@ class LyricsRepositoryTest {
         private val store = mutableMapOf<String, LyricsEntity>()
 
         override fun observeAllSongs(): Flow<List<SongEntity>> = emptyFlow()
+        override suspend fun getAllSongsSnapshot(): List<SongEntity> = emptyList()
         override fun observeFavoriteSongs(): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun getSongsBySourceType(sourceType: String): List<SongEntity> = emptyList()
         override suspend fun getSongById(songId: Long): SongEntity? = null
