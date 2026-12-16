@@ -100,10 +100,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.example.data.local.SongEntity
 import com.example.data.lyrics.LyricsSource
@@ -112,16 +114,24 @@ import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.EditTrackMetadataDialog
+import com.example.ui.components.ExpressiveConnectedButtonGroup
+import com.example.ui.components.ScallopFlowerShape
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.ExpressiveNowPlayingIndigo
+import com.example.ui.theme.ExpressiveNowPlayingIndigoDeep
+import com.example.ui.theme.ExpressiveNowPlayingLime
+import com.example.ui.theme.ExpressiveNowPlayingOnLime
 import com.example.ui.theme.MiniPlayerDefaultBerry
 import com.example.ui.theme.NowPlayingBerryBase
 import com.example.ui.theme.NowPlayingBerryDeep
 import com.example.ui.theme.NowPlayingControlSurface
 import com.example.ui.theme.NowPlayingDockBackground
 import com.example.ui.theme.NowPlayingDockButton
+import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.NowPlayingPlayIcon
 import com.example.ui.theme.NowPlayingPlaySurface
+import com.example.ui.theme.PlayfairDisplayFontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -292,6 +302,8 @@ fun NowPlayingOverlay(
     playbackState: PlaybackUiState,
     favoriteSong: Boolean,
     lyricsState: LyricsUiState = LyricsUiState(),
+    nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
+    onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
     onCollapse: () -> Unit,
     onPrepareLyrics: () -> Unit = {},
     onLyricsQueryTitleChange: (String) -> Unit = {},
@@ -361,9 +373,21 @@ fun NowPlayingOverlay(
         (playbackState.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     }
 
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep)
-    )
+    val isExpressiveLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE
+    val bgBrush = if (isExpressiveLook) {
+        Brush.verticalGradient(
+            colors = listOf(ExpressiveNowPlayingIndigo, ExpressiveNowPlayingIndigoDeep)
+        )
+    } else {
+        Brush.verticalGradient(
+            colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep)
+        )
+    }
+    val topBarButtonBg = if (isExpressiveLook) {
+        Color.Black.copy(alpha = 0.20f)
+    } else {
+        NowPlayingControlSurface.copy(alpha = 0.72f)
+    }
 
     Box(
         modifier = Modifier
@@ -420,9 +444,9 @@ fun NowPlayingOverlay(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = NowPlayingControlSurface.copy(alpha = 0.72f),
+                    color = topBarButtonBg,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onCollapse)
                         .testTag("now_playing_collapse")
@@ -437,7 +461,7 @@ fun NowPlayingOverlay(
                     }
                 }
 
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.width(12.dp))
 
                 Text(
                     text = "Now Playing",
@@ -452,9 +476,9 @@ fun NowPlayingOverlay(
                 // Lyrics button switches to integrated Lyrics view inside Now Playing
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = NowPlayingControlSurface.copy(alpha = 0.72f),
+                    color = topBarButtonBg,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { showLyricsPanel = true }
                         .testTag("now_playing_lyrics_button")
@@ -469,14 +493,14 @@ fun NowPlayingOverlay(
                     }
                 }
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
 
                 // Queue button
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = NowPlayingControlSurface.copy(alpha = 0.72f),
+                    color = topBarButtonBg,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { showQueueSheet = true }
                         .testTag("now_playing_queue_button")
@@ -491,19 +515,19 @@ fun NowPlayingOverlay(
                     }
                 }
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
 
-                // Corner Three-Dots button expanding Speed & Pitch controls
+                // Corner Three-Dots button expanding Look switcher, Edit Track Info, and Speed & Pitch
                 Box {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = if (audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f) {
                             NowPlayingPlaySurface.copy(alpha = 0.28f)
                         } else {
-                            NowPlayingControlSurface.copy(alpha = 0.72f)
+                            topBarButtonBg
                         },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { audioMenuExpanded = true }
                             .testTag("now_playing_more_button")
@@ -521,7 +545,7 @@ fun NowPlayingOverlay(
                     DropdownMenu(
                         expanded = audioMenuExpanded,
                         onDismissRequest = { audioMenuExpanded = false },
-                        containerColor = NowPlayingDockBackground,
+                        containerColor = if (isExpressiveLook) ExpressiveNowPlayingIndigoDeep else NowPlayingDockBackground,
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
                             .widthIn(min = 286.dp, max = 324.dp)
@@ -545,7 +569,7 @@ fun NowPlayingOverlay(
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "Speed & Pitch",
+                                        text = "Player & Audio",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color.White
@@ -572,6 +596,23 @@ fun NowPlayingOverlay(
                                     )
                                 }
                             }
+
+                            Text(
+                                text = "Player Look",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.78f)
+                            )
+                            ExpressiveConnectedButtonGroup(
+                                items = NowPlayingLook.entries,
+                                selectedItem = nowPlayingLook,
+                                labelProvider = { it.label },
+                                onSelect = onNowPlayingLookChange,
+                                testTagProvider = { look -> "np_menu_look_${look.name.lowercase()}" },
+                                selectedContainerColor = if (isExpressiveLook) ExpressiveNowPlayingLime else NowPlayingPlaySurface,
+                                selectedContentColor = if (isExpressiveLook) ExpressiveNowPlayingOnLime else NowPlayingPlayIcon,
+                                unselectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                unselectedContentColor = Color.White
+                            )
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
@@ -699,154 +740,357 @@ fun NowPlayingOverlay(
 
             Spacer(Modifier.height(10.dp))
 
-            // Flexible center stage: enlarged artwork -> title & artist -> centered split M3 transport -> squiggly seek bar
+            // Flexible center stage supporting Default (bigger album art) & Expressive (scalloped cloud + italic serif + 2-row asymmetric lime controls)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                val compactHeight = maxHeight < 420.dp
-                val artSize = if (compactHeight) {
-                    minOf(maxWidth * 0.78f, (maxHeight - 208.dp).coerceIn(100.dp, 210.dp))
-                } else {
-                    minOf(maxWidth * 0.92f, (maxHeight - 268.dp).coerceAtLeast(190.dp))
-                }
-                val afterArtGap = if (compactHeight) 10.dp else 18.dp
-                val beforeTransportGap = if (compactHeight) 10.dp else 18.dp
-                val afterTransportGap = if (compactHeight) 8.dp else 16.dp
-                val artCorner by animateDpAsState(
-                    targetValue = if (playbackState.isPlaying) 32.dp else 24.dp,
-                    animationSpec = ExpressiveMotion.spatialSpring(),
-                    label = "nowPlayingArtCorner"
-                )
-                val artScale by animateFloatAsState(
-                    targetValue = if (playbackState.isPlaying) 1f else 0.955f,
-                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
-                    label = "nowPlayingArtScale"
-                )
-
-                val centerScrollModifier = if (maxHeight < 290.dp) {
+                val compactHeight = maxHeight < 430.dp
+                val centerScrollModifier = if (maxHeight < 300.dp) {
                     Modifier.verticalScroll(rememberScrollState())
                 } else {
                     Modifier
                 }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(centerScrollModifier),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    // Enlarged Centered Album Artwork (simple gray music note if missing)
-                    Surface(
-                        shape = RoundedCornerShape(artCorner),
-                        color = Color.Transparent,
-                        shadowElevation = if (playbackState.isPlaying) 18.dp else 8.dp,
-                        modifier = Modifier
-                            .size(artSize)
-                            .graphicsLayer {
-                                scaleX = artScale
-                                scaleY = artScale
-                            }
-                    ) {
-                        AlbumArtwork(
-                            artUri = song.artUri,
-                            contentDescription = "Album cover for ${song.title}",
-                            shape = RoundedCornerShape(artCorner),
-                            iconSize = (artSize * 0.34f).coerceIn(44.dp, 120.dp),
-                            modifier = Modifier.fillMaxSize()
-                        )
+                if (isExpressiveLook) {
+                    val scallopWidth = if (compactHeight) {
+                        minOf(maxWidth * 0.88f, (maxHeight - 170.dp).coerceIn(130.dp, 250.dp) * 1.15f)
+                    } else {
+                        minOf(maxWidth * 0.96f, (maxHeight - 235.dp).coerceAtLeast(210.dp) * 1.12f)
                     }
-
-                    Spacer(Modifier.height(afterArtGap))
-
-                    // Centered Song Title & Artist
-                    Text(
-                        text = song.title,
-                        style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        textAlign = TextAlign.Center,
-                        maxLines = if (compactHeight) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
+                    val scallopHeight = scallopWidth * 0.82f
+                    val scallopShape = remember { ScallopFlowerShape(lobes = 10, depthRatio = 0.092f) }
+                    val scallopScale by animateFloatAsState(
+                        targetValue = if (playbackState.isPlaying) 1f else 0.96f,
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "expressiveArtScale"
                     )
-                    Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
-                    Text(
-                        text = song.artist,
-                        style = if (compactHeight) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.78f),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    val buttonSize = if (compactHeight) 56.dp else 68.dp
 
-                    Spacer(Modifier.height(beforeTransportGap))
-
-                    // Expressive Seek Bar (Wiggly when playing, Static flat bar when paused)
-                    SquigglySeekBar(
-                        progress = currentFraction,
-                        isPlaying = playbackState.isPlaying,
-                        isScrubbing = isDragging,
-                        activeColor = NowPlayingPlaySurface,
-                        inactiveColor = NowPlayingPlaySurface.copy(alpha = 0.28f),
-                        onScrubStart = { fraction ->
-                            isDragging = true
-                            dragFraction = fraction
-                        },
-                        onScrubMove = { fraction ->
-                            dragFraction = fraction
-                        },
-                        onScrubEnd = { fraction ->
-                            isDragging = false
-                            onSeekTo((fraction * duration).toLong())
-                        },
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("now_playing_squiggly_bar")
+                            .then(centerScrollModifier),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(scallopWidth)
+                                .height(scallopHeight)
+                                .graphicsLayer {
+                                    scaleX = scallopScale
+                                    scaleY = scallopScale
+                                }
+                                .testTag("expressive_scallop_artwork"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AlbumArtwork(
+                                artUri = song.artUri,
+                                contentDescription = "Album cover for ${song.title}",
+                                shape = scallopShape,
+                                iconSize = (scallopHeight * 0.34f).coerceIn(44.dp, 110.dp),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        Spacer(Modifier.height(if (compactHeight) 8.dp else 14.dp))
+
+                        Text(
+                            text = song.title,
+                            fontFamily = PlayfairDisplayFontFamily,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (compactHeight) 32.sp else 44.sp,
+                            lineHeight = if (compactHeight) 36.sp else 48.sp,
+                            color = ExpressiveNowPlayingLime,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("expressive_title")
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Color.White.copy(alpha = 0.84f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(Modifier.height(if (compactHeight) 10.dp else 18.dp))
+
+                        // Asymmetric 2-row controls matching reference photo
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("expressive_transport_grid"),
+                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ExpressiveNowPlayingLime,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(buttonSize)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onTogglePlayPause)
+                                        .testTag("now_playing_play_pause")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = if (playbackState.isPlaying) "PAUSE" else "PLAY",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            letterSpacing = 1.5.sp,
+                                            color = ExpressiveNowPlayingOnLime
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ExpressiveNowPlayingLime,
+                                    modifier = Modifier
+                                        .size(buttonSize)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onSkipPrevious)
+                                        .testTag("now_playing_previous")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipPrevious,
+                                            contentDescription = "Previous track",
+                                            tint = ExpressiveNowPlayingOnLime,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ExpressiveNowPlayingLime,
+                                    modifier = Modifier
+                                        .size(buttonSize)
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onSkipNext)
+                                        .testTag("now_playing_next")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipNext,
+                                            contentDescription = "Next track",
+                                            tint = ExpressiveNowPlayingOnLime,
+                                            modifier = Modifier.size(30.dp)
+                                        )
+                                    }
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    SquigglySeekBar(
+                                        progress = currentFraction,
+                                        isPlaying = playbackState.isPlaying,
+                                        isScrubbing = isDragging,
+                                        activeColor = ExpressiveNowPlayingLime,
+                                        inactiveColor = Color.Black.copy(alpha = 0.28f),
+                                        onScrubStart = { fraction ->
+                                            isDragging = true
+                                            dragFraction = fraction
+                                        },
+                                        onScrubMove = { fraction ->
+                                            dragFraction = fraction
+                                        },
+                                        onScrubEnd = { fraction ->
+                                            isDragging = false
+                                            onSeekTo((fraction * duration).toLong())
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("now_playing_squiggly_bar")
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = formatDuration(
+                                                if (isDragging) (dragFraction * duration).toLong() else playbackState.positionMs
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White.copy(alpha = 0.90f)
+                                        )
+                                        Text(
+                                            text = formatDuration(duration),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White.copy(alpha = 0.90f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    val artSize = if (compactHeight) {
+                        minOf(maxWidth * 0.85f, (maxHeight - 176.dp).coerceIn(120.dp, 240.dp))
+                    } else {
+                        minOf(maxWidth * 0.96f, (maxHeight - 216.dp).coerceAtLeast(220.dp))
+                    }
+                    val afterArtGap = if (compactHeight) 8.dp else 14.dp
+                    val beforeTransportGap = if (compactHeight) 8.dp else 12.dp
+                    val afterTransportGap = if (compactHeight) 6.dp else 12.dp
+                    val artCorner by animateDpAsState(
+                        targetValue = if (playbackState.isPlaying) 34.dp else 24.dp,
+                        animationSpec = ExpressiveMotion.spatialSpring(),
+                        label = "nowPlayingArtCorner"
+                    )
+                    val artScale by animateFloatAsState(
+                        targetValue = if (playbackState.isPlaying) 1f else 0.965f,
+                        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                        label = "nowPlayingArtScale"
                     )
 
-                    Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(centerScrollModifier),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
+                        // Enlarged Centered Album Artwork
+                        Surface(
+                            shape = RoundedCornerShape(artCorner),
+                            color = Color.Transparent,
+                            shadowElevation = if (playbackState.isPlaying) 18.dp else 8.dp,
+                            modifier = Modifier
+                                .size(artSize)
+                                .graphicsLayer {
+                                    scaleX = artScale
+                                    scaleY = artScale
+                                }
+                        ) {
+                            AlbumArtwork(
+                                artUri = song.artUri,
+                                contentDescription = "Album cover for ${song.title}",
+                                shape = RoundedCornerShape(artCorner),
+                                iconSize = (artSize * 0.34f).coerceIn(48.dp, 128.dp),
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        Spacer(Modifier.height(afterArtGap))
+
+                        // Centered Song Title & Artist
                         Text(
-                            text = formatDuration(
-                                if (isDragging) (dragFraction * duration).toLong() else playbackState.positionMs
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NowPlayingPlaySurface.copy(alpha = 0.88f)
+                            text = song.title,
+                            style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            textAlign = TextAlign.Center,
+                            maxLines = if (compactHeight) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
                         )
+                        Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
                         Text(
-                            text = formatDuration(duration),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NowPlayingPlaySurface.copy(alpha = 0.88f)
+                            text = song.artist,
+                            style = if (compactHeight) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.78f),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(Modifier.height(beforeTransportGap))
+
+                        // Expressive Seek Bar (Wiggly when playing, Static flat bar when paused)
+                        SquigglySeekBar(
+                            progress = currentFraction,
+                            isPlaying = playbackState.isPlaying,
+                            isScrubbing = isDragging,
+                            activeColor = NowPlayingPlaySurface,
+                            inactiveColor = NowPlayingPlaySurface.copy(alpha = 0.28f),
+                            onScrubStart = { fraction ->
+                                isDragging = true
+                                dragFraction = fraction
+                            },
+                            onScrubMove = { fraction ->
+                                dragFraction = fraction
+                            },
+                            onScrubEnd = { fraction ->
+                                isDragging = false
+                                onSeekTo((fraction * duration).toLong())
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("now_playing_squiggly_bar")
+                        )
+
+                        Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = formatDuration(
+                                    if (isDragging) (dragFraction * duration).toLong() else playbackState.positionMs
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NowPlayingPlaySurface.copy(alpha = 0.88f)
+                            )
+                            Text(
+                                text = formatDuration(duration),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = NowPlayingPlaySurface.copy(alpha = 0.88f)
+                            )
+                        }
+
+                        Spacer(Modifier.height(afterTransportGap))
+
+                        // Centered Split M3 Expressive Transport Button Group below the seek bar
+                        SplitTransportButtonGroup(
+                            isPlaying = playbackState.isPlaying,
+                            onSkipPrevious = onSkipPrevious,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSkipNext = onSkipNext
                         )
                     }
-
-                    Spacer(Modifier.height(afterTransportGap))
-
-                    // Centered Split M3 Expressive Transport Button Group below the seek bar
-                    SplitTransportButtonGroup(
-                        isPlaying = playbackState.isPlaying,
-                        onSkipPrevious = onSkipPrevious,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = onSkipNext
-                    )
                 }
             }
 
             Spacer(Modifier.height(10.dp))
 
             // Pinned Bottom Connected M3 Action Dock (Shuffle, Repeat, Favorite)
+            val dockBgColor = if (isExpressiveLook) {
+                Color.Black.copy(alpha = 0.22f)
+            } else {
+                NowPlayingDockBackground.copy(alpha = 0.92f)
+            }
+            val dockActiveBg = if (isExpressiveLook) ExpressiveNowPlayingLime else NowPlayingPlaySurface.copy(alpha = 0.28f)
+            val dockActiveIcon = if (isExpressiveLook) ExpressiveNowPlayingOnLime else NowPlayingPlaySurface
+            val dockInactiveBg = if (isExpressiveLook) Color.White.copy(alpha = 0.14f) else NowPlayingDockButton.copy(alpha = 0.85f)
+
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = NowPlayingDockBackground.copy(alpha = 0.92f),
+                color = dockBgColor,
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
@@ -866,6 +1110,9 @@ fun NowPlayingOverlay(
                         active = playbackState.shuffleEnabled,
                         isLeading = true,
                         isTrailing = false,
+                        activeBg = dockActiveBg,
+                        activeTint = dockActiveIcon,
+                        inactiveBg = dockInactiveBg,
                         onClick = onToggleShuffle,
                         modifier = Modifier
                             .weight(1f)
@@ -877,6 +1124,9 @@ fun NowPlayingOverlay(
                         active = playbackState.repeatMode != RepeatMode.OFF,
                         isLeading = false,
                         isTrailing = false,
+                        activeBg = dockActiveBg,
+                        activeTint = dockActiveIcon,
+                        inactiveBg = dockInactiveBg,
                         onClick = onCycleRepeat,
                         modifier = Modifier
                             .weight(1f)
@@ -888,6 +1138,9 @@ fun NowPlayingOverlay(
                         active = favoriteSong,
                         isLeading = false,
                         isTrailing = true,
+                        activeBg = dockActiveBg,
+                        activeTint = dockActiveIcon,
+                        inactiveBg = dockInactiveBg,
                         onClick = { onToggleFavorite(song) },
                         modifier = Modifier
                             .weight(1f)
@@ -1155,7 +1408,10 @@ private fun DockPillButton(
     isLeading: Boolean,
     isTrailing: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeBg: Color = NowPlayingPlaySurface.copy(alpha = 0.28f),
+    activeTint: Color = NowPlayingPlaySurface,
+    inactiveBg: Color = NowPlayingDockButton.copy(alpha = 0.85f)
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -1175,12 +1431,12 @@ private fun DockPillButton(
         bottomEnd = endCorner
     )
     val bgColor by animateColorAsState(
-        targetValue = if (active) NowPlayingPlaySurface.copy(alpha = 0.28f) else NowPlayingDockButton.copy(alpha = 0.85f),
+        targetValue = if (active) activeBg else inactiveBg,
         animationSpec = ExpressiveMotion.fastEffectsSpring(),
         label = "dockBg"
     )
     val iconTint by animateColorAsState(
-        targetValue = if (active) NowPlayingPlaySurface else Color.White,
+        targetValue = if (active) activeTint else Color.White,
         animationSpec = ExpressiveMotion.fastEffectsSpring(),
         label = "dockTint"
     )

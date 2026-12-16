@@ -25,13 +25,16 @@ import com.example.ui.LyricsUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.SonoraBottomNavigationBar
 import com.example.ui.SonoraRoutes
+import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
+import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -152,6 +155,8 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("home_greeting_quote_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_rotating_quote").assertIsDisplayed()
         composeRule.onNodeWithText("ECHOX").assertIsDisplayed()
         composeRule.onNodeWithTag("home_shuffle_card").assertIsDisplayed()
         composeRule.onNodeWithTag("home_recent_card").assertIsDisplayed()
@@ -163,6 +168,40 @@ class ExampleRobolectricTest {
 
         composeRule.onNodeWithTag("home_settings_button").performClick()
         assertTrue(settingsOpened)
+    }
+
+    @Test
+    fun `home screen displays M3 expressive loading indicator when refreshing`() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        isSyncing = true,
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onShuffleAll = {},
+                    onOpenSmartCollection = {},
+                    onSongClick = { _, _ -> },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNodeWithTag("expressive_loading_indicator").assertIsDisplayed()
     }
 
     @Test
@@ -394,9 +433,105 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `dynamic wallpaper color defaults to enabled`() {
+    fun `dynamic wallpaper color defaults to enabled and album art theme + look have valid defaults`() {
         assertTrue(UserPreferences().dynamicColor)
         assertTrue(MusicLibraryUiState().dynamicColor)
+        assertFalse(UserPreferences().albumArtTheme)
+        assertEquals(NowPlayingLook.DEFAULT, UserPreferences().nowPlayingLook)
+        assertEquals(NowPlayingLook.DEFAULT, MusicLibraryUiState().nowPlayingLook)
+    }
+
+    @Test
+    fun `settings sheet exposes album art theme toggle and now playing look selector`() {
+        var albumThemeEnabled = false
+        var selectedLook = NowPlayingLook.DEFAULT
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        albumArtTheme = albumThemeEnabled,
+                        nowPlayingLook = selectedLook
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onAlbumArtThemeChange = { albumThemeEnabled = it },
+                    onNowPlayingLookChange = { selectedLook = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_album_art_theme_switch").assertIsDisplayed().performClick()
+        assertTrue(albumThemeEnabled)
+
+        composeRule.onNodeWithTag("settings_np_look_default").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_np_look_expressive").assertIsDisplayed().performClick()
+        assertEquals(NowPlayingLook.EXPRESSIVE, selectedLook)
+    }
+
+    @Test
+    fun `expressive now playing look displays scalloped art, serif title, asymmetric controls, and look switcher`() {
+        val song = sampleSong(title = "Serafina", artist = "Bambii")
+        var selectedLook = NowPlayingLook.EXPRESSIVE
+        var toggledPlay = false
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 35_000L,
+                        durationMs = 200_000L
+                    ),
+                    favoriteSong = true,
+                    nowPlayingLook = selectedLook,
+                    onNowPlayingLookChange = { selectedLook = it },
+                    onCollapse = {},
+                    onTogglePlayPause = { toggledPlay = true },
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNodeWithTag("expressive_scallop_artwork").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_title").assertIsDisplayed()
+        composeRule.onNodeWithText("PLAY").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_play_pause").performClick()
+        assertTrue(toggledPlay)
+
+        composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_next").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_bottom_dock").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("np_menu_look_default").assertIsDisplayed().performClick()
+        assertEquals(NowPlayingLook.DEFAULT, selectedLook)
     }
 
     @Test

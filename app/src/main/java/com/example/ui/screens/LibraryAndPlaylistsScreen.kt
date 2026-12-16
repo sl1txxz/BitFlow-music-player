@@ -55,7 +55,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -65,6 +64,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,10 +95,12 @@ import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ExpressiveConnectedButtonGroup
+import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.SongListItem
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
+import com.example.ui.theme.NowPlayingLook
 
 enum class SmartCollectionType(val title: String) {
     FAVORITES("Favorites"),
@@ -112,6 +115,7 @@ private enum class LibraryTab(val label: String) {
     PLAYLISTS("PLAYLISTS")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     uiState: MusicLibraryUiState,
@@ -205,11 +209,21 @@ fun LibraryScreen(
         }
 
         if (uiState.isSyncing) {
-            LinearProgressIndicator(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            )
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ExpressiveLoadingIndicator(size = 42.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Refreshing music...",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
 
         Surface(
@@ -279,68 +293,96 @@ fun LibraryScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         )
 
-        Box(modifier = Modifier.weight(1f)) {
-            when (selectedTab) {
-                LibraryTab.SONGS -> {
-                    SongsListContent(
-                        uiState = uiState,
-                        playbackState = playbackState,
-                        bottomContentPadding = bottomContentPadding,
-                        onSelectSortOrder = onSelectSortOrder,
-                        onSyncClick = onSyncClick,
-                        onRequestPermissionClick = onRequestPermissionClick,
-                        onImportFilesClick = onImportFilesClick,
-                        onImportFolderClick = onImportFolderClick,
-                        onSongClick = onSongClick,
-                        onShuffleAll = onShuffleAll,
-                        onPlayAll = onPlayAll,
-                        onPlayNext = onPlayNext,
-                        onAddToQueue = onAddToQueue,
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToPlaylist = onAddToPlaylist,
-                        onEditTrackInfo = onEditTrackInfo
-                    )
-                }
-
-                LibraryTab.ALBUMS -> {
-                    val filteredAlbums = remember(uiState.albums, uiState.searchQuery) {
-                        val q = uiState.searchQuery.trim()
-                        if (q.isEmpty()) uiState.albums
-                        else uiState.albums.filter {
-                            it.title.contains(q, ignoreCase = true) ||
-                                it.artist.contains(q, ignoreCase = true)
-                        }
+        val libraryPullState = rememberPullToRefreshState()
+        PullToRefreshBox(
+            isRefreshing = uiState.isSyncing,
+            onRefresh = {
+                if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
+            },
+            state = libraryPullState,
+            indicator = {
+                val fraction = libraryPullState.distanceFraction.coerceIn(0f, 1.25f)
+                if (fraction > 0.05f && !uiState.isSyncing) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp)
+                            .graphicsLayer {
+                                val clamped = fraction.coerceIn(0f, 1f)
+                                scaleX = clamped
+                                scaleY = clamped
+                                alpha = clamped
+                            }
+                    ) {
+                        ExpressiveLoadingIndicator(size = 46.dp)
                     }
-                    AlbumsGridContent(
-                        albums = filteredAlbums,
-                        bottomContentPadding = bottomContentPadding,
-                        onAlbumClick = onOpenAlbum
-                    )
                 }
-
-                LibraryTab.ARTIST -> {
-                    val filteredArtists = remember(uiState.artists, uiState.searchQuery) {
-                        val q = uiState.searchQuery.trim()
-                        if (q.isEmpty()) uiState.artists
-                        else uiState.artists.filter {
-                            it.artistName.contains(q, ignoreCase = true)
-                        }
+            },
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                when (selectedTab) {
+                    LibraryTab.SONGS -> {
+                        SongsListContent(
+                            uiState = uiState,
+                            playbackState = playbackState,
+                            bottomContentPadding = bottomContentPadding,
+                            onSelectSortOrder = onSelectSortOrder,
+                            onSyncClick = onSyncClick,
+                            onRequestPermissionClick = onRequestPermissionClick,
+                            onImportFilesClick = onImportFilesClick,
+                            onImportFolderClick = onImportFolderClick,
+                            onSongClick = onSongClick,
+                            onShuffleAll = onShuffleAll,
+                            onPlayAll = onPlayAll,
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onToggleFavorite = onToggleFavorite,
+                            onAddToPlaylist = onAddToPlaylist,
+                            onEditTrackInfo = onEditTrackInfo
+                        )
                     }
-                    ArtistsListContent(
-                        artists = filteredArtists,
-                        bottomContentPadding = bottomContentPadding,
-                        onArtistClick = onOpenArtist
-                    )
-                }
 
-                LibraryTab.PLAYLISTS -> {
-                    PlaylistsTabPanel(
-                        uiState = uiState,
-                        bottomContentPadding = bottomContentPadding,
-                        onCreatePlaylistClick = { showCreatePlaylistDialog = true },
-                        onOpenSmartCollection = onOpenSmartCollection,
-                        onOpenPlaylist = onOpenPlaylist
-                    )
+                    LibraryTab.ALBUMS -> {
+                        val filteredAlbums = remember(uiState.albums, uiState.searchQuery) {
+                            val q = uiState.searchQuery.trim()
+                            if (q.isEmpty()) uiState.albums
+                            else uiState.albums.filter {
+                                it.title.contains(q, ignoreCase = true) ||
+                                    it.artist.contains(q, ignoreCase = true)
+                            }
+                        }
+                        AlbumsGridContent(
+                            albums = filteredAlbums,
+                            bottomContentPadding = bottomContentPadding,
+                            onAlbumClick = onOpenAlbum
+                        )
+                    }
+
+                    LibraryTab.ARTIST -> {
+                        val filteredArtists = remember(uiState.artists, uiState.searchQuery) {
+                            val q = uiState.searchQuery.trim()
+                            if (q.isEmpty()) uiState.artists
+                            else uiState.artists.filter {
+                                it.artistName.contains(q, ignoreCase = true)
+                            }
+                        }
+                        ArtistsListContent(
+                            artists = filteredArtists,
+                            bottomContentPadding = bottomContentPadding,
+                            onArtistClick = onOpenArtist
+                        )
+                    }
+
+                    LibraryTab.PLAYLISTS -> {
+                        PlaylistsTabPanel(
+                            uiState = uiState,
+                            bottomContentPadding = bottomContentPadding,
+                            onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                            onOpenSmartCollection = onOpenSmartCollection,
+                            onOpenPlaylist = onOpenPlaylist
+                        )
+                    }
                 }
             }
         }
@@ -702,6 +744,8 @@ fun EchoXSettingsSheet(
     onImportFolder: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
+    onAlbumArtThemeChange: (Boolean) -> Unit = {},
+    onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
     onSelectPreferredLyricsSource: (LyricsSource) -> Unit,
     onToggleAutoFetchLyrics: (Boolean) -> Unit,
     onClearLyricsCache: () -> Unit
@@ -726,7 +770,7 @@ fun EchoXSettingsSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            // Appearance & Dynamic Color
+            // Appearance, Album Art Theme & Now Playing Look
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -763,6 +807,44 @@ fun EchoXSettingsSheet(
                         )
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Album Art Theme", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Tint app theme from playing song's album art",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.albumArtTheme,
+                        onCheckedChange = onAlbumArtThemeChange,
+                        modifier = Modifier.testTag("settings_album_art_theme_switch")
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Now Playing Look",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingLook.entries,
+                    selectedItem = uiState.nowPlayingLook,
+                    labelProvider = { it.label },
+                    onSelect = onNowPlayingLookChange,
+                    testTagProvider = { look -> "settings_np_look_${look.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

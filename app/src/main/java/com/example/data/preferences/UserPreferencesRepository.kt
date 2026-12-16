@@ -13,6 +13,7 @@ import com.example.data.lyrics.LyricsSource
 import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.NowPlayingLook
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,6 +25,8 @@ data class UserPreferences(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val dynamicColor: Boolean = true,
+    val albumArtTheme: Boolean = false,
+    val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     val lastSyncMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
     val playbackPitch: Float = 1.0f,
@@ -39,6 +42,8 @@ class UserPreferencesRepository(private val context: Context) {
         val REPEAT_MODE = stringPreferencesKey("repeat_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val ALBUM_ART_THEME = booleanPreferencesKey("album_art_theme")
+        val NOW_PLAYING_LOOK = stringPreferencesKey("now_playing_look")
         val LAST_SYNC_MS = longPreferencesKey("last_sync_ms")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
@@ -57,6 +62,10 @@ class UserPreferencesRepository(private val context: Context) {
                 AppThemeMode.entries.firstOrNull { it.name == name }
             } ?: AppThemeMode.DARK,
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
+            albumArtTheme = prefs[Keys.ALBUM_ART_THEME] ?: false,
+            nowPlayingLook = prefs[Keys.NOW_PLAYING_LOOK]?.let { name ->
+                NowPlayingLook.entries.firstOrNull { it.name == name }
+            } ?: NowPlayingLook.DEFAULT,
             lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
             playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f),
@@ -85,6 +94,14 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setAlbumArtTheme(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ALBUM_ART_THEME] = enabled }
+    }
+
+    suspend fun setNowPlayingLook(look: NowPlayingLook) {
+        context.dataStore.edit { it[Keys.NOW_PLAYING_LOOK] = look.name }
     }
 
     suspend fun setLastSyncMs(timestampMs: Long) {

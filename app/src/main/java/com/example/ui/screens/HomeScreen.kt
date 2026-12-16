@@ -1,7 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -26,6 +33,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -35,19 +43,21 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,6 +69,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,10 +78,27 @@ import com.example.data.local.SongEntity
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.SongListItem
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
+import kotlinx.coroutines.delay
+import java.util.Calendar
 
+private val HOME_CATCHY_QUOTES = listOf(
+    "Where words fail, music speaks.",
+    "One good song can change the whole mood.",
+    "Turn the volume up and let the world fade out.",
+    "Every beat tells a story worth replaying.",
+    "Lost in the melody, found in the rhythm.",
+    "Music is the soundtrack to every unforgettable day.",
+    "Press play and let your mind travel.",
+    "Life feels better with your favorite chorus on loop.",
+    "Good vibes only, curated straight from your tracks.",
+    "Pure sound, zero noise — enjoy the moment."
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     uiState: MusicLibraryUiState,
@@ -93,65 +121,122 @@ fun HomeScreen(
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
     var addMenuExpanded by remember { mutableStateOf(false) }
+    val pullState = rememberPullToRefreshState()
 
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("home_screen"),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = 14.dp,
-            bottom = bottomContentPadding + 20.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item(key = "home_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "ECHOX",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = extendedColors.settingsButtonBg,
+    PullToRefreshBox(
+        isRefreshing = uiState.isSyncing,
+        onRefresh = {
+            if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
+        },
+        state = pullState,
+        indicator = {
+            val fraction = pullState.distanceFraction.coerceIn(0f, 1.25f)
+            if (fraction > 0.05f && !uiState.isSyncing) {
+                Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOpenSettings)
-                        .testTag("home_settings_button")
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                        .graphicsLayer {
+                            val clamped = fraction.coerceIn(0f, 1f)
+                            scaleX = clamped
+                            scaleY = clamped
+                            alpha = clamped
+                        }
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Appearance & Settings",
-                            tint = extendedColors.settingsButtonIcon,
-                            modifier = Modifier.size(22.dp)
+                    ExpressiveLoadingIndicator(size = 48.dp)
+                }
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("home_screen"),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 14.dp,
+                bottom = bottomContentPadding + 20.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item(key = "home_greeting_quote") {
+                GreetingAndQuoteBanner()
+            }
+
+            item(key = "home_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ECHOX",
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+                        Text(
+                            text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = extendedColors.settingsButtonBg,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenSettings)
+                            .testTag("home_settings_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = "Appearance & Settings",
+                                tint = extendedColors.settingsButtonIcon,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        if (uiState.isSyncing) {
-            item(key = "home_sync_progress") {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            if (uiState.isSyncing) {
+                item(key = "home_sync_progress") {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ExpressiveLoadingIndicator(
+                                size = 44.dp,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("expressive_loading_indicator")
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "Refreshing your library...",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
             }
-        }
 
         item(key = "home_search_bar") {
             Surface(
@@ -445,6 +530,80 @@ fun HomeScreen(
                         onEditTrackInfo = onEditTrackInfo
                     )
                 }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun GreetingAndQuoteBanner(
+    modifier: Modifier = Modifier
+) {
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when (hour) {
+            in 5..11 -> "Hello! Good Morning"
+            in 12..16 -> "Hello! Good Afternoon"
+            in 17..21 -> "Hello! Good Evening"
+            else -> "Hello! Good Morning"
+        }
+    }
+
+    var quoteIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(4500L)
+            quoteIndex = (quoteIndex + 1) % HOME_CATCHY_QUOTES.size
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("home_greeting_quote_banner")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            AnimatedContent(
+                targetState = quoteIndex,
+                transitionSpec = {
+                    (fadeIn(tween(380)) + slideInVertically(tween(380)) { it / 3 }) togetherWith
+                        (fadeOut(tween(260)) + slideOutVertically(tween(260)) { -it / 3 })
+                },
+                label = "homeCatchyQuote"
+            ) { idx ->
+                Text(
+                    text = "“${HOME_CATCHY_QUOTES[idx]}”",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = FontStyle.Italic,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("home_rotating_quote")
+                )
             }
         }
     }

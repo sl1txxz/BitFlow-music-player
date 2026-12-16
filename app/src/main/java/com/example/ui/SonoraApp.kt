@@ -187,7 +187,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
 
     SonoraTheme(
         themeMode = uiState.themeMode,
-        dynamicColor = uiState.dynamicColor
+        dynamicColor = uiState.dynamicColor,
+        albumArtTheme = uiState.albumArtTheme,
+        activeArtUri = playbackState.currentSong?.artUri
     ) {
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -523,6 +525,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     playbackState = playbackState,
                     favoriteSong = isFavorite,
                     lyricsState = lyricsState,
+                    nowPlayingLook = uiState.nowPlayingLook,
+                    onNowPlayingLookChange = viewModel::setNowPlayingLook,
                     onCollapse = { nowPlayingExpanded = false },
                     onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
                     onLyricsQueryTitleChange = viewModel::setLyricsQueryTitle,
@@ -558,6 +562,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onImportFolder = launchFolderPicker,
                     onThemeModeChange = viewModel::setThemeMode,
                     onDynamicColorChange = viewModel::setDynamicColor,
+                    onAlbumArtThemeChange = viewModel::setAlbumArtTheme,
+                    onNowPlayingLookChange = viewModel::setNowPlayingLook,
                     onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
                     onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
                     onClearLyricsCache = viewModel::clearAllCachedLyrics

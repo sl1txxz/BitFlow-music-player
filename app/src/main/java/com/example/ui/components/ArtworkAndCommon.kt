@@ -1,8 +1,15 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -54,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -77,6 +86,114 @@ import com.example.ui.theme.MissingArtContainerDark
 import com.example.ui.theme.MissingArtContainerLight
 import com.example.ui.theme.MissingArtIconGray
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+
+/**
+ * M3 Expressive scalloped flower / cloud silhouette shape for the Expressive Now Playing artwork.
+ */
+fun ScallopFlowerShape(
+    lobes: Int = 10,
+    depthRatio: Float = 0.088f
+): Shape = GenericShape { size, _ ->
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val rx = size.width / 2f
+    val ry = size.height / 2f
+    val steps = 180
+    for (i in 0..steps) {
+        val theta = (2.0 * PI * i / steps).toFloat()
+        val wave = abs(cos(lobes * theta / 2f)).pow(0.75f)
+        val scale = (1f - depthRatio) + depthRatio * wave
+        val x = cx + rx * scale * cos(theta)
+        val y = cy + ry * scale * sin(theta)
+        if (i == 0) moveTo(x, y) else lineTo(x, y)
+    }
+    close()
+}
+
+/**
+ * Material 3 Expressive morphing-shape contained loading indicator.
+ * Smoothly morphs between organic M3 Expressive shapes (flower -> clover -> diamond -> pentagon -> hexagon)
+ * while continuously rotating, matching m3.material.io's Expressive LoadingIndicator.
+ */
+@Composable
+fun ExpressiveLoadingIndicator(
+    modifier: Modifier = Modifier,
+    size: Dp = 52.dp,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    indicatorColor: Color = MaterialTheme.colorScheme.primary
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "expressiveLoader")
+    val morphPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3500, easing = LinearEasing),
+            repeatMode = AnimRepeatMode.Restart
+        ),
+        label = "morphPhase"
+    )
+    val rotationDeg by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = AnimRepeatMode.Restart
+        ),
+        label = "loaderRotation"
+    )
+
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        shadowElevation = 4.dp,
+        modifier = modifier.size(size)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(size * 0.18f)
+        ) {
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val baseRadius = minOf(cx, cy)
+            val rotRad = Math.toRadians(rotationDeg.toDouble()).toFloat()
+
+            val shapeCount = 5
+            val stageA = morphPhase.toInt() % shapeCount
+            val stageB = (stageA + 1) % shapeCount
+            val rawT = morphPhase - morphPhase.toInt()
+            // Smoothstep interpolation between organic shapes
+            val t = rawT * rawT * (3f - 2f * rawT)
+
+            fun radiusAt(theta: Float, stage: Int): Float = when (stage) {
+                0 -> 0.84f + 0.16f * abs(cos(4f * theta)).pow(0.75f) // 8-petal flower
+                1 -> 0.80f + 0.20f * cos(4f * theta)                  // 4-leaf clover
+                2 -> 0.86f + 0.14f * cos(5f * theta)                  // soft pentagon
+                3 -> 0.78f + 0.22f * abs(cos(2f * theta))             // soft pinched diamond
+                else -> 0.90f + 0.10f * cos(6f * theta)               // soft hexagon
+            }
+
+            val path = Path()
+            val samples = 96
+            for (i in 0..samples) {
+                val theta = (2.0 * PI * i / samples).toFloat()
+                val rFactor = radiusAt(theta, stageA) * (1f - t) + radiusAt(theta, stageB) * t
+                val r = baseRadius * rFactor
+                val angle = theta + rotRad
+                val x = cx + r * cos(angle)
+                val y = cy + r * sin(angle)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+            drawPath(path = path, color = indicatorColor)
+        }
+    }
+}
 
 /**
  * Displays album cover art or a simple gray music note placeholder when no cover photo exists.

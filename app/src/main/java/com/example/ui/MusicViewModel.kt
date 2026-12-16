@@ -20,7 +20,9 @@ import com.example.data.model.sortSongs
 import com.example.data.preferences.UserPreferences
 import com.example.player.PlaybackUiState
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.NowPlayingLook
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +56,8 @@ data class MusicLibraryUiState(
     val lastSyncResult: SyncResult? = null,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val dynamicColor: Boolean = true,
+    val albumArtTheme: Boolean = false,
+    val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
     val autoFetchLyrics: Boolean = true
 )
@@ -136,6 +140,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             lastSyncResult = syncResult,
             themeMode = inter.prefs.themeMode,
             dynamicColor = inter.prefs.dynamicColor,
+            albumArtTheme = inter.prefs.albumArtTheme,
+            nowPlayingLook = inter.prefs.nowPlayingLook,
             preferredLyricsSource = inter.prefs.preferredLyricsSource,
             autoFetchLyrics = inter.prefs.autoFetchLyrics
         )
@@ -204,9 +210,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (_isSyncing.value) return
         viewModelScope.launch {
             _isSyncing.value = true
+            val startMs = System.currentTimeMillis()
             try {
                 _hasPermission.value = repository.hasAudioPermission()
                 val result = repository.syncDeviceLibrary(runMediaScanner = runMediaScanner)
+                if (!silentIfNoChanges) {
+                    val elapsed = System.currentTimeMillis() - startMs
+                    if (elapsed < 750L) {
+                        delay(750L - elapsed)
+                    }
+                }
                 _lastSyncResult.value = result
                 val hasChanges = result.addedCount > 0 || result.updatedCount > 0 || result.removedCount > 0
                 if (!silentIfNoChanges || hasChanges) {
@@ -543,6 +556,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setDynamicColor(enabled) }
+    }
+
+    fun setAlbumArtTheme(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setAlbumArtTheme(enabled) }
+    }
+
+    fun setNowPlayingLook(look: NowPlayingLook) {
+        viewModelScope.launch { prefsRepository.setNowPlayingLook(look) }
     }
 
     private fun filterSongs(songs: List<SongEntity>, query: String): List<SongEntity> {

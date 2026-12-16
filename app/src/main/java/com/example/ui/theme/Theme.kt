@@ -1,8 +1,12 @@
 package com.example.ui.theme
 
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -15,11 +19,22 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.min
 
 private val SonoraDarkColorScheme = darkColorScheme(
     primary = PeriwinklePrimary,
@@ -120,6 +135,14 @@ data class EchoXExtendedColors(
     val pillTabInactiveBg: Color
 )
 
+@Immutable
+data class AlbumArtPalette(
+    val seed: Color,
+    val vibrant: Color,
+    val darkSurface: Color,
+    val accent: Color
+)
+
 private fun buildExtendedColors(
     colorScheme: ColorScheme,
     isDark: Boolean,
@@ -212,32 +235,74 @@ enum class AppThemeMode(val label: String) {
     SYSTEM("System")
 }
 
+enum class NowPlayingLook(val label: String) {
+    DEFAULT("Default"),
+    EXPRESSIVE("Expressive")
+}
+
 @Composable
 fun SonoraTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
     dynamicColor: Boolean = true,
+    albumArtTheme: Boolean = false,
+    activeArtUri: String? = null,
     content: @Composable () -> Unit
 ) {
+    val context = LocalContext.current
     val isDark = when (themeMode) {
         AppThemeMode.DARK -> true
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
 
+    var extractedPalette by remember { mutableStateOf<AlbumArtPalette?>(null) }
+    LaunchedEffect(albumArtTheme, activeArtUri) {
+        extractedPalette = if (albumArtTheme && !activeArtUri.isNullOrBlank()) {
+            extractAlbumArtPalette(context, activeArtUri)
+        } else {
+            null
+        }
+    }
+
     val usingDynamic = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val colorScheme = when {
+    val baseScheme = when {
         usingDynamic -> {
-            val context = LocalContext.current
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         isDark -> SonoraDarkColorScheme
         else -> SonoraLightColorScheme
     }
 
+    val targetScheme = if (albumArtTheme && extractedPalette != null) {
+        buildAlbumArtColorScheme(baseScheme, extractedPalette!!, isDark)
+    } else {
+        baseScheme
+    }
+
+    val animatedPrimary by animateColorAsState(targetScheme.primary, tween(450), label = "themePrimary")
+    val animatedPrimaryContainer by animateColorAsState(targetScheme.primaryContainer, tween(450), label = "themePrimaryC")
+    val animatedSecondaryContainer by animateColorAsState(targetScheme.secondaryContainer, tween(450), label = "themeSecondaryC")
+    val animatedTertiaryContainer by animateColorAsState(targetScheme.tertiaryContainer, tween(450), label = "themeTertiaryC")
+    val animatedBackground by animateColorAsState(targetScheme.background, tween(450), label = "themeBg")
+    val animatedSurface by animateColorAsState(targetScheme.surface, tween(450), label = "themeSurface")
+    val animatedSurfaceContainer by animateColorAsState(targetScheme.surfaceContainer, tween(450), label = "themeSC")
+    val animatedSurfaceContainerHigh by animateColorAsState(targetScheme.surfaceContainerHigh, tween(450), label = "themeSCH")
+
+    val colorScheme = targetScheme.copy(
+        primary = animatedPrimary,
+        primaryContainer = animatedPrimaryContainer,
+        secondaryContainer = animatedSecondaryContainer,
+        tertiaryContainer = animatedTertiaryContainer,
+        background = animatedBackground,
+        surface = animatedSurface,
+        surfaceContainer = animatedSurfaceContainer,
+        surfaceContainerHigh = animatedSurfaceContainerHigh
+    )
+
     val extendedColors = buildExtendedColors(
         colorScheme = colorScheme,
         isDark = isDark,
-        usingDynamicColor = usingDynamic
+        usingDynamicColor = usingDynamic || (albumArtTheme && extractedPalette != null)
     )
 
     CompositionLocalProvider(LocalEchoXExtendedColors provides extendedColors) {
@@ -247,5 +312,159 @@ fun SonoraTheme(
             shapes = SonoraShapes,
             content = content
         )
+    }
+}
+
+private fun buildAlbumArtColorScheme(
+    base: ColorScheme,
+    palette: AlbumArtPalette,
+    isDark: Boolean
+): ColorScheme {
+    val seed = palette.vibrant
+    return if (isDark) {
+        val bg = lerp(Color(0xFF0A0B10), seed, 0.16f)
+        val surface = lerp(Color(0xFF101219), seed, 0.18f)
+        val sc = lerp(Color(0xFF161923), seed, 0.22f)
+        val sch = lerp(Color(0xFF1E2230), seed, 0.26f)
+        val schh = lerp(Color(0xFF282D3E), seed, 0.30f)
+        val primary = lerp(seed, Color.White, 0.45f)
+        val primaryContainer = lerp(seed, Color(0xFF1C1E26), 0.38f)
+        val secondaryContainer = lerp(palette.accent, Color(0xFF1B1E28), 0.48f)
+        val tertiaryContainer = lerp(palette.seed, Color(0xFF1E1A26), 0.44f)
+        base.copy(
+            primary = primary,
+            onPrimary = if (primary.luminance() > 0.5f) Color(0xFF14161D) else Color.White,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = Color.White,
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = Color.White,
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = Color.White,
+            background = bg,
+            surface = surface,
+            surfaceContainerLowest = lerp(Color(0xFF07080C), seed, 0.12f),
+            surfaceContainerLow = lerp(Color(0xFF12141C), seed, 0.16f),
+            surfaceContainer = sc,
+            surfaceContainerHigh = sch,
+            surfaceContainerHighest = schh
+        )
+    } else {
+        val bg = lerp(Color(0xFFFDFDFF), seed, 0.08f)
+        val surface = lerp(Color(0xFFFAFAFD), seed, 0.08f)
+        val primary = lerp(seed, Color.Black, 0.35f)
+        val primaryContainer = lerp(seed, Color.White, 0.72f)
+        val secondaryContainer = lerp(palette.accent, Color.White, 0.76f)
+        val tertiaryContainer = lerp(palette.seed, Color.White, 0.74f)
+        base.copy(
+            primary = primary,
+            onPrimary = Color.White,
+            primaryContainer = primaryContainer,
+            onPrimaryContainer = Color(0xFF151722),
+            secondaryContainer = secondaryContainer,
+            onSecondaryContainer = Color(0xFF151722),
+            tertiaryContainer = tertiaryContainer,
+            onTertiaryContainer = Color(0xFF151722),
+            background = bg,
+            surface = surface,
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = lerp(Color(0xFFF5F6FA), seed, 0.08f),
+            surfaceContainer = lerp(Color(0xFFEDEFF7), seed, 0.12f),
+            surfaceContainerHigh = lerp(Color(0xFFE5E8F2), seed, 0.16f),
+            surfaceContainerHighest = lerp(Color(0xFFDCE0EC), seed, 0.20f)
+        )
+    }
+}
+
+suspend fun extractAlbumArtPalette(
+    context: Context,
+    artUri: String?
+): AlbumArtPalette? = withContext(Dispatchers.IO) {
+    if (artUri.isNullOrBlank()) return@withContext null
+    try {
+        val bitmap = context.contentResolver.openInputStream(artUri.toUri())?.use { stream ->
+            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+            BitmapFactory.decodeStream(stream, null, opts)
+        } ?: return@withContext null
+
+        var rSum = 0L
+        var gSum = 0L
+        var bSum = 0L
+        var count = 0L
+        var bestVibrantPixel = 0
+        var bestSatScore = -1f
+
+        val stepX = (bitmap.width / 10).coerceAtLeast(1)
+        val stepY = (bitmap.height / 10).coerceAtLeast(1)
+        val hsv = FloatArray(3)
+        for (x in 0 until bitmap.width step stepX) {
+            for (y in 0 until bitmap.height step stepY) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(pixel)
+                val g = android.graphics.Color.green(pixel)
+                val b = android.graphics.Color.blue(pixel)
+                rSum += r
+                gSum += g
+                bSum += b
+                count++
+
+                android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                val sat = hsv[1]
+                val valB = hsv[2]
+                // Prefer colorful mid-bright pixels for vibrant accents
+                val score = sat * (1f - kotlin.math.abs(valB - 0.58f))
+                if (score > bestSatScore && valB > 0.18f) {
+                    bestSatScore = score
+                    bestVibrantPixel = pixel
+                }
+            }
+        }
+        bitmap.recycle()
+        if (count == 0L) return@withContext null
+
+        val avgR = (rSum / count) / 255f
+        val avgG = (gSum / count) / 255f
+        val avgB = (bSum / count) / 255f
+        val seed = Color(avgR, avgG, avgB, 1f)
+
+        val vibrant = if (bestSatScore > 0.12f) {
+            Color(
+                red = android.graphics.Color.red(bestVibrantPixel) / 255f,
+                green = android.graphics.Color.green(bestVibrantPixel) / 255f,
+                blue = android.graphics.Color.blue(bestVibrantPixel) / 255f,
+                alpha = 1f
+            )
+        } else {
+            seed
+        }
+
+        val darkSurface = Color(
+            red = (avgR * 0.42f + 0.12f).coerceIn(0.08f, 0.38f),
+            green = (avgG * 0.34f + 0.08f).coerceIn(0.05f, 0.30f),
+            blue = (avgB * 0.44f + 0.14f).coerceIn(0.08f, 0.42f),
+            alpha = 1f
+        )
+
+        val accentHsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(
+            android.graphics.Color.rgb(
+                (vibrant.red * 255).toInt(),
+                (vibrant.green * 255).toInt(),
+                (vibrant.blue * 255).toInt()
+            ),
+            accentHsv
+        )
+        accentHsv[0] = (accentHsv[0] + 48f) % 360f
+        accentHsv[1] = max(0.45f, accentHsv[1])
+        accentHsv[2] = min(0.92f, max(0.55f, accentHsv[2]))
+        val accent = Color(android.graphics.Color.HSVToColor(accentHsv))
+
+        AlbumArtPalette(
+            seed = seed,
+            vibrant = vibrant,
+            darkSurface = darkSurface,
+            accent = accent
+        )
+    } catch (_: Throwable) {
+        null
     }
 }

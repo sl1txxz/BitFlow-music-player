@@ -103,3 +103,8 @@ val LyricsPlaySquircleSurface = Color(0xFFD9DFC7)
 val LyricsPlaySquircleIcon = Color(0xFF2A2E22)
 val LyricsFloatingDockBg = Color(0xFF141114)
 
+// Expressive Now Playing look palette (matches reference photo)
+val ExpressiveNowPlayingIndigo = Color(0xFF5C59F5)
+val ExpressiveNowPlayingIndigoDeep = Color(0xFF4744DC)
+val ExpressiveNowPlayingLime = Color(0xFFECFF7A)
+val ExpressiveNowPlayingOnLime = Color(0xFF3E3AB8)
