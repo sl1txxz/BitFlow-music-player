@@ -38,11 +38,12 @@ import kotlinx.coroutines.launch
 
 data class MusicLibraryUiState(
     val songs: List<SongEntity> = emptyList(),
+    val allSongs: List<SongEntity> = emptyList(),
     val allSongsCount: Int = 0,
-    val recentSongs: List<SongEntity> = emptyList(),
-    val mostPlayedSongs: List<SongEntity> = emptyList(),
     val albums: List<AlbumGroup> = emptyList(),
     val artists: List<ArtistGroup> = emptyList(),
+    val recentSongs: List<SongEntity> = emptyList(),
+    val mostPlayedSongs: List<SongEntity> = emptyList(),
     val favoriteSongs: List<SongEntity> = emptyList(),
     val playlists: List<PlaylistSummary> = emptyList(),
     val sortOrder: SortOrder = SortOrder.DATE_MODIFIED,
@@ -52,7 +53,9 @@ data class MusicLibraryUiState(
     val lastSyncMs: Long = 0L,
     val lastSyncResult: SyncResult? = null,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val dynamicColor: Boolean = true
+    val dynamicColor: Boolean = true,
+    val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
+    val autoFetchLyrics: Boolean = true
 )
 
 data class LyricsUiState(
@@ -80,6 +83,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _lyricsState = MutableStateFlow(LyricsUiState())
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
     private var lyricsFetchJob: Job? = null
+
+    val cachedLyricsCount: StateFlow<Int> = repository.observeLyricsCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     private val _events = MutableSharedFlow<String>()
     val events: SharedFlow<String> = _events.asSharedFlow()
@@ -114,11 +120,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
         MusicLibraryUiState(
             songs = sorted,
+            allSongs = inter.songs,
             allSongsCount = inter.songs.size,
-            recentSongs = recentSongs,
-            mostPlayedSongs = mostPlayedSongs,
             albums = albums,
             artists = artists,
+            recentSongs = recentSongs,
+            mostPlayedSongs = mostPlayedSongs,
             favoriteSongs = inter.favorites,
             playlists = inter.playlists,
             sortOrder = inter.prefs.sortOrder,
@@ -128,7 +135,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             lastSyncMs = inter.prefs.lastSyncMs,
             lastSyncResult = syncResult,
             themeMode = inter.prefs.themeMode,
-            dynamicColor = inter.prefs.dynamicColor
+            dynamicColor = inter.prefs.dynamicColor,
+            preferredLyricsSource = inter.prefs.preferredLyricsSource,
+            autoFetchLyrics = inter.prefs.autoFetchLyrics
         )
     }.stateIn(
         scope = viewModelScope,
@@ -146,6 +155,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     speed = prefs.playbackSpeed,
                     pitch = prefs.playbackPitch
                 )
+                _lyricsState.update { it.copy(selectedSource = prefs.preferredLyricsSource) }
             }
         }
         viewModelScope.launch {
@@ -156,10 +166,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             playbackController.state
                 .map { it.currentSong }
-                .distinctUntilChanged { a, b -> a?.id == b?.id }
+                .distinctUntilChanged { a, b ->
+                    a?.id == b?.id && a?.title == b?.title && a?.artist == b?.artist
+                }
                 .collect { song ->
                     if (song != null) {
-                        loadCachedOrPrefillLyricsForSong(song)
+                        loadCachedAndAutoFetchLyrics(song)
                     }
                 }
         }
@@ -168,6 +180,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Device Library Sync & Permissions
     fun refreshPermissionState() {
         val granted = repository.hasAudioPermission()
         _hasPermission.value = granted
@@ -238,10 +251,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setSortOrder(sortOrder: SortOrder) {
+    fun editTrackMetadata(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        refetchLyrics: Boolean = true
+    ) {
+        val cleanTitle = title.trim()
+        val cleanArtist = artist.trim().ifBlank { "Unknown Artist" }
+        val cleanAlbum = album.trim().ifBlank { "Unknown Album" }
+        if (cleanTitle.isBlank()) return
+
         viewModelScope.launch {
-            prefsRepository.setSortOrder(sortOrder)
+            repository.updateTrackMetadata(songId, cleanTitle, cleanArtist, cleanAlbum)
+            playbackController.updateCurrentSongMetadata(songId, cleanTitle, cleanArtist, cleanAlbum)
+            _lyricsState.update {
+                it.copy(
+                    queryTitle = cleanTitle,
+                    queryArtist = cleanArtistName(cleanArtist),
+                    lyricsContent = null,
+                    errorMessage = null
+                )
+            }
+            if (refetchLyrics) {
+                fetchLyrics()
+            }
+            _events.emit("Updated track info: \"$cleanTitle\"")
         }
+    }
+
+    fun setSortOrder(sortOrder: SortOrder) {
+        viewModelScope.launch { prefsRepository.setSortOrder(sortOrder) }
     }
 
     fun setSearchQuery(query: String) {
@@ -288,9 +329,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setShuffleEnabled(enabled) }
     }
 
-    fun cycleRepeatMode() {
-        val mode: RepeatMode = playbackController.cycleRepeatMode()
+    fun cycleRepeatMode(): RepeatMode {
+        val mode = playbackController.cycleRepeatMode()
         viewModelScope.launch { prefsRepository.setRepeatMode(mode) }
+        return mode
     }
 
     fun setPlaybackSpeed(speed: Float) {
@@ -330,10 +372,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _lyricsState.update { it.copy(selectedSource = source) }
     }
 
+    fun setPreferredLyricsSource(source: LyricsSource) {
+        viewModelScope.launch { prefsRepository.setPreferredLyricsSource(source) }
+        _lyricsState.update { it.copy(selectedSource = source) }
+    }
+
+    fun setAutoFetchLyrics(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setAutoFetchLyrics(enabled) }
+    }
+
+    fun clearAllCachedLyrics() {
+        viewModelScope.launch {
+            repository.clearAllLyrics()
+            _lyricsState.update { it.copy(lyricsContent = null, errorMessage = null) }
+            _events.emit("Cleared cached offline lyrics")
+        }
+    }
+
     fun useCurrentTrackForLyrics() {
         val song = playbackState.value.currentSong ?: return
         viewModelScope.launch {
-            loadCachedOrPrefillLyricsForSong(song)
+            loadCachedAndAutoFetchLyrics(song)
         }
     }
 
@@ -346,11 +405,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 current.queryArtist.trim().equals(cleanedArtist, ignoreCase = true)
 
             if (!sameTrack) {
-                loadCachedOrPrefillLyricsForSong(song)
-            }
-
-            val updated = _lyricsState.value
-            if (updated.lyricsContent == null && !updated.isFetching && updated.queryTitle.isNotBlank()) {
+                loadCachedAndAutoFetchLyrics(song)
+            } else if (current.lyricsContent == null && !current.isFetching && current.queryTitle.isNotBlank()) {
                 fetchLyrics()
             }
         }
@@ -411,9 +467,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 artist = state.queryArtist,
                 rawText = rawText
             )
-            _lyricsState.update {
-                it.copy(lyricsContent = saved, errorMessage = null)
-            }
+            _lyricsState.update { it.copy(lyricsContent = saved, errorMessage = null) }
             _events.emit("Saved lyrics for \"${saved.title}\"")
         }
     }
@@ -427,7 +481,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun loadCachedOrPrefillLyricsForSong(song: SongEntity) {
+    private suspend fun loadCachedAndAutoFetchLyrics(song: SongEntity) {
         lyricsFetchJob?.cancel()
         val cleanArtist = cleanArtistName(song.artist)
         val cached = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
@@ -440,8 +494,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 errorMessage = null
             )
         }
+        if (cached == null && uiState.value.autoFetchLyrics && song.title.isNotBlank()) {
+            fetchLyrics()
+        }
     }
 
+    // Playlists
     fun observeSongsInPlaylist(playlistId: Long): Flow<List<SongEntity>> =
         repository.observeSongsInPlaylist(playlistId)
 
@@ -458,9 +516,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun renamePlaylist(playlistId: Long, newName: String) {
         if (newName.isBlank()) return
-        viewModelScope.launch {
-            repository.renamePlaylist(playlistId, newName)
-        }
+        viewModelScope.launch { repository.renamePlaylist(playlistId, newName) }
     }
 
     fun deletePlaylist(playlistId: Long) {
@@ -478,9 +534,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
-        viewModelScope.launch {
-            repository.removeSongFromPlaylist(playlistId, songId)
-        }
+        viewModelScope.launch { repository.removeSongFromPlaylist(playlistId, songId) }
     }
 
     fun setThemeMode(themeMode: AppThemeMode) {
@@ -498,38 +552,37 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             song.title.contains(trimmed, ignoreCase = true) ||
                 song.artist.contains(trimmed, ignoreCase = true) ||
                 song.album.contains(trimmed, ignoreCase = true) ||
-                song.albumArtist.contains(trimmed, ignoreCase = true) ||
                 song.composer.contains(trimmed, ignoreCase = true) ||
                 song.folderName.contains(trimmed, ignoreCase = true)
         }
     }
 
     private fun buildAlbums(songs: List<SongEntity>): List<AlbumGroup> {
-        return songs.groupBy { "${it.album}__${it.albumId}" }
-            .map { (key, albumSongs) ->
-                val first = albumSongs.first()
+        return songs.groupBy { albumGroupKey(it) }
+            .map { (key, list) ->
+                val rep = list.first()
                 AlbumGroup(
                     albumKey = key,
-                    albumId = first.albumId,
-                    title = first.album,
-                    artist = first.albumArtist.ifBlank { first.artist },
-                    year = albumSongs.maxOfOrNull { it.year } ?: 0,
-                    artUri = albumSongs.firstNotNullOfOrNull { it.artUri },
-                    songCount = albumSongs.size,
-                    totalDurationMs = albumSongs.sumOf { it.durationMs }
+                    albumId = rep.albumId,
+                    title = rep.album.ifBlank { "Unknown Album" },
+                    artist = rep.albumArtist.ifBlank { rep.artist },
+                    year = list.maxOfOrNull { it.year } ?: 0,
+                    artUri = list.firstNotNullOfOrNull { it.artUri },
+                    songCount = list.size,
+                    totalDurationMs = list.sumOf { it.durationMs }
                 )
             }
             .sortedBy { it.title.lowercase() }
     }
 
     private fun buildArtists(songs: List<SongEntity>): List<ArtistGroup> {
-        return songs.groupBy { it.artist }
-            .map { (artistName, artistSongs) ->
+        return songs.groupBy { it.artist.ifBlank { "Unknown Artist" } }
+            .map { (artistName, list) ->
                 ArtistGroup(
                     artistName = artistName,
-                    songCount = artistSongs.size,
-                    albumCount = artistSongs.map { it.album }.distinct().size,
-                    artUri = artistSongs.firstNotNullOfOrNull { it.artUri }
+                    songCount = list.size,
+                    albumCount = list.map { albumGroupKey(it) }.distinct().size,
+                    artUri = list.firstNotNullOfOrNull { it.artUri }
                 )
             }
             .sortedBy { it.artistName.lowercase() }
@@ -542,4 +595,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val prefs: UserPreferences,
         val query: String
     )
+}
+
+fun albumGroupKey(song: SongEntity): String {
+    return if (song.albumId > 0L) {
+        "id_${song.albumId}"
+    } else {
+        "name_${song.album.trim().lowercase()}_${song.artist.trim().lowercase()}"
+    }
 }

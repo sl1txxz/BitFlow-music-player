@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -110,6 +111,7 @@ import com.example.data.model.RepeatMode
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MiniPlayerDefaultBerry
@@ -309,7 +311,8 @@ fun NowPlayingOverlay(
     onSpeedChange: (Float) -> Unit,
     onPitchChange: (Float) -> Unit,
     onResetAudioParams: () -> Unit,
-    onSelectQueueIndex: (Int) -> Unit
+    onSelectQueueIndex: (Int) -> Unit,
+    onEditTrackMetadata: (songId: Long, title: String, artist: String, album: String, refetchLyrics: Boolean) -> Unit = { _, _, _, _, _ -> }
 ) {
     val song = playbackState.currentSong ?: return
     var showLyricsPanel by rememberSaveable { mutableStateOf(false) }
@@ -331,6 +334,7 @@ fun NowPlayingOverlay(
     val context = LocalContext.current
     var showQueueSheet by remember { mutableStateOf(false) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
+    var showEditTrackInfoDialog by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
@@ -396,6 +400,7 @@ fun NowPlayingOverlay(
                     onSeekToMs = onSeekTo,
                     onSaveCustomLyrics = onSaveCustomLyrics,
                     onClearLyrics = onClearLyrics,
+                    onEditTrackInfo = { showEditTrackInfoDialog = true },
                     transparentBackground = true
                 )
             } else {
@@ -566,6 +571,32 @@ fun NowPlayingOverlay(
                                         color = if (modified) NowPlayingPlaySurface else Color.White.copy(alpha = 0.35f)
                                     )
                                 }
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                            TextButton(
+                                onClick = {
+                                    audioMenuExpanded = false
+                                    showEditTrackInfoDialog = true
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("now_playing_edit_track_info")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = NowPlayingPlaySurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Search / Edit Track Info",
+                                    color = Color.White,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
 
                             HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
@@ -755,22 +786,13 @@ fun NowPlayingOverlay(
 
                     Spacer(Modifier.height(beforeTransportGap))
 
-                    // Centered Split M3 Expressive Transport Button Group directly below song title
-                    SplitTransportButtonGroup(
-                        isPlaying = playbackState.isPlaying,
-                        onSkipPrevious = onSkipPrevious,
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = onSkipNext
-                    )
-
-                    Spacer(Modifier.height(afterTransportGap))
-
-                    // Expressive Wavy / Squiggly Progress Bar below transport group
+                    // Expressive Seek Bar (Wiggly when playing, Static flat bar when paused)
                     SquigglySeekBar(
                         progress = currentFraction,
-                        isPlaying = playbackState.isPlaying && !isDragging,
+                        isPlaying = playbackState.isPlaying,
+                        isScrubbing = isDragging,
                         activeColor = NowPlayingPlaySurface,
-                        inactiveColor = Color.White.copy(alpha = 0.25f),
+                        inactiveColor = NowPlayingPlaySurface.copy(alpha = 0.28f),
                         onScrubStart = { fraction ->
                             isDragging = true
                             dragFraction = fraction
@@ -798,14 +820,24 @@ fun NowPlayingOverlay(
                                 if (isDragging) (dragFraction * duration).toLong() else playbackState.positionMs
                             ),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.78f)
+                            color = NowPlayingPlaySurface.copy(alpha = 0.88f)
                         )
                         Text(
                             text = formatDuration(duration),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.78f)
+                            color = NowPlayingPlaySurface.copy(alpha = 0.88f)
                         )
                     }
+
+                    Spacer(Modifier.height(afterTransportGap))
+
+                    // Centered Split M3 Expressive Transport Button Group below the seek bar
+                    SplitTransportButtonGroup(
+                        isPlaying = playbackState.isPlaying,
+                        onSkipPrevious = onSkipPrevious,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = onSkipNext
+                    )
                 }
             }
 
@@ -937,6 +969,16 @@ fun NowPlayingOverlay(
                 }
             }
         }
+    }
+
+    if (showEditTrackInfoDialog) {
+        EditTrackMetadataDialog(
+            song = song,
+            onSave = { newTitle, newArtist, newAlbum, refetchLyrics ->
+                onEditTrackMetadata(song.id, newTitle, newArtist, newAlbum, refetchLyrics)
+            },
+            onDismiss = { showEditTrackInfoDialog = false }
+        )
     }
 }
 
@@ -1184,23 +1226,29 @@ internal fun SquigglySeekBar(
     onScrubStart: (Float) -> Unit,
     onScrubMove: (Float) -> Unit,
     onScrubEnd: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isScrubbing: Boolean = false
 ) {
+    val amplitudeFactor by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = ExpressiveMotion.spatialSpring(),
+        label = "waveAmplitude"
+    )
     val infiniteTransition = rememberInfiniteTransition(label = "wavePhase")
     val wavePhase by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = (2f * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
             repeatMode = AnimRepeatMode.Restart
         ),
         label = "phase"
     )
-    val effectivePhase = if (isPlaying) wavePhase else 0f
+    val effectivePhase = if (isPlaying && !isScrubbing) wavePhase else 0f
 
     Canvas(
         modifier = modifier
-            .height(34.dp)
+            .height(36.dp)
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val fraction = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -1229,51 +1277,78 @@ internal fun SquigglySeekBar(
             }
     ) {
         val centerY = size.height / 2f
-        val thumbRadius = 8.dp.toPx()
-        val usableWidth = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
-        val thumbX = thumbRadius + usableWidth * progress.coerceIn(0f, 1f)
+        val strokePx = 4.dp.toPx()
+        val thumbHalfWidth = 2.dp.toPx()
+        val thumbHalfHeight = 11.dp.toPx()
+        val trackGap = 6.dp.toPx()
+        val horizontalPad = 4.dp.toPx()
+        val usableWidth = (size.width - horizontalPad * 2f).coerceAtLeast(1f)
+        val thumbX = horizontalPad + usableWidth * progress.coerceIn(0f, 1f)
+        val trackRightEnd = size.width - horizontalPad
 
-        // Inactive flat line on right of thumb
-        drawLine(
-            color = inactiveColor,
-            start = Offset(thumbX, centerY),
-            end = Offset(size.width - thumbRadius, centerY),
-            strokeWidth = 3.5.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        // Active wavy sinusoidal line on left of thumb
-        val amplitude = 4.dp.toPx()
-        val wavelength = 24.dp.toPx()
-        val path = Path()
-        val startX = thumbRadius
-        val endX = thumbX
-        if (endX > startX) {
-            var x = startX
-            val step = 2.dp.toPx()
-            val startY = centerY + sin(((x - startX) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
-            path.moveTo(x, startY)
-            while (x < endX) {
-                x = (x + step).coerceAtMost(endX)
-                val y = centerY + sin(((x - startX) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
-                path.lineTo(x, y)
-            }
-            drawPath(
-                path = path,
+        // Inactive flat track on right of vertical thumb bar (with gap matching M3 Expressive slider)
+        val inactiveStart = thumbX + thumbHalfWidth + trackGap
+        if (trackRightEnd > inactiveStart) {
+            drawLine(
+                color = inactiveColor,
+                start = Offset(inactiveStart, centerY),
+                end = Offset(trackRightEnd, centerY),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
+            // Stop-indicator dot at the far right end of the track
+            drawCircle(
                 color = activeColor,
-                style = Stroke(
-                    width = 3.5.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
+                radius = strokePx / 2f,
+                center = Offset(trackRightEnd, centerY)
             )
         }
 
-        // Thumb circle
-        drawCircle(
+        // Active segment: wavy when playing, flat straight bar when paused
+        val activeStart = horizontalPad
+        val activeEnd = (thumbX - thumbHalfWidth - 2.dp.toPx()).coerceAtLeast(activeStart)
+        val amplitude = 4.5.dp.toPx() * amplitudeFactor
+        val wavelength = 34.dp.toPx()
+
+        if (activeEnd > activeStart) {
+            if (amplitude <= 0.15f) {
+                drawLine(
+                    color = activeColor,
+                    start = Offset(activeStart, centerY),
+                    end = Offset(activeEnd, centerY),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+            } else {
+                val path = Path()
+                var x = activeStart
+                val step = 1.5.dp.toPx()
+                val startY = centerY + sin(((x - activeStart) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
+                path.moveTo(x, startY)
+                while (x < activeEnd) {
+                    x = (x + step).coerceAtMost(activeEnd)
+                    val y = centerY + sin(((x - activeStart) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
+                    path.lineTo(x, y)
+                }
+                drawPath(
+                    path = path,
+                    color = activeColor,
+                    style = Stroke(
+                        width = strokePx,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round
+                    )
+                )
+            }
+        }
+
+        // Vertical rounded pill handle thumb matching reference screenshots
+        drawLine(
             color = activeColor,
-            radius = thumbRadius,
-            center = Offset(thumbX, centerY)
+            start = Offset(thumbX, centerY - thumbHalfHeight),
+            end = Offset(thumbX, centerY + thumbHalfHeight),
+            strokeWidth = strokePx,
+            cap = StrokeCap.Round
         )
     }
 }

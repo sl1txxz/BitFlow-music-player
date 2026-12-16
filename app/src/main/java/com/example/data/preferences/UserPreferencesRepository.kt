@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.lyrics.LyricsSource
 import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
 import com.example.ui.theme.AppThemeMode
@@ -25,7 +26,9 @@ data class UserPreferences(
     val dynamicColor: Boolean = true,
     val lastSyncMs: Long = 0L,
     val playbackSpeed: Float = 1.0f,
-    val playbackPitch: Float = 1.0f
+    val playbackPitch: Float = 1.0f,
+    val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
+    val autoFetchLyrics: Boolean = true
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -39,6 +42,8 @@ class UserPreferencesRepository(private val context: Context) {
         val LAST_SYNC_MS = longPreferencesKey("last_sync_ms")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val PLAYBACK_PITCH = floatPreferencesKey("playback_pitch")
+        val LYRICS_SOURCE = stringPreferencesKey("preferred_lyrics_source")
+        val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_lyrics")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -54,7 +59,11 @@ class UserPreferencesRepository(private val context: Context) {
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: true,
             lastSyncMs = prefs[Keys.LAST_SYNC_MS] ?: 0L,
             playbackSpeed = (prefs[Keys.PLAYBACK_SPEED] ?: 1.0f).coerceIn(0.5f, 2.0f),
-            playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f)
+            playbackPitch = (prefs[Keys.PLAYBACK_PITCH] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            preferredLyricsSource = prefs[Keys.LYRICS_SOURCE]?.let { name ->
+                LyricsSource.entries.firstOrNull { it.name == name }
+            } ?: LyricsSource.AUTO,
+            autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true
         )
     }
 
@@ -88,5 +97,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setPlaybackPitch(pitch: Float) {
         context.dataStore.edit { it[Keys.PLAYBACK_PITCH] = pitch.coerceIn(0.5f, 2.0f) }
+    }
+
+    suspend fun setPreferredLyricsSource(source: LyricsSource) {
+        context.dataStore.edit { it[Keys.LYRICS_SOURCE] = source.name }
+    }
+
+    suspend fun setAutoFetchLyrics(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_FETCH_LYRICS] = enabled }
     }
 }

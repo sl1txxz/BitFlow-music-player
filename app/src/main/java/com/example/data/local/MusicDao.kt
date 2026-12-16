@@ -18,17 +18,29 @@ interface MusicDao {
     @Query("SELECT * FROM songs WHERE sourceType = :sourceType")
     suspend fun getSongsBySourceType(sourceType: String): List<SongEntity>
 
+    @Query("SELECT * FROM songs WHERE id = :songId LIMIT 1")
+    suspend fun getSongById(songId: Long): SongEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSongs(songs: List<SongEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSong(song: SongEntity)
+
     @Query("DELETE FROM songs WHERE id IN (:ids)")
     suspend fun deleteSongsByIds(ids: List<Long>)
+
+    @Query("DELETE FROM songs WHERE id = :songId")
+    suspend fun deleteSongById(songId: Long)
 
     @Query("UPDATE songs SET isFavorite = :favorite WHERE id = :songId")
     suspend fun setFavorite(songId: Long, favorite: Boolean)
 
     @Query("UPDATE songs SET playCount = playCount + 1, lastPlayedAt = :playedAtMs WHERE id = :songId")
     suspend fun recordPlay(songId: Long, playedAtMs: Long)
+
+    @Query("UPDATE songs SET title = :title, artist = :artist, album = :album WHERE id = :songId")
+    suspend fun updateTrackMetadata(songId: Long, title: String, artist: String, album: String)
 
     @Transaction
     suspend fun applySyncChanges(
@@ -89,9 +101,15 @@ interface MusicDao {
     @Query("SELECT * FROM lyrics WHERE trackKey = :trackKey LIMIT 1")
     suspend fun getLyrics(trackKey: String): LyricsEntity?
 
+    @Query("SELECT COUNT(*) FROM lyrics")
+    fun observeLyricsCount(): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLyrics(lyrics: LyricsEntity)
 
     @Query("DELETE FROM lyrics WHERE trackKey = :trackKey")
     suspend fun deleteLyrics(trackKey: String)
+
+    @Query("DELETE FROM lyrics")
+    suspend fun clearAllLyrics()
 }

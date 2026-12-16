@@ -2,23 +2,19 @@
     <string name="app_name">EchoX</string>
     <string name="tab_home">Home</string>
     <string name="tab_search">Search</string>
-    <string name="tab_songs">Songs</string>
-    <string name="tab_albums">Albums</string>
-    <string name="tab_artists">Artists</string>
-    <string name="tab_playlists">Library</string>
-    <string name="tab_lyrics">Lyrics</string>
+    <string name="tab_library">Library</string>
     <string name="sort_order">Sort order</string>
-    <string name="search_songs_hint">Search songs, artists, albums, composers</string>
-    <string name="sync_music">Sync music</string>
+    <string name="search_songs_hint">Search songs, artists, albums</string>
+    <string name="sync_music">Sync device music</string>
     <string name="import_files">Import files</string>
     <string name="import_folder">Import folder</string>
     <string name="shuffle_all">Shuffle</string>
     <string name="play_all">Play all</string>
     <string name="grant_permission">Grant audio access</string>
-    <string name="no_songs_title">No music synced yet</string>
-    <string name="no_songs_subtitle">Sync your device audio library or import music folders and files to start listening.</string>
+    <string name="no_songs_title">No music found yet</string>
+    <string name="no_songs_subtitle">Sync your device audio library or import music folders and files directly.</string>
     <string name="permission_needed_title">Access device audio</string>
-    <string name="permission_needed_subtitle">Allow EchoX to scan audio files stored on your device so your songs, albums, and artists stay synced.</string>
+    <string name="permission_needed_subtitle">Allow EchoX to index your local audio library for offline playback.</string>
     <string name="unknown_artist">Unknown Artist</string>
     <string name="unknown_album">Unknown Album</string>
     <string name="now_playing">Now Playing</string>
@@ -27,5 +23,5 @@
     <string name="favorites">Favorites</string>
     <string name="recently_added">Recently Added</string>
     <string name="most_played">Most Played</string>
-    <string name="device_sync">Device Sync</string>
+    <string name="edit_track_info">Search / Edit Track Info</string>
 </resources>

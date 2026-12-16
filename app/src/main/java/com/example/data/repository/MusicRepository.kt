@@ -155,4 +155,19 @@ class MusicRepository(
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
         dao.removeSongFromPlaylist(playlistId = playlistId, songId = songId)
     }
+
+    suspend fun updateTrackMetadata(songId: Long, title: String, artist: String, album: String) {
+        val cleanTitle = title.trim()
+        val cleanArtist = artist.trim().ifBlank { "Unknown Artist" }
+        val cleanAlbum = album.trim().ifBlank { "Unknown Album" }
+        if (cleanTitle.isNotBlank()) {
+            dao.updateTrackMetadata(songId, cleanTitle, cleanArtist, cleanAlbum)
+        }
+    }
+
+    fun observeLyricsCount(): Flow<Int> = dao.observeLyricsCount()
+
+    suspend fun clearAllLyrics() {
+        dao.clearAllLyrics()
+    }
 }

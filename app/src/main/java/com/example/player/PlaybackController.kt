@@ -293,6 +293,20 @@ class PlaybackController(
         mediaController?.playbackParameters = PlaybackParameters(1.0f, 1.0f)
     }
 
+    fun updateCurrentSongMetadata(songId: Long, title: String, artist: String, album: String) {
+        _state.update { current ->
+            val updatedQueue = current.queue.map { item ->
+                if (item.id == songId) {
+                    item.copy(title = title, artist = artist, album = album)
+                } else item
+            }
+            val updatedCurrent = if (current.currentSong?.id == songId) {
+                current.currentSong.copy(title = title, artist = artist, album = album)
+            } else current.currentSong
+            current.copy(currentSong = updatedCurrent, queue = updatedQueue)
+        }
+    }
+
     fun applyInitialPreferences(
         shuffleEnabled: Boolean,
         repeatMode: RepeatMode,

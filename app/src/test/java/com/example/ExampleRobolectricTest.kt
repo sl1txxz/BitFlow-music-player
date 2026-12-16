@@ -1,10 +1,8 @@
 package com.example
 
 import android.content.Context
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -13,11 +11,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SongEntity
-import com.example.data.preferences.UserPreferences
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.lyrics.SyncedLyricLine
+import com.example.data.model.AlbumGroup
+import com.example.data.model.ArtistGroup
 import com.example.data.model.SortOrder
+import com.example.data.preferences.UserPreferences
+import com.example.data.sync.DeviceMusicScanner
 import com.example.player.PlaybackService
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
@@ -25,11 +26,10 @@ import com.example.ui.MusicLibraryUiState
 import com.example.ui.SonoraBottomNavigationBar
 import com.example.ui.SonoraRoutes
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.LibraryAndPlaylistsScreen
+import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.NowPlayingOverlay
-import com.example.ui.screens.SmartCollectionType
-import com.example.ui.screens.SongsScreen
+import com.example.ui.screens.SearchScreen
 import com.example.ui.theme.SonoraTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -52,6 +52,7 @@ class ExampleRobolectricTest {
         id: Long = 1L,
         title: String = "The Emptiness Machine",
         artist: String = "Linkin Park",
+        album: String = "From Zero",
         favorite: Boolean = false,
         playCount: Int = 0
     ) = SongEntity(
@@ -59,7 +60,7 @@ class ExampleRobolectricTest {
         uri = "content://media/external/audio/media/$id",
         title = title,
         artist = artist,
-        album = "From Zero",
+        album = album,
         albumId = 10L,
         albumArtist = artist,
         composer = "Linkin Park",
@@ -72,7 +73,7 @@ class ExampleRobolectricTest {
         mimeType = "audio/mpeg",
         displayName = "$title.mp3",
         folderName = "Music",
-        sourceType = "MEDIA_STORE",
+        sourceType = DeviceMusicScanner.SOURCE_MEDIA_STORE,
         artUri = null,
         isFavorite = favorite,
         playCount = playCount
@@ -86,23 +87,48 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home tab displays EchoX header, four stats cards, and most recent music`() {
-        val songs = listOf(
-            sampleSong(1L, "Midnight Echoes", favorite = true, playCount = 5),
-            sampleSong(2L, "Neon Horizon", favorite = false, playCount = 2),
-            sampleSong(3L, "Velvet Pulse", favorite = false, playCount = 0)
-        )
-        var openedCollection: SmartCollectionType? = null
+    fun `bottom navigation shows Home, Search, and Library tabs without Lyrics tab`() {
+        var selectedRoute = SonoraRoutes.ROUTE_HOME
+
+        composeRule.setContent {
+            SonoraTheme {
+                SonoraBottomNavigationBar(
+                    currentRoute = selectedRoute,
+                    onNavigate = { selectedRoute = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_search").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_lyrics").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_chats").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("nav_search").performClick()
+        assertEquals(SonoraRoutes.ROUTE_SEARCH, selectedRoute)
+
+        composeRule.onNodeWithTag("nav_library").performClick()
+        assertEquals(SonoraRoutes.ROUTE_LIBRARY, selectedRoute)
+    }
+
+    @Test
+    fun `home screen displays ECHOX header, stat cards, and recent tracks`() {
+        val sample = sampleSong(favorite = true, playCount = 3)
+        var settingsOpened = false
+        var shuffledAll = false
 
         composeRule.setContent {
             SonoraTheme {
                 HomeScreen(
                     uiState = MusicLibraryUiState(
-                        songs = songs,
-                        allSongsCount = 3,
-                        recentSongs = songs,
-                        mostPlayedSongs = songs.filter { it.playCount > 0 },
-                        favoriteSongs = songs.filter { it.isFavorite },
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        recentSongs = listOf(sample),
+                        favoriteSongs = listOf(sample),
+                        mostPlayedSongs = listOf(sample),
                         hasAudioPermission = true
                     ),
                     playbackState = PlaybackUiState(),
@@ -112,28 +138,154 @@ class ExampleRobolectricTest {
                     onRequestPermissionClick = {},
                     onImportFilesClick = {},
                     onImportFolderClick = {},
-                    onCreatePlaylist = {},
-                    onOpenSettingsClick = {},
-                    onShuffleAllClick = {},
-                    onOpenSmartCollection = { openedCollection = it },
+                    onOpenSettings = { settingsOpened = true },
+                    onShuffleAll = { shuffledAll = true },
+                    onOpenSmartCollection = {},
                     onSongClick = { _, _ -> },
                     onPlayNext = {},
                     onAddToQueue = {},
                     onToggleFavorite = {},
-                    onAddToPlaylist = {}
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
                 )
             }
         }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithText("ECHOX").assertIsDisplayed()
-        composeRule.onNodeWithText("Shuffle All").assertIsDisplayed()
-        composeRule.onNodeWithText("Recently Added").assertIsDisplayed()
-        composeRule.onNodeWithText("Favorites").assertIsDisplayed()
-        composeRule.onNodeWithText("Most Played").assertIsDisplayed()
-        composeRule.onNodeWithText("Most Recent Music").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_shuffle_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_recent_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_favorites_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_most_played_card").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("stat_card_most_played").performClick()
-        assertEquals(SmartCollectionType.MOST_PLAYED, openedCollection)
+        composeRule.onNodeWithTag("home_shuffle_card").performClick()
+        assertTrue(shuffledAll)
+
+        composeRule.onNodeWithTag("home_settings_button").performClick()
+        assertTrue(settingsOpened)
+    }
+
+    @Test
+    fun `library screen displays connected tabs, albums, artists, and sort order menu`() {
+        var selectedSort = SortOrder.DATE_MODIFIED
+        val sample = sampleSong(title = "Breaking the Habit", artist = "Linkin Park", album = "Meteora")
+        val album = AlbumGroup(
+            albumKey = "id_10",
+            albumId = 10L,
+            title = "Meteora",
+            artist = "Linkin Park",
+            year = 2003,
+            artUri = null,
+            songCount = 1,
+            totalDurationMs = 190_000L
+        )
+        val artist = ArtistGroup(
+            artistName = "Linkin Park",
+            songCount = 1,
+            albumCount = 1,
+            artUri = null
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                LibraryScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        albums = listOf(album),
+                        artists = listOf(artist),
+                        sortOrder = selectedSort,
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSelectSortOrder = { selectedSort = it },
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onSongClick = { _, _ -> },
+                    onShuffleAll = {},
+                    onPlayAll = {},
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {},
+                    onOpenAlbum = {},
+                    onOpenArtist = {},
+                    onOpenSmartCollection = {},
+                    onOpenPlaylist = {},
+                    onCreatePlaylist = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_songs").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_albums").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_artist").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_playlists").assertIsDisplayed()
+        composeRule.onNodeWithText("Breaking the Habit").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("songs_sort_menu_button").performClick()
+        composeRule.onNodeWithTag("sort_option_artist").performScrollTo().performClick()
+        assertEquals(SortOrder.ARTIST, selectedSort)
+
+        composeRule.onNodeWithTag("library_tab_albums").performClick()
+        composeRule.onNodeWithText("Meteora").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("library_tab_artist").performClick()
+        composeRule.onNodeWithText("Linkin Park").assertIsDisplayed()
+    }
+
+    @Test
+    fun `search screen filters matching songs and albums`() {
+        val sample = sampleSong(title = "Faint", artist = "Linkin Park", album = "Meteora")
+        val album = AlbumGroup(
+            albumKey = "id_10",
+            albumId = 10L,
+            title = "Meteora",
+            artist = "Linkin Park",
+            year = 2003,
+            artUri = null,
+            songCount = 1,
+            totalDurationMs = 190_000L
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                SearchScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        albums = listOf(album),
+                        searchQuery = "Meteora"
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSongClick = { _, _ -> },
+                    onAlbumClick = {},
+                    onArtistClick = {},
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("search_album_id_10").assertIsDisplayed()
+        composeRule.onNodeWithText("Faint").assertIsDisplayed()
     }
 
     @Test
@@ -188,6 +340,7 @@ class ExampleRobolectricTest {
                 )
             }
         }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Now Playing").assertIsDisplayed()
         composeRule.onNodeWithText("The Emptiness Machine").assertIsDisplayed()
@@ -210,19 +363,18 @@ class ExampleRobolectricTest {
         val dockBounds = composeRule.onNodeWithTag("now_playing_bottom_dock")
             .fetchSemanticsNode().boundsInRoot
 
-        assertTrue("Play/pause should be below title", playBounds.top > titleBounds.bottom)
-        assertTrue("Transport buttons should be above seek bar", seekBounds.top >= playBounds.bottom)
-        assertTrue("Bottom dock should be pinned below seek bar", dockBounds.top >= seekBounds.bottom)
+        assertTrue("Seek bar should be below title", seekBounds.top > titleBounds.bottom)
+        assertTrue("Transport buttons should be below seek bar", playBounds.top >= seekBounds.bottom)
+        assertTrue("Bottom dock should be pinned below transport buttons", dockBounds.top >= playBounds.bottom)
 
-        // Speed & Pitch must be hidden behind corner three-dots button initially
         composeRule.onNodeWithTag("now_playing_speed_slider").assertDoesNotExist()
         composeRule.onNodeWithTag("now_playing_pitch_slider").assertDoesNotExist()
 
         composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.onNodeWithTag("now_playing_edit_track_info").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_speed_slider").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_pitch_slider").assertIsDisplayed()
 
-        // Dismiss menu before switching to integrated Lyrics tab inside Now Playing
         composeRule.onNodeWithTag("reset_speed_pitch_button").performClick()
         composeRule.onNodeWithTag("now_playing_lyrics_button").performClick()
         composeRule.waitForIdle()
@@ -245,29 +397,6 @@ class ExampleRobolectricTest {
     fun `dynamic wallpaper color defaults to enabled`() {
         assertTrue(UserPreferences().dynamicColor)
         assertTrue(MusicLibraryUiState().dynamicColor)
-    }
-
-    @Test
-    fun `bottom navigation shows home search and library without lyrics tab`() {
-        var selectedRoute = SonoraRoutes.ROUTE_HOME
-
-        composeRule.setContent {
-            SonoraTheme {
-                SonoraBottomNavigationBar(
-                    currentRoute = selectedRoute,
-                    onNavigate = { selectedRoute = it }
-                )
-            }
-        }
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_search").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_lyrics").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("nav_library").performClick()
-        assertEquals(SonoraRoutes.ROUTE_LIBRARY, selectedRoute)
     }
 
     @Test
@@ -315,6 +444,7 @@ class ExampleRobolectricTest {
                 )
             }
         }
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("lyrics_mode_synced").assertIsDisplayed()
         composeRule.onNodeWithTag("lyrics_mode_static").assertIsDisplayed()
@@ -331,98 +461,6 @@ class ExampleRobolectricTest {
         assertEquals(LyricsSource.LYRICS_OVH, selectedSource)
         composeRule.onNodeWithTag("lyrics_fetch_button").performClick()
         assertTrue(fetched)
-    }
-
-    @Test
-    fun `library screen displays pill tabs, shuffle pill, and sort options`() {
-        var selectedSort = SortOrder.DATE_MODIFIED
-        val sample = sampleSong(title = "Breaking the Habit", artist = "Linkin Park")
-
-        composeRule.setContent {
-            SonoraTheme {
-                LibraryAndPlaylistsScreen(
-                    uiState = MusicLibraryUiState(
-                        songs = listOf(sample),
-                        allSongsCount = 1,
-                        sortOrder = selectedSort,
-                        hasAudioPermission = true
-                    ),
-                    playbackState = PlaybackUiState(),
-                    bottomContentPadding = 0.dp,
-                    onSelectSortOrder = { selectedSort = it },
-                    onSongClick = { _, _ -> },
-                    onShuffleAll = {},
-                    onPlayNext = {},
-                    onAddToQueue = {},
-                    onToggleFavorite = {},
-                    onAddToPlaylist = {},
-                    onAlbumClick = {},
-                    onArtistClick = {},
-                    onSyncClick = {},
-                    onRequestPermissionClick = {},
-                    onImportFilesClick = {},
-                    onImportFolderClick = {},
-                    onOpenSmartCollection = {},
-                    onOpenPlaylist = {},
-                    onCreatePlaylist = {},
-                    onThemeModeChange = {},
-                    onDynamicColorChange = {}
-                )
-            }
-        }
-
-        composeRule.onNodeWithText("Library").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_settings_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_tab_songs").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_tab_albums").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_tab_artist").assertIsDisplayed()
-        composeRule.onNodeWithTag("library_tab_playlists").assertIsDisplayed()
-        composeRule.onNodeWithTag("songs_shuffle_button").assertIsDisplayed()
-        composeRule.onNodeWithText("Breaking the Habit").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("library_tab_albums").performClick()
-        composeRule.onNodeWithText("No albums found").assertIsDisplayed()
-    }
-
-    @Test
-    fun `songs tab three-dots menu opens sort order options and selects option`() {
-        var selectedSort = SortOrder.DATE_MODIFIED
-        val sample = sampleSong(title = "Midnight Echoes", artist = "Nova")
-
-        composeRule.setContent {
-            SonoraTheme {
-                SongsScreen(
-                    uiState = MusicLibraryUiState(
-                        songs = listOf(sample),
-                        allSongsCount = 1,
-                        sortOrder = selectedSort,
-                        hasAudioPermission = true
-                    ),
-                    playbackState = PlaybackUiState(),
-                    bottomContentPadding = 0.dp,
-                    onSearchQueryChange = {},
-                    onSelectSortOrder = { selectedSort = it },
-                    onSyncClick = {},
-                    onRequestPermissionClick = {},
-                    onImportFilesClick = {},
-                    onImportFolderClick = {},
-                    onSongClick = {},
-                    onShuffleAll = {},
-                    onPlayAll = {},
-                    onPlayNext = {},
-                    onAddToQueue = {},
-                    onToggleFavorite = {},
-                    onAddToPlaylist = {}
-                )
-            }
-        }
-
-        composeRule.onNodeWithContentDescription("Cover art for Midnight Echoes").assertIsDisplayed()
-        composeRule.onNodeWithTag("songs_sort_menu_button").performClick()
-        composeRule.onNodeWithText("Sort order").assertIsDisplayed()
-        composeRule.onNodeWithText("Album artist").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("sort_option_artist").performScrollTo().performClick()
-        assertEquals(SortOrder.ARTIST, selectedSort)
     }
 
     @Test

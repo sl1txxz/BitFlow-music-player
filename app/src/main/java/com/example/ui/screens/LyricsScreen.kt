@@ -133,6 +133,7 @@ fun LyricsScreen(
     onSeekToMs: (Long) -> Unit,
     onSaveCustomLyrics: (String) -> Unit,
     onClearLyrics: () -> Unit,
+    onEditTrackInfo: (() -> Unit)? = null,
     transparentBackground: Boolean = false
 ) {
     val context = LocalContext.current
@@ -283,6 +284,16 @@ fun LyricsScreen(
                             onDismissRequest = { moreMenuExpanded = false },
                             containerColor = NowPlayingDockBackground
                         ) {
+                            if (onEditTrackInfo != null && activeSong != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Search / Edit Track Info", color = Color.White) },
+                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = NowPlayingPlaySurface) },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        onEditTrackInfo()
+                                    }
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Paste / Edit lyrics", color = Color.White) },
                                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = NowPlayingPlaySurface) },
@@ -452,6 +463,21 @@ fun LyricsScreen(
                             }
                         }
 
+                        if (onEditTrackInfo != null && activeSong != null) {
+                            OutlinedButton(
+                                onClick = onEditTrackInfo,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("lyrics_edit_track_info_button")
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Search / Edit Track Info")
+                            }
+                        }
+
                         if (queryTitle.isNotBlank()) {
                             WebLyricsQuickLinks(
                                 title = queryTitle,
@@ -522,7 +548,7 @@ fun LyricsScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Checking LRCLIB, Lyrics.ovh, and Lyrist for synced & static lyrics.",
+                            text = "Checking LRCLIB, Lyrics.ovh, Lyrist, Genius & AZLyrics for synced & static lyrics.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.72f),
                             textAlign = TextAlign.Center
@@ -555,7 +581,7 @@ fun LyricsScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Tap Pull Lyrics above to fetch time-synced or static lyrics from LRCLIB, Lyrics.ovh, or Lyrist.",
+                            text = "Tap Pull Lyrics above to fetch time-synced or static lyrics from LRCLIB, Genius, AZLyrics, Lyrics.ovh, or Lyrist.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.72f),
                             textAlign = TextAlign.Center

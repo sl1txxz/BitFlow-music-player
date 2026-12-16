@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,31 +23,39 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -66,6 +76,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -73,9 +84,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.SongEntity
+import com.example.data.lyrics.LyricsSource
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.SortOrder
@@ -87,9 +98,6 @@ import com.example.ui.components.SongListItem
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 enum class SmartCollectionType(val title: String) {
     FAVORITES("Favorites"),
@@ -97,42 +105,42 @@ enum class SmartCollectionType(val title: String) {
     MOST_PLAYED("Most Played")
 }
 
-private enum class LibraryFilterTab(val label: String) {
+private enum class LibraryTab(val label: String) {
     SONGS("SONGS"),
     ALBUMS("ALBUMS"),
     ARTIST("ARTIST"),
     PLAYLISTS("PLAYLISTS")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryAndPlaylistsScreen(
+fun LibraryScreen(
     uiState: MusicLibraryUiState,
     playbackState: PlaybackUiState,
     bottomContentPadding: Dp,
+    onSearchQueryChange: (String) -> Unit,
     onSelectSortOrder: (SortOrder) -> Unit,
-    onSongClick: (SongEntity, List<SongEntity>) -> Unit,
-    onShuffleAll: () -> Unit,
-    onPlayNext: (SongEntity) -> Unit,
-    onAddToQueue: (SongEntity) -> Unit,
-    onToggleFavorite: (SongEntity) -> Unit,
-    onAddToPlaylist: (SongEntity) -> Unit,
-    onAlbumClick: (AlbumGroup) -> Unit,
-    onArtistClick: (ArtistGroup) -> Unit,
     onSyncClick: () -> Unit,
     onRequestPermissionClick: () -> Unit,
     onImportFilesClick: () -> Unit,
     onImportFolderClick: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onSongClick: (SongEntity, List<SongEntity>) -> Unit,
+    onShuffleAll: (List<SongEntity>) -> Unit,
+    onPlayAll: (List<SongEntity>) -> Unit,
+    onPlayNext: (SongEntity) -> Unit,
+    onAddToQueue: (SongEntity) -> Unit,
+    onToggleFavorite: (SongEntity) -> Unit,
+    onAddToPlaylist: (SongEntity) -> Unit,
+    onEditTrackInfo: (SongEntity) -> Unit,
+    onOpenAlbum: (AlbumGroup) -> Unit,
+    onOpenArtist: (ArtistGroup) -> Unit,
     onOpenSmartCollection: (SmartCollectionType) -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
-    onCreatePlaylist: (String) -> Unit,
-    onThemeModeChange: (AppThemeMode) -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit
+    onCreatePlaylist: (String) -> Unit
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
-    var selectedTab by rememberSaveable { mutableStateOf(LibraryFilterTab.SONGS) }
+    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
 
     val bgBrush = Brush.verticalGradient(
         colors = listOf(extendedColors.libraryBgTop, extendedColors.libraryBgBottom)
@@ -144,71 +152,137 @@ fun LibraryAndPlaylistsScreen(
             .background(bgBrush)
             .testTag("library_screen")
     ) {
-        // Header matching screenshot3: Large periwinkle "Library" + circular cobalt Settings button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+                .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Library",
-                fontSize = 34.sp,
-                fontWeight = FontWeight.Normal,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Library",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
-            Surface(
-                shape = CircleShape,
-                color = extendedColors.settingsButtonBg,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable { showSettingsSheet = true }
-                    .testTag("library_settings_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
+                    },
+                    enabled = !uiState.isSyncing,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("library_sync_button")
+                ) {
                     Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Library & appearance settings",
-                        tint = extendedColors.settingsButtonIcon,
-                        modifier = Modifier.size(22.dp)
+                        imageVector = Icons.Rounded.Sync,
+                        contentDescription = "Sync device music",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("library_settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
         }
 
-        // M3 Expressive Connected Filter Button Group (SONGS, ALBUMS, ARTIST, PLAYLISTS)
+        if (uiState.isSyncing) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .height(48.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (uiState.searchQuery.isEmpty()) {
+                        Text(
+                            text = "Search songs, artists, albums...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("library_search_input")
+                    )
+                }
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         ExpressiveConnectedButtonGroup(
-            items = LibraryFilterTab.entries,
+            items = LibraryTab.entries,
             selectedItem = selectedTab,
             labelProvider = { it.label },
             onSelect = { selectedTab = it },
             testTagProvider = { tab -> "library_tab_${tab.name.lowercase()}" },
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedContentColor = MaterialTheme.colorScheme.onPrimary,
             unselectedContainerColor = extendedColors.pillTabInactiveBg,
-            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
         )
 
-        Spacer(Modifier.height(10.dp))
-
-        // Expressive M3 surface panel
-        Surface(
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 12.dp)
-        ) {
+        Box(modifier = Modifier.weight(1f)) {
             when (selectedTab) {
-                LibraryFilterTab.SONGS -> {
-                    SongsListPanel(
+                LibraryTab.SONGS -> {
+                    SongsListContent(
                         uiState = uiState,
                         playbackState = playbackState,
                         bottomContentPadding = bottomContentPadding,
@@ -217,33 +291,50 @@ fun LibraryAndPlaylistsScreen(
                         onRequestPermissionClick = onRequestPermissionClick,
                         onImportFilesClick = onImportFilesClick,
                         onImportFolderClick = onImportFolderClick,
-                        onSongClick = { song -> onSongClick(song, uiState.songs) },
+                        onSongClick = onSongClick,
                         onShuffleAll = onShuffleAll,
+                        onPlayAll = onPlayAll,
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
                         onToggleFavorite = onToggleFavorite,
-                        onAddToPlaylist = onAddToPlaylist
+                        onAddToPlaylist = onAddToPlaylist,
+                        onEditTrackInfo = onEditTrackInfo
                     )
                 }
 
-                LibraryFilterTab.ALBUMS -> {
+                LibraryTab.ALBUMS -> {
+                    val filteredAlbums = remember(uiState.albums, uiState.searchQuery) {
+                        val q = uiState.searchQuery.trim()
+                        if (q.isEmpty()) uiState.albums
+                        else uiState.albums.filter {
+                            it.title.contains(q, ignoreCase = true) ||
+                                it.artist.contains(q, ignoreCase = true)
+                        }
+                    }
                     AlbumsGridContent(
-                        albums = uiState.albums,
+                        albums = filteredAlbums,
                         bottomContentPadding = bottomContentPadding,
-                        onAlbumClick = onAlbumClick
+                        onAlbumClick = onOpenAlbum
                     )
                 }
 
-                LibraryFilterTab.ARTIST -> {
+                LibraryTab.ARTIST -> {
+                    val filteredArtists = remember(uiState.artists, uiState.searchQuery) {
+                        val q = uiState.searchQuery.trim()
+                        if (q.isEmpty()) uiState.artists
+                        else uiState.artists.filter {
+                            it.artistName.contains(q, ignoreCase = true)
+                        }
+                    }
                     ArtistsListContent(
-                        artists = uiState.artists,
+                        artists = filteredArtists,
                         bottomContentPadding = bottomContentPadding,
-                        onArtistClick = onArtistClick
+                        onArtistClick = onOpenArtist
                     )
                 }
 
-                LibraryFilterTab.PLAYLISTS -> {
-                    PlaylistsLibraryTabContent(
+                LibraryTab.PLAYLISTS -> {
+                    PlaylistsTabPanel(
                         uiState = uiState,
                         bottomContentPadding = bottomContentPadding,
                         onCreatePlaylistClick = { showCreatePlaylistDialog = true },
@@ -252,25 +343,6 @@ fun LibraryAndPlaylistsScreen(
                     )
                 }
             }
-        }
-    }
-
-    if (showSettingsSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showSettingsSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            LibrarySettingsSheetContent(
-                uiState = uiState,
-                onSyncClick = onSyncClick,
-                onRequestPermissionClick = onRequestPermissionClick,
-                onImportFilesClick = onImportFilesClick,
-                onImportFolderClick = onImportFolderClick,
-                onThemeModeChange = onThemeModeChange,
-                onDynamicColorChange = onDynamicColorChange
-            )
         }
     }
 
@@ -289,7 +361,7 @@ fun LibraryAndPlaylistsScreen(
 }
 
 @Composable
-private fun PlaylistsLibraryTabContent(
+private fun PlaylistsTabPanel(
     uiState: MusicLibraryUiState,
     bottomContentPadding: Dp,
     onCreatePlaylistClick: () -> Unit,
@@ -297,14 +369,16 @@ private fun PlaylistsLibraryTabContent(
     onOpenPlaylist: (PlaylistSummary) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("playlists_panel"),
         contentPadding = PaddingValues(
-            start = 14.dp,
-            end = 14.dp,
-            top = 14.dp,
+            start = 16.dp,
+            end = 16.dp,
+            top = 10.dp,
             bottom = bottomContentPadding + 20.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "smart_collections") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -380,6 +454,7 @@ private fun PlaylistsLibraryTabContent(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .clickable { onOpenPlaylist(playlist) }
+                        .minimumInteractiveComponentSize()
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -410,173 +485,6 @@ private fun PlaylistsLibraryTabContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-fun LibrarySettingsSheetContent(
-    uiState: MusicLibraryUiState,
-    onSyncClick: () -> Unit,
-    onRequestPermissionClick: () -> Unit,
-    onImportFilesClick: () -> Unit,
-    onImportFolderClick: () -> Unit,
-    onThemeModeChange: (AppThemeMode) -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Text("Library & Settings", style = MaterialTheme.typography.titleLarge)
-
-        Card(
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Host Device Music Sync", style = MaterialTheme.typography.titleMedium)
-                        val syncSubtitle = if (uiState.lastSyncMs > 0L) {
-                            val fmt = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
-                            "Last synced ${fmt.format(Date(uiState.lastSyncMs))} • ${uiState.allSongsCount} tracks"
-                        } else {
-                            "${uiState.allSongsCount} tracks in library"
-                        }
-                        Text(
-                            text = syncSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                uiState.lastSyncResult?.let { result ->
-                    Spacer(Modifier.height(10.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = result.summaryMessage(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Button(
-                    onClick = {
-                        if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
-                    },
-                    enabled = !uiState.isSyncing,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("library_sync_button")
-                ) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        when {
-                            uiState.isSyncing -> "Syncing library..."
-                            uiState.hasAudioPermission -> "Sync & update library"
-                            else -> "Grant permission & sync"
-                        }
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onImportFolderClick,
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add folder")
-                    }
-                    OutlinedButton(
-                        onClick = onImportFilesClick,
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                    ) {
-                        Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add files")
-                    }
-                }
-            }
-        }
-
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(10.dp))
-                ExpressiveConnectedButtonGroup(
-                    items = AppThemeMode.entries,
-                    selectedItem = uiState.themeMode,
-                    labelProvider = { it.label },
-                    onSelect = onThemeModeChange,
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
-                )
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Dynamic Color", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "Adapt palette from wallpaper",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = uiState.dynamicColor,
-                            onCheckedChange = onDynamicColorChange
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -616,6 +524,7 @@ private fun SmartCollectionTile(
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
+            .minimumInteractiveComponentSize()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Icon(
@@ -645,6 +554,7 @@ fun CollectionSongsDetailScreen(
     onAddToQueue: (SongEntity) -> Unit,
     onToggleFavorite: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
+    onEditTrackInfo: ((SongEntity) -> Unit)? = null,
     canModifyPlaylist: Boolean = false,
     onRenamePlaylist: ((String) -> Unit)? = null,
     onDeletePlaylist: (() -> Unit)? = null,
@@ -702,14 +612,14 @@ fun CollectionSongsDetailScreen(
                     end = 16.dp,
                     bottom = bottomContentPadding + 16.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "collection_actions") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Button(
                             onClick = { onShuffleAll(songs) },
@@ -758,7 +668,8 @@ fun CollectionSongsDetailScreen(
                         onToggleFavorite = { onToggleFavorite(song) },
                         onAddToPlaylist = { onAddToPlaylist(song) },
                         extraMenuActionLabel = if (onRemoveFromPlaylist != null) "Remove from playlist" else null,
-                        onExtraMenuAction = onRemoveFromPlaylist?.let { fn -> { fn(song) } }
+                        onExtraMenuAction = onRemoveFromPlaylist?.let { fn -> { fn(song) } },
+                        onEditTrackInfo = onEditTrackInfo
                     )
                 }
             }
@@ -776,6 +687,184 @@ fun CollectionSongsDetailScreen(
             },
             onDismiss = { showRenameDialog = false }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun EchoXSettingsSheet(
+    uiState: MusicLibraryUiState,
+    cachedLyricsCount: Int,
+    onDismiss: () -> Unit,
+    onSyncMusic: () -> Unit,
+    onRequestPermission: () -> Unit,
+    onImportFiles: () -> Unit,
+    onImportFolder: () -> Unit,
+    onThemeModeChange: (AppThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onSelectPreferredLyricsSource: (LyricsSource) -> Unit,
+    onToggleAutoFetchLyrics: (Boolean) -> Unit,
+    onClearLyricsCache: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
+                .testTag("echox_settings_sheet"),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = "EchoX Settings",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            // Appearance & Dynamic Color
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                ExpressiveConnectedButtonGroup(
+                    items = AppThemeMode.entries,
+                    selectedItem = uiState.themeMode,
+                    labelProvider = { it.label },
+                    onSelect = onThemeModeChange,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dynamic Color", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Adapt Material 3 palette from wallpaper",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = uiState.dynamicColor,
+                            onCheckedChange = onDynamicColorChange,
+                            modifier = Modifier.testTag("settings_dynamic_color_switch")
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Library Sync & Import
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Music Library", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = { if (uiState.hasAudioPermission) onSyncMusic() else onRequestPermission() },
+                    enabled = !uiState.isSyncing,
+                    modifier = Modifier.fillMaxWidth().minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (uiState.isSyncing) "Syncing..." else "Sync Device Music")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onImportFolder,
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import folder")
+                    }
+                    OutlinedButton(
+                        onClick = onImportFiles,
+                        modifier = Modifier.weight(1f).minimumInteractiveComponentSize()
+                    ) {
+                        Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import files")
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Lyrics preferences
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Lyrics, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Lyrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto-fetch lyrics on playback", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Caches synced LRC and static lyrics offline",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.autoFetchLyrics,
+                        onCheckedChange = onToggleAutoFetchLyrics,
+                        modifier = Modifier.testTag("settings_auto_lyrics_switch")
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LyricsSource.entries.forEach { src ->
+                        FilterChip(
+                            selected = uiState.preferredLyricsSource == src,
+                            onClick = { onSelectPreferredLyricsSource(src) },
+                            label = { Text(src.label) },
+                            modifier = Modifier.testTag("settings_lyrics_${src.name.lowercase()}")
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$cachedLyricsCount cached lyrics",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = onClearLyricsCache,
+                        enabled = cachedLyricsCount > 0,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Clear lyrics cache")
+                    }
+                }
+            }
+        }
     }
 }
 

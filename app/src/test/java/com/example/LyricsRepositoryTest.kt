@@ -39,10 +39,14 @@ class LyricsRepositoryTest {
         override fun observeAllSongs(): Flow<List<SongEntity>> = emptyFlow()
         override fun observeFavoriteSongs(): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun getSongsBySourceType(sourceType: String): List<SongEntity> = emptyList()
+        override suspend fun getSongById(songId: Long): SongEntity? = null
         override suspend fun upsertSongs(songs: List<SongEntity>) {}
+        override suspend fun upsertSong(song: SongEntity) {}
         override suspend fun deleteSongsByIds(ids: List<Long>) {}
+        override suspend fun deleteSongById(songId: Long) {}
         override suspend fun setFavorite(songId: Long, favorite: Boolean) {}
         override suspend fun recordPlay(songId: Long, playedAtMs: Long) {}
+        override suspend fun updateTrackMetadata(songId: Long, title: String, artist: String, album: String) {}
         override fun observePlaylistSummaries(): Flow<List<PlaylistSummary>> = emptyFlow()
         override fun observeSongsInPlaylist(playlistId: Long): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun insertPlaylist(playlist: PlaylistEntity): Long = 0L
@@ -52,11 +56,15 @@ class LyricsRepositoryTest {
         override suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) {}
 
         override suspend fun getLyrics(trackKey: String): LyricsEntity? = store[trackKey]
+        override fun observeLyricsCount(): Flow<Int> = emptyFlow()
         override suspend fun upsertLyrics(lyrics: LyricsEntity) {
             store[lyrics.trackKey] = lyrics
         }
         override suspend fun deleteLyrics(trackKey: String) {
             store.remove(trackKey)
+        }
+        override suspend fun clearAllLyrics() {
+            store.clear()
         }
     }
 
@@ -175,5 +183,70 @@ class LyricsRepositoryTest {
         assertEquals(5_500L, parsed[0].timeMs)
         assertEquals(65_500L, parsed[1].timeMs)
         assertNull(repo.getCachedLyrics("Nonexistent Song", "Unknown"))
+    }
+
+    @Test
+    fun `fetchLyrics supports Genius and AZLyrics web fallbacks`() = runBlocking {
+        val geniusRepo = LyricsRepository(FakeLyricsDao()) { url ->
+            when {
+                url.contains("genius.com/api/search/multi") -> HttpFetchResult.Success(
+                    """
+                    {
+                      "response": {
+                        "sections": [
+                          {
+                            "type": "song",
+                            "hits": [
+                              {
+                                "result": {
+                                  "title": "Faint",
+                                  "url": "https://genius.com/Linkin-park-faint-lyrics",
+                                  "primary_artist": { "name": "Linkin Park" }
+                                }
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                    """.trimIndent()
+                )
+                url == "https://genius.com/Linkin-park-faint-lyrics" -> HttpFetchResult.Success(
+                    """<div data-lyrics-container="true">I am a little bit of loneliness<br/>A little bit of disregard</div><div></div>"""
+                )
+                else -> HttpFetchResult.HttpError(404)
+            }
+        }
+        val geniusResult = geniusRepo.fetchLyrics(
+            title = "Faint",
+            artist = "Linkin Park",
+            source = LyricsSource.GENIUS
+        )
+        assertTrue(geniusResult.isSuccess)
+        assertEquals("Genius", geniusResult.getOrNull()!!.sourceName)
+        assertTrue(geniusResult.getOrNull()!!.plainLyrics.contains("loneliness"))
+
+        val azRepo = LyricsRepository(FakeLyricsDao()) { url ->
+            if (url == "https://www.azlyrics.com/lyrics/linkinpark/faint.html") {
+                HttpFetchResult.Success(
+                    """
+                    <div>
+                    <!-- Usage of azlyrics.com content by any third-party lyrics provider is prohibited by our licensing agreement. Sorry about that. -->
+                    I can't feel the way I did before<br>Don't turn your back on me, I won't be ignored
+                    </div>
+                    """.trimIndent()
+                )
+            } else {
+                HttpFetchResult.HttpError(404)
+            }
+        }
+        val azResult = azRepo.fetchLyrics(
+            title = "Faint",
+            artist = "Linkin Park",
+            source = LyricsSource.AZLYRICS
+        )
+        assertTrue(azResult.isSuccess)
+        assertEquals("AZLyrics", azResult.getOrNull()!!.sourceName)
+        assertTrue(azResult.getOrNull()!!.plainLyrics.contains("I can't feel the way I did before"))
     }
 }

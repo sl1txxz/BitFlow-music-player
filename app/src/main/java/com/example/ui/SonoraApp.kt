@@ -26,10 +26,8 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -40,7 +38,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -64,12 +61,13 @@ import androidx.navigation.navArgument
 import com.example.data.local.SongEntity
 import com.example.data.sync.DeviceMusicScanner
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CollectionSongsDetailScreen
+import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.LibraryAndPlaylistsScreen
-import com.example.ui.screens.LibrarySettingsSheetContent
+import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
@@ -86,10 +84,16 @@ object SonoraRoutes {
     const val ROUTE_PLAYLIST_DETAIL = "playlist/{playlistId}"
 
     fun encodeArg(value: String): String =
-        Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        Base64.encodeToString(
+            value.toByteArray(Charsets.UTF_8),
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        )
 
     fun decodeArg(encoded: String): String = try {
-        String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8)
+        String(
+            Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING),
+            Charsets.UTF_8
+        )
     } catch (_: Throwable) {
         encoded
     }
@@ -132,17 +136,18 @@ internal val topLevelDestinations = listOf(
     )
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SonoraApp(viewModel: MusicViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val cachedLyricsCount by viewModel.cachedLyricsCount.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var nowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
-    var showHomeSettingsSheet by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
     var songToAddToPlaylist by remember { mutableStateOf<SongEntity?>(null) }
+    var songToEditMetadata by remember { mutableStateOf<SongEntity?>(null) }
 
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -189,8 +194,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
         val currentRoute = navBackStackEntry?.destination?.route
 
         val hasMiniPlayer = playbackState.currentSong != null
-        val showMiniPlayerBar = hasMiniPlayer
-        val miniPlayerHeightDp = if (showMiniPlayerBar) 80.dp else 0.dp
+        val miniPlayerHeightDp = if (hasMiniPlayer) 80.dp else 0.dp
 
         val navigateTopLevel: (String) -> Unit = { route ->
             navController.navigate(route) {
@@ -217,7 +221,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 bottomBar = {
                     if (!useRail) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            if (showMiniPlayerBar) {
+                            if (hasMiniPlayer) {
                                 MiniPlayerBar(
                                     playbackState = playbackState,
                                     onExpand = { nowPlayingExpanded = true },
@@ -275,7 +279,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        val contentBottomPadding = if (useRail && showMiniPlayerBar) 88.dp else 8.dp
+                        val contentBottomPadding = if (useRail && hasMiniPlayer) 88.dp else 8.dp
 
                         NavHost(
                             navController = navController,
@@ -292,9 +296,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onRequestPermissionClick = requestAudioPermission,
                                     onImportFilesClick = launchFilesPicker,
                                     onImportFolderClick = launchFolderPicker,
-                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
-                                    onOpenSettingsClick = { showHomeSettingsSheet = true },
-                                    onShuffleAllClick = { viewModel.shuffleAll(uiState.songs) },
+                                    onOpenSettings = { showSettingsSheet = true },
+                                    onShuffleAll = { viewModel.shuffleAll(uiState.allSongs) },
                                     onOpenSmartCollection = { type ->
                                         navController.navigate(SonoraRoutes.smartCollection(type))
                                     },
@@ -302,7 +305,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddToPlaylist = { songToAddToPlaylist = it }
+                                    onAddToPlaylist = { songToAddToPlaylist = it },
+                                    onEditTrackInfo = { songToEditMetadata = it }
                                 )
                             }
 
@@ -322,41 +326,44 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddToPlaylist = { songToAddToPlaylist = it }
+                                    onAddToPlaylist = { songToAddToPlaylist = it },
+                                    onEditTrackInfo = { songToEditMetadata = it }
                                 )
                             }
 
                             composable(SonoraRoutes.ROUTE_LIBRARY) {
-                                LibraryAndPlaylistsScreen(
+                                LibraryScreen(
                                     uiState = uiState,
                                     playbackState = playbackState,
                                     bottomContentPadding = contentBottomPadding,
+                                    onSearchQueryChange = viewModel::setSearchQuery,
                                     onSelectSortOrder = viewModel::setSortOrder,
-                                    onSongClick = viewModel::playSong,
-                                    onShuffleAll = { viewModel.shuffleAll(uiState.songs) },
-                                    onPlayNext = viewModel::playNext,
-                                    onAddToQueue = viewModel::addToQueue,
-                                    onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddToPlaylist = { songToAddToPlaylist = it },
-                                    onAlbumClick = { album ->
-                                        navController.navigate(SonoraRoutes.albumDetail(album.albumKey))
-                                    },
-                                    onArtistClick = { artist ->
-                                        navController.navigate(SonoraRoutes.artistDetail(artist.artistName))
-                                    },
                                     onSyncClick = { viewModel.syncDeviceMusic() },
                                     onRequestPermissionClick = requestAudioPermission,
                                     onImportFilesClick = launchFilesPicker,
                                     onImportFolderClick = launchFolderPicker,
+                                    onOpenSettings = { showSettingsSheet = true },
+                                    onSongClick = viewModel::playSong,
+                                    onShuffleAll = viewModel::shuffleAll,
+                                    onPlayAll = viewModel::playAll,
+                                    onPlayNext = viewModel::playNext,
+                                    onAddToQueue = viewModel::addToQueue,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onAddToPlaylist = { songToAddToPlaylist = it },
+                                    onEditTrackInfo = { songToEditMetadata = it },
+                                    onOpenAlbum = { album ->
+                                        navController.navigate(SonoraRoutes.albumDetail(album.albumKey))
+                                    },
+                                    onOpenArtist = { artist ->
+                                        navController.navigate(SonoraRoutes.artistDetail(artist.artistName))
+                                    },
                                     onOpenSmartCollection = { type ->
                                         navController.navigate(SonoraRoutes.smartCollection(type))
                                     },
                                     onOpenPlaylist = { playlist ->
                                         navController.navigate(SonoraRoutes.playlistDetail(playlist.id))
                                     },
-                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
-                                    onThemeModeChange = viewModel::setThemeMode,
-                                    onDynamicColorChange = viewModel::setDynamicColor
+                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) }
                                 )
                             }
 
@@ -364,12 +371,21 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 route = SonoraRoutes.ROUTE_ALBUM_DETAIL,
                                 arguments = listOf(navArgument("albumKey") { type = NavType.StringType })
                             ) { backStack ->
-                                val encoded = backStack.arguments?.getString("albumKey").orEmpty()
-                                val albumKey = SonoraRoutes.decodeArg(encoded)
+                                val albumKey = SonoraRoutes.decodeArg(
+                                    backStack.arguments?.getString("albumKey").orEmpty()
+                                )
                                 val album = uiState.albums.firstOrNull { it.albumKey == albumKey }
-                                val albumSongs = uiState.songs.filter { "${it.album}__${it.albumId}" == albumKey }
+                                val albumSongs = uiState.allSongs
+                                    .filter { albumGroupKey(it) == albumKey }
+                                    .sortedWith(
+                                        compareBy<SongEntity> {
+                                            if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE
+                                        }.thenBy { it.title.lowercase() }
+                                    )
                                 AlbumDetailScreen(
-                                    album = album,
+                                    albumTitle = album?.title ?: "Album",
+                                    albumArtist = album?.artist ?: "Unknown Artist",
+                                    artUri = album?.artUri ?: albumSongs.firstNotNullOfOrNull { it.artUri },
                                     songs = albumSongs,
                                     playbackState = playbackState,
                                     bottomContentPadding = contentBottomPadding,
@@ -380,7 +396,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddToPlaylist = { songToAddToPlaylist = it }
+                                    onAddToPlaylist = { songToAddToPlaylist = it },
+                                    onEditTrackInfo = { songToEditMetadata = it }
                                 )
                             }
 
@@ -391,7 +408,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 val artistName = SonoraRoutes.decodeArg(
                                     backStack.arguments?.getString("artistName").orEmpty()
                                 )
-                                val artistSongs = uiState.songs.filter { it.artist == artistName }
+                                val artistSongs = uiState.allSongs.filter {
+                                    it.artist.ifBlank { "Unknown Artist" } == artistName
+                                }
                                 ArtistDetailScreen(
                                     artistName = artistName,
                                     songs = artistSongs,
@@ -404,7 +423,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddToPlaylist = { songToAddToPlaylist = it }
+                                    onAddToPlaylist = { songToAddToPlaylist = it },
+                                    onEditTrackInfo = { songToEditMetadata = it }
                                 )
                             }
 
@@ -432,7 +452,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
-                                    onAddToPlaylist = { songToAddToPlaylist = it }
+                                    onAddToPlaylist = { songToAddToPlaylist = it },
+                                    onEditTrackInfo = { songToEditMetadata = it }
                                 )
                             }
 
@@ -457,6 +478,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onAddToPlaylist = { songToAddToPlaylist = it },
+                                    onEditTrackInfo = { songToEditMetadata = it },
                                     canModifyPlaylist = true,
                                     onRenamePlaylist = { newName -> viewModel.renamePlaylist(playlistId, newName) },
                                     onDeletePlaylist = {
@@ -470,7 +492,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             }
                         }
 
-                        if (useRail && showMiniPlayerBar) {
+                        if (useRail && hasMiniPlayer) {
                             MiniPlayerBar(
                                 playbackState = playbackState,
                                 onExpand = { nowPlayingExpanded = true },
@@ -486,7 +508,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 }
             }
 
-            // Full-screen Now Playing modal overlay
+            // Full-screen Now Playing modal overlay (with integrated Lyrics & 3-dots Speed/Pitch)
             AnimatedVisibility(
                 visible = nowPlayingExpanded && playbackState.currentSong != null,
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
@@ -520,27 +542,26 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onSpeedChange = viewModel::setPlaybackSpeed,
                     onPitchChange = viewModel::setPlaybackPitch,
                     onResetAudioParams = viewModel::resetAudioParameters,
-                    onSelectQueueIndex = viewModel::skipToQueueIndex
+                    onSelectQueueIndex = viewModel::skipToQueueIndex,
+                    onEditTrackMetadata = viewModel::editTrackMetadata
                 )
             }
 
-            if (showHomeSettingsSheet) {
-                val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                ModalBottomSheet(
-                    onDismissRequest = { showHomeSettingsSheet = false },
-                    sheetState = sheetState,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
-                    LibrarySettingsSheetContent(
-                        uiState = uiState,
-                        onSyncClick = { viewModel.syncDeviceMusic() },
-                        onRequestPermissionClick = requestAudioPermission,
-                        onImportFilesClick = launchFilesPicker,
-                        onImportFolderClick = launchFolderPicker,
-                        onThemeModeChange = viewModel::setThemeMode,
-                        onDynamicColorChange = viewModel::setDynamicColor
-                    )
-                }
+            if (showSettingsSheet) {
+                EchoXSettingsSheet(
+                    uiState = uiState,
+                    cachedLyricsCount = cachedLyricsCount,
+                    onDismiss = { showSettingsSheet = false },
+                    onSyncMusic = { viewModel.syncDeviceMusic() },
+                    onRequestPermission = requestAudioPermission,
+                    onImportFiles = launchFilesPicker,
+                    onImportFolder = launchFolderPicker,
+                    onThemeModeChange = viewModel::setThemeMode,
+                    onDynamicColorChange = viewModel::setDynamicColor,
+                    onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
+                    onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
+                    onClearLyricsCache = viewModel::clearAllCachedLyrics
+                )
             }
 
             songToAddToPlaylist?.let { targetSong ->
@@ -554,6 +575,16 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         viewModel.createPlaylist(name, initialSongId = targetSong.id)
                     },
                     onDismiss = { songToAddToPlaylist = null }
+                )
+            }
+
+            songToEditMetadata?.let { targetSong ->
+                EditTrackMetadataDialog(
+                    song = targetSong,
+                    onSave = { title, artist, album, refetchLyrics ->
+                        viewModel.editTrackMetadata(targetSong.id, title, artist, album, refetchLyrics)
+                    },
+                    onDismiss = { songToEditMetadata = null }
                 )
             }
         }

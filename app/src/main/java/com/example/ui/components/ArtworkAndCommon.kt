@@ -24,14 +24,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -315,7 +316,8 @@ fun SongListItem(
     onAddToPlaylist: () -> Unit,
     modifier: Modifier = Modifier,
     extraMenuActionLabel: String? = null,
-    onExtraMenuAction: (() -> Unit)? = null
+    onExtraMenuAction: (() -> Unit)? = null,
+    onEditTrackInfo: ((SongEntity) -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var showDetailsDialog by remember { mutableStateOf(false) }
@@ -453,7 +455,7 @@ fun SongListItem(
                 ) {
                     DropdownMenuItem(
                         text = { Text("Play next") },
-                        leadingIcon = { Icon(Icons.Rounded.PlaylistPlay, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
                         onClick = {
                             menuExpanded = false
                             onPlayNext()
@@ -488,6 +490,16 @@ fun SongListItem(
                             onAddToPlaylist()
                         }
                     )
+                    if (onEditTrackInfo != null) {
+                        DropdownMenuItem(
+                            text = { Text("Search / Edit Track Info") },
+                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                onEditTrackInfo(song)
+                            }
+                        )
+                    }
                     if (extraMenuActionLabel != null && onExtraMenuAction != null) {
                         DropdownMenuItem(
                             text = { Text(extraMenuActionLabel) },

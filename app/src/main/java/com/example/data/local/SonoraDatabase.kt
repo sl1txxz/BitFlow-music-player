@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PlaylistSongCrossRef::class,
         LyricsEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class SonoraDatabase : RoomDatabase() {
@@ -51,6 +51,7 @@ abstract class SonoraDatabase : RoomDatabase() {
                     "sonora_music.db"
                 )
                     .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

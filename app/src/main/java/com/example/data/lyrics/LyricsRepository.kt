@@ -14,8 +14,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 enum class LyricsSource(val label: String) {
-    AUTO("Auto (All Sites)"),
-    LRCLIB("LRCLIB"),
+    AUTO("Auto (LRCLIB + Web)"),
+    LRCLIB("LRCLIB (Synced)"),
+    GENIUS("Genius"),
+    AZLYRICS("AZLyrics"),
     LYRICS_OVH("Lyrics.ovh"),
     LYRIST("Lyrist")
 }
@@ -396,7 +398,13 @@ class LyricsRepository internal constructor(
 
         val cleanAlbum = if (album.trim().lowercase() in UNKNOWN_ALBUM_VALUES) "" else album.trim()
         val sourcesToTry = when (source) {
-            LyricsSource.AUTO -> listOf(LyricsSource.LRCLIB, LyricsSource.LYRICS_OVH, LyricsSource.LYRIST)
+            LyricsSource.AUTO -> listOf(
+                LyricsSource.LRCLIB,
+                LyricsSource.LYRICS_OVH,
+                LyricsSource.LYRIST,
+                LyricsSource.GENIUS,
+                LyricsSource.AZLYRICS
+            )
             else -> listOf(source)
         }
 
@@ -404,6 +412,8 @@ class LyricsRepository internal constructor(
         for (candidate in sourcesToTry) {
             val fetched = when (candidate) {
                 LyricsSource.LRCLIB -> fetchFromLrcLib(normalized, cleanAlbum, durationSec, errorTracker)
+                LyricsSource.GENIUS -> fetchFromGenius(normalized, errorTracker)
+                LyricsSource.AZLYRICS -> fetchFromAzLyrics(normalized, errorTracker)
                 LyricsSource.LYRICS_OVH -> fetchFromLyricsOvh(normalized, errorTracker)
                 LyricsSource.LYRIST -> fetchFromLyrist(normalized, errorTracker)
                 LyricsSource.AUTO -> null
@@ -611,6 +621,113 @@ class LyricsRepository internal constructor(
             }
         }
         return null
+    }
+
+    private fun fetchFromGenius(
+        query: NormalizedTrackQuery,
+        errorTracker: ErrorTracker
+    ): RemoteLyricsPayload? {
+        val searchTerm = listOf(query.primaryArtist, query.cleanTitle)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+        if (searchTerm.isBlank()) return null
+
+        val searchUrl = "https://genius.com/api/search/multi?per_page=5&q=${encode(searchTerm)}"
+        val searchBody = executeGet(searchUrl, errorTracker) ?: return null
+        val songPath = extractGeniusBestSongUrl(searchBody, query) ?: return null
+
+        val pageHtml = executeGet(songPath, errorTracker) ?: return null
+        val extracted = parseGeniusLyricsFromHtml(pageHtml)
+        if (extracted.isBlank()) return null
+        return RemoteLyricsPayload(
+            plainLyrics = extracted,
+            rawSyncedLrc = null,
+            sourceName = "Genius"
+        )
+    }
+
+    private fun extractGeniusBestSongUrl(jsonBody: String, query: NormalizedTrackQuery): String? {
+        return runCatching {
+            val root = JSONObject(jsonBody)
+            val sections = root.optJSONObject("response")?.optJSONArray("sections") ?: return null
+            val normTitle = normalizeForComparison(query.cleanTitle)
+            val normArtist = normalizeForComparison(query.primaryArtist)
+
+            for (s in 0 until sections.length()) {
+                val section = sections.optJSONObject(s) ?: continue
+                if (section.optString("type") != "song") continue
+                val hits = section.optJSONArray("hits") ?: continue
+                var fallbackUrl: String? = null
+                for (h in 0 until hits.length()) {
+                    val result = hits.optJSONObject(h)?.optJSONObject("result") ?: continue
+                    val url = result.optString("url", "").trim()
+                    if (!url.startsWith("https://genius.com/")) continue
+                    if (fallbackUrl == null) fallbackUrl = url
+
+                    val hitTitle = normalizeForComparison(cleanTrackTitle(result.optString("title", "")))
+                    val hitArtist = normalizeForComparison(result.optJSONObject("primary_artist")?.optString("name", "").orEmpty())
+                    val titleOk = hitTitle.contains(normTitle) || normTitle.contains(hitTitle) ||
+                        tokenOverlapRatio(hitTitle, normTitle) >= 0.5
+                    val artistOk = normArtist.isBlank() || hitArtist.contains(normArtist) ||
+                        normArtist.contains(hitArtist) || tokenOverlapRatio(hitArtist, normArtist) >= 0.5
+                    if (titleOk && artistOk) return url
+                }
+                if (fallbackUrl != null) return fallbackUrl
+            }
+            null
+        }.getOrNull()
+    }
+
+    private fun parseGeniusLyricsFromHtml(html: String): String {
+        val containerRegex = Regex(
+            """<div[^>]*data-lyrics-container="true"[^>]*>(.*?)</div>(?=\s*<div|\s*</div|\s*<script)""",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        )
+        val matches = containerRegex.findAll(html).toList()
+        if (matches.isEmpty()) return ""
+        val joined = matches.joinToString("\n") { m ->
+            htmlFragmentToText(m.groupValues[1])
+        }
+        return cleanFetchedLyricsText(joined)
+    }
+
+    private fun fetchFromAzLyrics(
+        query: NormalizedTrackQuery,
+        errorTracker: ErrorTracker
+    ): RemoteLyricsPayload? {
+        if (query.primaryArtist.isBlank() || query.cleanTitle.isBlank()) return null
+        val artistSlug = toAzLyricsSlug(query.primaryArtist.removePrefix("The ").removePrefix("the "))
+        val titleSlug = toAzLyricsSlug(query.cleanTitle)
+        if (artistSlug.isBlank() || titleSlug.isBlank()) return null
+
+        val url = "https://www.azlyrics.com/lyrics/$artistSlug/$titleSlug.html"
+        val html = executeGet(url, errorTracker) ?: return null
+        val markerRegex = Regex(
+            """<!-- Usage of azlyrics\.com content by any third-party lyrics provider is prohibited by our licensing agreement\. Sorry about that\. -->\s*(.*?)</div>""",
+            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+        )
+        val rawBlock = markerRegex.find(html)?.groupValues?.getOrNull(1) ?: return null
+        val cleaned = cleanFetchedLyricsText(htmlFragmentToText(rawBlock))
+        if (cleaned.length < 25) return null
+        return RemoteLyricsPayload(
+            plainLyrics = cleaned,
+            rawSyncedLrc = null,
+            sourceName = "AZLyrics"
+        )
+    }
+
+    private fun toAzLyricsSlug(value: String): String {
+        return value.lowercase()
+            .replace(Regex("""[^a-z0-9]"""), "")
+    }
+
+    private fun htmlFragmentToText(fragment: String): String {
+        return fragment
+            .replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""</p>""", RegexOption.IGNORE_CASE), "\n")
+            .replace(Regex("""<[^>]+>"""), "")
+            .replace("&nbsp;", " ")
+            .trim()
     }
 
     private fun executeGet(url: String, errorTracker: ErrorTracker): String? {

@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,32 +16,35 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.data.local.SongEntity
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
@@ -50,7 +52,13 @@ import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.SongListItem
-import com.example.ui.theme.LocalEchoXExtendedColors
+
+private enum class SearchScope(val label: String) {
+    ALL("All"),
+    SONGS("Songs"),
+    ALBUMS("Albums"),
+    ARTISTS("Artists")
+}
 
 @Composable
 fun SearchScreen(
@@ -64,14 +72,12 @@ fun SearchScreen(
     onPlayNext: (SongEntity) -> Unit,
     onAddToQueue: (SongEntity) -> Unit,
     onToggleFavorite: (SongEntity) -> Unit,
-    onAddToPlaylist: (SongEntity) -> Unit
+    onAddToPlaylist: (SongEntity) -> Unit,
+    onEditTrackInfo: (SongEntity) -> Unit
 ) {
-    val extendedColors = LocalEchoXExtendedColors.current
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(extendedColors.libraryBgTop, extendedColors.libraryBgBottom)
-    )
-
+    var scope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
     val q = uiState.searchQuery.trim()
+
     val matchingAlbums = remember(uiState.albums, q) {
         if (q.isEmpty()) emptyList()
         else uiState.albums.filter {
@@ -86,226 +92,263 @@ fun SearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgBrush)
             .testTag("search_screen")
     ) {
         Text(
             text = "Search",
-            fontSize = 32.sp,
-            fontWeight = FontWeight.Normal,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 10.dp)
+            style = MaterialTheme.typography.displaySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 8.dp)
         )
-
-        OutlinedTextField(
-            value = uiState.searchQuery,
-            onValueChange = onSearchQueryChange,
-            placeholder = { Text("Songs, artists, albums, composers...") },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            trailingIcon = {
-                if (uiState.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(28.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                focusedBorderColor = MaterialTheme.colorScheme.primary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .testTag("search_tab_input")
-        )
-
-        Spacer(Modifier.height(10.dp))
 
         Surface(
-            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 16.dp)
+                .height(50.dp)
         ) {
-            if (q.isEmpty()) {
-                val recentOrAll = uiState.recentSongs.ifEmpty { uiState.songs }.take(15)
-                if (recentOrAll.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(start = 24.dp, end = 24.dp, bottom = bottomContentPadding),
-                        contentAlignment = Alignment.Center
-                    ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (uiState.searchQuery.isEmpty()) {
                         Text(
-                            text = "Sync your library from Home or Library Settings to search songs, albums, and artists.",
+                            text = "Songs, artists, albums, composers...",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
-                            top = 14.dp,
-                            bottom = bottomContentPadding + 16.dp
+                    BasicTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface
                         ),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item(key = "quick_discover") {
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("search_screen_input")
+                    )
+                }
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(SearchScope.entries) { item ->
+                FilterChip(
+                    selected = scope == item,
+                    onClick = { scope = item },
+                    label = { Text(item.label) }
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = bottomContentPadding + 20.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (q.isEmpty()) {
+                val quickPicks = uiState.recentSongs.take(10)
+                if (quickPicks.isEmpty()) {
+                    item(key = "search_empty_library") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = "Quick Picks",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                                text = "Sync your device audio library to start searching tracks.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        items(recentOrAll, key = { "qp_${it.id}" }) { song ->
-                            val isCurrent = playbackState.currentSong?.id == song.id
-                            SongListItem(
-                                song = song,
-                                isPlayingCurrent = isCurrent,
-                                isActivelyPlaying = isCurrent && playbackState.isPlaying,
-                                onClick = { onSongClick(song, recentOrAll) },
-                                onPlayNext = { onPlayNext(song) },
-                                onAddToQueue = { onAddToQueue(song) },
-                                onToggleFavorite = { onToggleFavorite(song) },
-                                onAddToPlaylist = { onAddToPlaylist(song) }
-                            )
-                        }
+                    }
+                } else {
+                    item(key = "quick_picks_header") {
+                        Text(
+                            text = "Quick Picks",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                    items(quickPicks, key = { "qp_${it.id}" }) { song ->
+                        val isCurrent = playbackState.currentSong?.id == song.id
+                        SongListItem(
+                            song = song,
+                            isPlayingCurrent = isCurrent,
+                            isActivelyPlaying = isCurrent && playbackState.isPlaying,
+                            onClick = { onSongClick(song, quickPicks) },
+                            onPlayNext = { onPlayNext(song) },
+                            onAddToQueue = { onAddToQueue(song) },
+                            onToggleFavorite = { onToggleFavorite(song) },
+                            onAddToPlaylist = { onAddToPlaylist(song) },
+                            onEditTrackInfo = onEditTrackInfo
+                        )
                     }
                 }
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 14.dp,
-                        bottom = bottomContentPadding + 16.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (matchingArtists.isNotEmpty()) {
-                        item(key = "search_artists_header") {
-                            Text(
-                                text = "Artists",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                        }
-                        item(key = "search_artists_row") {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(matchingArtists, key = { it.artistName }) { artist ->
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = extendedColors.songCardBg,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .clickable { onArtistClick(artist) }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            AlbumArtwork(
-                                                artUri = artist.artUri,
-                                                contentDescription = artist.artistName,
-                                                shape = CircleShape,
-                                                iconSize = 18.dp,
-                                                modifier = Modifier.size(36.dp)
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(
-                                                text = artist.artistName,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                maxLines = 1
-                                            )
-                                        }
-                                    }
+                val showArtists = (scope == SearchScope.ALL || scope == SearchScope.ARTISTS) && matchingArtists.isNotEmpty()
+                val showAlbums = (scope == SearchScope.ALL || scope == SearchScope.ALBUMS) && matchingAlbums.isNotEmpty()
+                val showSongs = (scope == SearchScope.ALL || scope == SearchScope.SONGS) && uiState.songs.isNotEmpty()
+
+                if (showArtists) {
+                    item(key = "artists_header") {
+                        Text(
+                            text = "Artists (${matchingArtists.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    items(matchingArtists, key = { "art_${it.artistName}" }) { artist ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onArtistClick(artist) }
+                                .minimumInteractiveComponentSize()
+                                .testTag("search_artist_${artist.artistName}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(artist.artistName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        "${artist.songCount} songs • ${artist.albumCount} albums",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }
                     }
+                }
 
-                    if (matchingAlbums.isNotEmpty()) {
-                        item(key = "search_albums_header") {
-                            Text(
-                                text = "Albums",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 4.dp)
-                            )
-                        }
-                        item(key = "search_albums_row") {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(matchingAlbums, key = { it.albumKey }) { album ->
-                                    Surface(
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = extendedColors.songCardBg,
-                                        modifier = Modifier
-                                            .width(136.dp)
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .clickable { onAlbumClick(album) }
-                                    ) {
-                                        Column(modifier = Modifier.padding(10.dp)) {
-                                            AlbumArtwork(
-                                                artUri = album.artUri,
-                                                contentDescription = album.title,
-                                                shape = RoundedCornerShape(12.dp),
-                                                iconSize = 32.dp,
-                                                modifier = Modifier.size(116.dp)
-                                            )
-                                            Spacer(Modifier.height(6.dp))
-                                            Text(
-                                                text = album.title,
-                                                style = MaterialTheme.typography.labelLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
+                if (showAlbums) {
+                    item(key = "albums_header") {
+                        Text(
+                            text = "Albums (${matchingAlbums.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    items(matchingAlbums, key = { "alb_${it.albumKey}" }) { album ->
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onAlbumClick(album) }
+                                .minimumInteractiveComponentSize()
+                                .testTag("search_album_${album.albumKey}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AlbumArtwork(
+                                    artUri = album.artUri,
+                                    contentDescription = album.title,
+                                    shape = RoundedCornerShape(10.dp),
+                                    iconSize = 22.dp,
+                                    modifier = Modifier.size(46.dp)
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(album.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${album.artist} • ${album.songCount} tracks",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                                Icon(Icons.Rounded.Album, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
+                }
 
-                    item(key = "search_songs_header") {
+                if (showSongs) {
+                    item(key = "songs_header") {
                         Text(
                             text = "Songs (${uiState.songs.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
+                    items(uiState.songs, key = { "s_${it.id}" }) { song ->
+                        val isCurrent = playbackState.currentSong?.id == song.id
+                        SongListItem(
+                            song = song,
+                            isPlayingCurrent = isCurrent,
+                            isActivelyPlaying = isCurrent && playbackState.isPlaying,
+                            onClick = { onSongClick(song, uiState.songs) },
+                            onPlayNext = { onPlayNext(song) },
+                            onAddToQueue = { onAddToQueue(song) },
+                            onToggleFavorite = { onToggleFavorite(song) },
+                            onAddToPlaylist = { onAddToPlaylist(song) },
+                            onEditTrackInfo = onEditTrackInfo
+                        )
+                    }
+                }
 
-                    if (uiState.songs.isEmpty()) {
-                        item(key = "search_songs_empty") {
+                if (!showArtists && !showAlbums && !showSongs) {
+                    item(key = "search_no_results") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 44.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = "No tracks matching \"$q\"",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
-                            )
-                        }
-                    } else {
-                        items(uiState.songs, key = { "sr_${it.id}" }) { song ->
-                            val isCurrent = playbackState.currentSong?.id == song.id
-                            SongListItem(
-                                song = song,
-                                isPlayingCurrent = isCurrent,
-                                isActivelyPlaying = isCurrent && playbackState.isPlaying,
-                                onClick = { onSongClick(song, uiState.songs) },
-                                onPlayNext = { onPlayNext(song) },
-                                onAddToQueue = { onAddToQueue(song) },
-                                onToggleFavorite = { onToggleFavorite(song) },
-                                onAddToPlaylist = { onAddToPlaylist(song) }
+                                text = "No results found for \"$q\"",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
