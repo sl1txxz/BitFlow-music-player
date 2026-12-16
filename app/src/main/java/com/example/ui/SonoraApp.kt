@@ -176,6 +176,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
         treeUri?.let { viewModel.importFolder(it) }
     }
 
+    val backupSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri?.let { viewModel.backupSettingsToUri(it) }
+    }
+
+    val restoreSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.restoreSettingsFromUri(it) }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
@@ -520,14 +532,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
             // Full-screen Now Playing modal overlay (with integrated Lyrics & 3-dots Speed/Pitch)
             AnimatedVisibility(
                 visible = nowPlayingExpanded && playbackState.currentSong != null,
-                enter = slideInVertically(
-                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
-                    initialOffsetY = { it }
-                ) + fadeIn(ExpressiveMotion.fastEffectsSpring()),
-                exit = slideOutVertically(
-                    animationSpec = ExpressiveMotion.spatialSpring(),
-                    targetOffsetY = { it }
-                ) + fadeOut(ExpressiveMotion.fastEffectsSpring())
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
             ) {
                 val activeSong = playbackState.currentSong
                 val isFavorite = activeSong?.let { s ->
@@ -540,6 +546,17 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     lyricsState = lyricsState,
                     nowPlayingLook = uiState.nowPlayingLook,
                     onNowPlayingLookChange = viewModel::setNowPlayingLook,
+                    albumArtScale = uiState.albumArtScale,
+                    onAlbumArtScaleChange = viewModel::setAlbumArtScale,
+                    controlsPlacement = uiState.controlsPlacement,
+                    onControlsPlacementChange = viewModel::setControlsPlacement,
+                    controlsAlignment = uiState.controlsAlignment,
+                    onControlsAlignmentChange = viewModel::setControlsAlignment,
+                    buttonOrder = uiState.buttonOrder,
+                    onButtonOrderChange = viewModel::setButtonOrder,
+                    controlsAlpha = uiState.controlsAlpha,
+                    onControlsAlphaChange = viewModel::setControlsAlpha,
+                    onResetLayoutCustomization = viewModel::resetNowPlayingCustomization,
                     onCollapse = { nowPlayingExpanded = false },
                     onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
                     onLyricsQueryTitleChange = viewModel::setLyricsQueryTitle,
@@ -577,9 +594,17 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onDynamicColorChange = viewModel::setDynamicColor,
                     onAlbumArtThemeChange = viewModel::setAlbumArtTheme,
                     onNowPlayingLookChange = viewModel::setNowPlayingLook,
+                    onAlbumArtScaleChange = viewModel::setAlbumArtScale,
+                    onControlsPlacementChange = viewModel::setControlsPlacement,
+                    onControlsAlignmentChange = viewModel::setControlsAlignment,
+                    onButtonOrderChange = viewModel::setButtonOrder,
+                    onControlsAlphaChange = viewModel::setControlsAlpha,
+                    onResetPlayerLayout = viewModel::resetNowPlayingCustomization,
                     onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
                     onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
                     onClearLyricsCache = viewModel::clearAllCachedLyrics,
+                    onBackupSettings = { backupSettingsLauncher.launch("echox_settings_backup.json") },
+                    onRestoreSettings = { restoreSettingsLauncher.launch(arrayOf("application/json", "*/*")) },
                     onPinHomeWidget = {
                         val launched = EchoXWidgetProvider.requestPinWidget(context)
                         EchoXWidgetProvider.updateAllWidgets(

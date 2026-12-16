@@ -19,22 +19,42 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.example.MainActivity
+import com.example.SonoraApplication
+import com.example.data.model.RepeatMode
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var favoritesObserverJob: Job? = null
+    @Volatile
+    private var favoriteSongIds: Set<Long> = emptySet()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        val sonoraApp = application as? SonoraApplication
         val audioAttributes = AudioAttributes.Builder()
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(C.USAGE_MEDIA)
@@ -44,6 +64,7 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        exoPlayer = player
 
         val sessionActivityIntent = PendingIntent.getActivity(
             this,
@@ -54,11 +75,129 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo
+            ): MediaSession.ConnectionResult {
+                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    .buildUpon()
+                    .add(SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                    .add(SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY))
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(sessionCommands)
+                    .setMediaButtonPreferences(currentQuickSettingsButtons(player))
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle
+            ): ListenableFuture<SessionResult> {
+                when (customCommand.customAction) {
+                    ACTION_TOGGLE_FAVORITE -> {
+                        val currentSongId = player.currentMediaItem?.mediaId?.toLongOrNull()
+                        if (currentSongId != null && sonoraApp != null) {
+                            val nextFavorite = !favoriteSongIds.contains(currentSongId)
+                            favoriteSongIds = if (nextFavorite) {
+                                favoriteSongIds + currentSongId
+                            } else {
+                                favoriteSongIds - currentSongId
+                            }
+                            refreshQuickSettingsButtons()
+                            serviceScope.launch(Dispatchers.IO) {
+                                sonoraApp.musicRepository.setFavorite(currentSongId, nextFavorite)
+                            }
+                        }
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+
+                    ACTION_TOGGLE_SHUFFLE -> {
+                        val nextShuffle = !player.shuffleModeEnabled
+                        player.shuffleModeEnabled = nextShuffle
+                        refreshQuickSettingsButtons()
+                        if (sonoraApp != null) {
+                            serviceScope.launch {
+                                sonoraApp.preferencesRepository.setShuffleEnabled(nextShuffle)
+                            }
+                        }
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+
+                    ACTION_CYCLE_REPEAT -> {
+                        val nextRepeat = nextMedia3RepeatMode(player.repeatMode)
+                        player.repeatMode = nextRepeat
+                        refreshQuickSettingsButtons()
+                        if (sonoraApp != null) {
+                            val domainRepeat = when (nextRepeat) {
+                                Player.REPEAT_MODE_ALL -> RepeatMode.ALL
+                                Player.REPEAT_MODE_ONE -> RepeatMode.ONE
+                                else -> RepeatMode.OFF
+                            }
+                            serviceScope.launch {
+                                sonoraApp.preferencesRepository.setRepeatMode(domainRepeat)
+                            }
+                        }
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                }
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }
+
+        player.addListener(
+            object : Player.Listener {
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    refreshQuickSettingsButtons()
+                }
+
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                    refreshQuickSettingsButtons()
+                }
+
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    refreshQuickSettingsButtons()
+                }
+            }
+        )
+
         val sessionContext = buildMediaSessionContext(this)
         mediaSession = MediaSession.Builder(sessionContext, player)
             .setBitmapLoader(CacheBitmapLoader(DataSourceBitmapLoader.Builder(this).build()))
             .setSessionActivity(sessionActivityIntent)
+            .setCallback(sessionCallback)
+            .setMediaButtonPreferences(currentQuickSettingsButtons(player))
             .build()
+
+        favoritesObserverJob = serviceScope.launch {
+            sonoraApp?.database?.musicDao()?.observeFavoriteSongs()?.collect { favorites ->
+                val updatedIds = favorites.map { it.id }.toSet()
+                if (updatedIds != favoriteSongIds) {
+                    favoriteSongIds = updatedIds
+                    refreshQuickSettingsButtons()
+                }
+            }
+        }
+    }
+
+    private fun currentQuickSettingsButtons(player: Player): List<CommandButton> {
+        val currentSongId = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val isFavorite = currentSongId != null && favoriteSongIds.contains(currentSongId)
+        return buildQuickSettingsCommandButtons(
+            isFavorite = isFavorite,
+            shuffleEnabled = player.shuffleModeEnabled,
+            repeatMode = player.repeatMode
+        )
+    }
+
+    private fun refreshQuickSettingsButtons() {
+        val session = mediaSession ?: return
+        val player = exoPlayer ?: return
+        session.setMediaButtonPreferences(currentQuickSettingsButtons(player))
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -73,15 +212,68 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        favoritesObserverJob?.cancel()
+        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()
             mediaSession = null
         }
+        exoPlayer = null
         super.onDestroy()
     }
 
     internal companion object {
+        internal const val ACTION_TOGGLE_FAVORITE = "com.example.action.SESSION_TOGGLE_FAVORITE"
+        internal const val ACTION_TOGGLE_SHUFFLE = "com.example.action.SESSION_TOGGLE_SHUFFLE"
+        internal const val ACTION_CYCLE_REPEAT = "com.example.action.SESSION_CYCLE_REPEAT"
+
+        internal fun nextMedia3RepeatMode(currentMode: Int): Int = when (currentMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+
+        internal fun buildQuickSettingsCommandButtons(
+            isFavorite: Boolean,
+            shuffleEnabled: Boolean,
+            repeatMode: Int
+        ): List<CommandButton> {
+            val likeButton = CommandButton.Builder(
+                if (isFavorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+            )
+                .setDisplayName(if (isFavorite) "Unlike" else "Like")
+                .setSessionCommand(SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY))
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build()
+
+            val shuffleButton = CommandButton.Builder(
+                if (shuffleEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
+            )
+                .setDisplayName(if (shuffleEnabled) "Randomizer on" else "Randomizer off")
+                .setSessionCommand(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build()
+
+            val repeatIcon = when (repeatMode) {
+                Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
+                Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
+                else -> CommandButton.ICON_REPEAT_OFF
+            }
+            val repeatLabel = when (repeatMode) {
+                Player.REPEAT_MODE_ONE -> "Loop one"
+                Player.REPEAT_MODE_ALL -> "Loop all"
+                else -> "Loop off"
+            }
+            val repeatButton = CommandButton.Builder(repeatIcon)
+                .setDisplayName(repeatLabel)
+                .setSessionCommand(SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY))
+                .setSlots(CommandButton.SLOT_OVERFLOW)
+                .build()
+
+            return listOf(likeButton, shuffleButton, repeatButton)
+        }
+
         private const val CAR_CONNECTION_AUTHORITY = "androidx.car.app.connection"
         private const val CAR_CONNECTION_COLUMN = "CarConnectionState"
 

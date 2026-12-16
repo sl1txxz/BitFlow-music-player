@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.animation.core.Spring
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SongEntity
 import com.example.data.lyrics.LyricsContent
@@ -16,7 +19,12 @@ import com.example.data.lyrics.LyricsSource
 import com.example.data.lyrics.SyncedLyricLine
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
+import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
+import com.example.data.preferences.NowPlayingButtonOrder
+import com.example.data.preferences.NowPlayingControlsAlignment
+import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.SettingsBackupCodec
 import com.example.data.preferences.UserPreferences
 import com.example.data.sync.DeviceMusicScanner
 import com.example.player.PlaybackService
@@ -32,6 +40,8 @@ import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.theme.AlbumArtPalette
+import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
 import com.example.widget.EchoXWidgetRenderer
@@ -708,5 +718,218 @@ class ExampleRobolectricTest {
         assertTrue(bitmaps.background.width > 0)
         assertTrue(bitmaps.leftCard.width > bitmaps.playPauseCard.width)
         assertTrue(bitmaps.playPauseCard.width > bitmaps.nextCard.width)
+    }
+
+    @Test
+    fun `expressive motion springs use non-bouncy damping ratio`() {
+        assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.spatialSpring<Float>().dampingRatio, 0.001f)
+        assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.bouncySpatialSpring<Float>().dampingRatio, 0.001f)
+        assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.fastEffectsSpring<Float>().dampingRatio, 0.001f)
+    }
+
+    @Test
+    fun `quick settings command buttons expose like, randomizer, and playback loop states`() {
+        val defaultButtons = PlaybackService.buildQuickSettingsCommandButtons(
+            isFavorite = false,
+            shuffleEnabled = false,
+            repeatMode = Player.REPEAT_MODE_OFF
+        )
+        assertEquals(3, defaultButtons.size)
+        assertEquals(CommandButton.ICON_HEART_UNFILLED, defaultButtons[0].icon)
+        assertEquals(PlaybackService.ACTION_TOGGLE_FAVORITE, defaultButtons[0].sessionCommand?.customAction)
+        assertEquals(CommandButton.ICON_SHUFFLE_OFF, defaultButtons[1].icon)
+        assertEquals(PlaybackService.ACTION_TOGGLE_SHUFFLE, defaultButtons[1].sessionCommand?.customAction)
+        assertEquals(CommandButton.ICON_REPEAT_OFF, defaultButtons[2].icon)
+        assertEquals(PlaybackService.ACTION_CYCLE_REPEAT, defaultButtons[2].sessionCommand?.customAction)
+
+        val activeButtons = PlaybackService.buildQuickSettingsCommandButtons(
+            isFavorite = true,
+            shuffleEnabled = true,
+            repeatMode = Player.REPEAT_MODE_ONE
+        )
+        assertEquals(CommandButton.ICON_HEART_FILLED, activeButtons[0].icon)
+        assertEquals(CommandButton.ICON_SHUFFLE_ON, activeButtons[1].icon)
+        assertEquals(CommandButton.ICON_REPEAT_ONE, activeButtons[2].icon)
+
+        assertEquals(Player.REPEAT_MODE_ALL, PlaybackService.nextMedia3RepeatMode(Player.REPEAT_MODE_OFF))
+        assertEquals(Player.REPEAT_MODE_ONE, PlaybackService.nextMedia3RepeatMode(Player.REPEAT_MODE_ALL))
+        assertEquals(Player.REPEAT_MODE_OFF, PlaybackService.nextMedia3RepeatMode(Player.REPEAT_MODE_ONE))
+    }
+
+    @Test
+    fun `settings backup codec round-trips all preferences and rejects malformed json`() {
+        val original = UserPreferences(
+            sortOrder = SortOrder.ARTIST,
+            shuffleEnabled = true,
+            repeatMode = RepeatMode.ONE,
+            playbackSpeed = 1.25f,
+            playbackPitch = 0.90f,
+            themeMode = AppThemeMode.LIGHT,
+            dynamicColor = false,
+            albumArtTheme = true,
+            nowPlayingLook = NowPlayingLook.EXPRESSIVE,
+            preferredLyricsSource = LyricsSource.LRCLIB,
+            autoFetchLyrics = false,
+            albumArtScale = 0.70f,
+            controlsPlacement = NowPlayingControlsPlacement.ABOVE_SEEK_BAR,
+            controlsAlignment = NowPlayingControlsAlignment.RIGHT,
+            buttonOrder = NowPlayingButtonOrder.PLAY_PREV_NEXT,
+            controlsAlpha = 0.45f
+        )
+
+        val json = SettingsBackupCodec.exportToJson(original)
+        val decoded = SettingsBackupCodec.importFromJson(json)
+        assertTrue(decoded.isSuccess)
+        val restored = decoded.getOrThrow()
+        assertEquals(original.sortOrder, restored.sortOrder)
+        assertEquals(original.shuffleEnabled, restored.shuffleEnabled)
+        assertEquals(original.repeatMode, restored.repeatMode)
+        assertEquals(original.playbackSpeed, restored.playbackSpeed, 0.001f)
+        assertEquals(original.playbackPitch, restored.playbackPitch, 0.001f)
+        assertEquals(original.themeMode, restored.themeMode)
+        assertEquals(original.dynamicColor, restored.dynamicColor)
+        assertEquals(original.albumArtTheme, restored.albumArtTheme)
+        assertEquals(original.nowPlayingLook, restored.nowPlayingLook)
+        assertEquals(original.preferredLyricsSource, restored.preferredLyricsSource)
+        assertEquals(original.autoFetchLyrics, restored.autoFetchLyrics)
+        assertEquals(original.albumArtScale, restored.albumArtScale, 0.001f)
+        assertEquals(original.controlsPlacement, restored.controlsPlacement)
+        assertEquals(original.controlsAlignment, restored.controlsAlignment)
+        assertEquals(original.buttonOrder, restored.buttonOrder)
+        assertEquals(original.controlsAlpha, restored.controlsAlpha, 0.001f)
+
+        val invalid = SettingsBackupCodec.importFromJson("{not_a_valid_backup}")
+        assertTrue(invalid.isFailure)
+    }
+
+    @Test
+    fun `now playing supports resizable album art and customizable button position, alignment, and transparency in both looks`() {
+        val song = sampleSong(title = "Serafina", artist = "Bambii")
+        val artScale = androidx.compose.runtime.mutableFloatStateOf(1.0f)
+        val look = androidx.compose.runtime.mutableStateOf(NowPlayingLook.DEFAULT)
+        val placement = androidx.compose.runtime.mutableStateOf(NowPlayingControlsPlacement.BELOW_SEEK_BAR)
+        val alignment = androidx.compose.runtime.mutableStateOf(NowPlayingControlsAlignment.CENTER)
+        val order = androidx.compose.runtime.mutableStateOf(NowPlayingButtonOrder.PREV_PLAY_NEXT)
+        val alpha = androidx.compose.runtime.mutableFloatStateOf(1.0f)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 10_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = false,
+                    nowPlayingLook = look.value,
+                    onNowPlayingLookChange = { look.value = it },
+                    albumArtScale = artScale.floatValue,
+                    onAlbumArtScaleChange = { artScale.floatValue = it },
+                    controlsPlacement = placement.value,
+                    onControlsPlacementChange = { placement.value = it },
+                    controlsAlignment = alignment.value,
+                    onControlsAlignmentChange = { alignment.value = it },
+                    buttonOrder = order.value,
+                    onButtonOrderChange = { order.value = it },
+                    controlsAlpha = alpha.floatValue,
+                    onControlsAlphaChange = { alpha.floatValue = it },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        val initialDefaultArtWidth = composeRule.onNodeWithTag("default_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        artScale.floatValue = 0.60f
+        repeat(15) { composeRule.mainClock.advanceTimeBy(40L) }
+        val shrunkDefaultArtWidth = composeRule.onNodeWithTag("default_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Default album art should shrink when scaled down", shrunkDefaultArtWidth < initialDefaultArtWidth)
+
+        // Move controls above seek bar and reorder in Default look
+        placement.value = NowPlayingControlsPlacement.ABOVE_SEEK_BAR
+        order.value = NowPlayingButtonOrder.PLAY_PREV_NEXT
+        alpha.floatValue = 0.35f
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        val seekBoundsDefault = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val playBoundsDefault = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        val prevBoundsDefault = composeRule.onNodeWithTag("now_playing_previous").fetchSemanticsNode().boundsInRoot
+        assertTrue("Default transport should move above seek bar", playBoundsDefault.bottom <= seekBoundsDefault.top + 4f)
+        assertTrue("PLAY_PREV_NEXT should place Play before Previous", playBoundsDefault.left < prevBoundsDefault.left)
+
+        // Switch to Expressive look and verify resize + placement + order
+        look.value = NowPlayingLook.EXPRESSIVE
+        artScale.floatValue = 1.0f
+        repeat(15) { composeRule.mainClock.advanceTimeBy(40L) }
+        val initialExpArtWidth = composeRule.onNodeWithTag("expressive_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        artScale.floatValue = 0.60f
+        repeat(15) { composeRule.mainClock.advanceTimeBy(40L) }
+        val shrunkExpArtWidth = composeRule.onNodeWithTag("expressive_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Expressive album art should shrink when scaled down", shrunkExpArtWidth < initialExpArtWidth)
+
+        val seekBoundsExp = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val playBoundsExp = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        assertTrue("Expressive transport should appear above seek bar", playBoundsExp.bottom <= seekBoundsExp.top + 4f)
+
+        // Open Customize Art & Controls sheet from three-dots menu
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_art_size_slider").assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings sheet exposes layout customization and backup restore actions`() {
+        var backupClicked = false
+        var restoreClicked = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {},
+                    onBackupSettings = { backupClicked = true },
+                    onRestoreSettings = { restoreClicked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_backup_button").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(backupClicked)
+        composeRule.onNodeWithTag("settings_restore_button").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(restoreClicked)
     }
 }

@@ -17,10 +17,15 @@ import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
 import com.example.data.model.SyncResult
 import com.example.data.model.sortSongs
+import com.example.data.preferences.NowPlayingButtonOrder
+import com.example.data.preferences.NowPlayingControlsAlignment
+import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.SettingsBackupCodec
 import com.example.data.preferences.UserPreferences
 import com.example.player.PlaybackUiState
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.NowPlayingLook
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -37,6 +42,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class MusicLibraryUiState(
     val songs: List<SongEntity> = emptyList(),
@@ -59,7 +65,12 @@ data class MusicLibraryUiState(
     val albumArtTheme: Boolean = false,
     val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
-    val autoFetchLyrics: Boolean = true
+    val autoFetchLyrics: Boolean = true,
+    val albumArtScale: Float = 1.0f,
+    val controlsPlacement: NowPlayingControlsPlacement = NowPlayingControlsPlacement.BELOW_SEEK_BAR,
+    val controlsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
+    val buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
+    val controlsAlpha: Float = 1.0f
 )
 
 data class LyricsUiState(
@@ -143,7 +154,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             albumArtTheme = inter.prefs.albumArtTheme,
             nowPlayingLook = inter.prefs.nowPlayingLook,
             preferredLyricsSource = inter.prefs.preferredLyricsSource,
-            autoFetchLyrics = inter.prefs.autoFetchLyrics
+            autoFetchLyrics = inter.prefs.autoFetchLyrics,
+            albumArtScale = inter.prefs.albumArtScale,
+            controlsPlacement = inter.prefs.controlsPlacement,
+            controlsAlignment = inter.prefs.controlsAlignment,
+            buttonOrder = inter.prefs.buttonOrder,
+            controlsAlpha = inter.prefs.controlsAlpha
         )
     }.stateIn(
         scope = viewModelScope,
@@ -564,6 +580,88 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setNowPlayingLook(look: NowPlayingLook) {
         viewModelScope.launch { prefsRepository.setNowPlayingLook(look) }
+    }
+
+    fun setAlbumArtScale(scale: Float) {
+        viewModelScope.launch { prefsRepository.setAlbumArtScale(scale) }
+    }
+
+    fun setControlsPlacement(placement: NowPlayingControlsPlacement) {
+        viewModelScope.launch { prefsRepository.setControlsPlacement(placement) }
+    }
+
+    fun setControlsAlignment(alignment: NowPlayingControlsAlignment) {
+        viewModelScope.launch { prefsRepository.setControlsAlignment(alignment) }
+    }
+
+    fun setButtonOrder(order: NowPlayingButtonOrder) {
+        viewModelScope.launch { prefsRepository.setButtonOrder(order) }
+    }
+
+    fun setControlsAlpha(alpha: Float) {
+        viewModelScope.launch { prefsRepository.setControlsAlpha(alpha) }
+    }
+
+    fun resetNowPlayingCustomization() {
+        viewModelScope.launch {
+            prefsRepository.setAlbumArtScale(1.0f)
+            prefsRepository.setControlsPlacement(NowPlayingControlsPlacement.BELOW_SEEK_BAR)
+            prefsRepository.setControlsAlignment(NowPlayingControlsAlignment.CENTER)
+            prefsRepository.setButtonOrder(NowPlayingButtonOrder.PREV_PLAY_NEXT)
+            prefsRepository.setControlsAlpha(1.0f)
+        }
+    }
+
+    fun backupSettingsToUri(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val snapshot = prefsRepository.getSnapshot()
+                val json = SettingsBackupCodec.exportToJson(snapshot)
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Unable to open backup destination")
+                }
+            }.onSuccess {
+                _events.emit("Settings backup saved successfully")
+            }.onFailure { err ->
+                _events.emit("Backup failed: ${err.localizedMessage ?: "Unable to write file"}")
+            }
+        }
+    }
+
+    fun restoreSettingsFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val readResult = runCatching {
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: error("Unable to read selected backup file")
+                }
+            }
+            readResult.fold(
+                onSuccess = { json -> restoreSettingsFromJson(json) },
+                onFailure = { err ->
+                    _events.emit("Restore failed: ${err.localizedMessage ?: "Unable to read file"}")
+                }
+            )
+        }
+    }
+
+    suspend fun restoreSettingsFromJson(rawJson: String): Boolean {
+        val parsed = SettingsBackupCodec.importFromJson(rawJson)
+        return parsed.fold(
+            onSuccess = { restored ->
+                prefsRepository.restorePreferences(restored)
+                _events.emit("Settings restored from backup")
+                true
+            },
+            onFailure = { err ->
+                _events.emit("Invalid backup file: ${err.localizedMessage ?: "Parse error"}")
+                false
+            }
+        )
     }
 
     private fun filterSongs(songs: List<SongEntity>, query: String): List<SongEntity> {

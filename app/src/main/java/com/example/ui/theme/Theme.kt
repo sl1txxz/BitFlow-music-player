@@ -97,13 +97,13 @@ private val SonoraLightColorScheme = lightColorScheme(
  */
 object ExpressiveMotion {
     fun <T> spatialSpring() = spring<T>(
-        dampingRatio = 0.68f,
+        dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMediumLow
     )
 
     fun <T> bouncySpatialSpring() = spring<T>(
-        dampingRatio = 0.56f,
-        stiffness = Spring.StiffnessMediumLow
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium
     )
 
     fun <T> fastEffectsSpring() = spring<T>(

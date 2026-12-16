@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
@@ -42,11 +43,13 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -60,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -92,6 +96,9 @@ import com.example.data.lyrics.LyricsSource
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.SortOrder
+import com.example.data.preferences.NowPlayingButtonOrder
+import com.example.data.preferences.NowPlayingControlsAlignment
+import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
@@ -102,6 +109,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.NowPlayingLook
+import kotlin.math.roundToInt
 
 enum class SmartCollectionType(val title: String) {
     FAVORITES("Favorites"),
@@ -747,9 +755,17 @@ fun EchoXSettingsSheet(
     onDynamicColorChange: (Boolean) -> Unit,
     onAlbumArtThemeChange: (Boolean) -> Unit = {},
     onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
+    onAlbumArtScaleChange: (Float) -> Unit = {},
+    onControlsPlacementChange: (NowPlayingControlsPlacement) -> Unit = {},
+    onControlsAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
+    onButtonOrderChange: (NowPlayingButtonOrder) -> Unit = {},
+    onControlsAlphaChange: (Float) -> Unit = {},
+    onResetPlayerLayout: () -> Unit = {},
     onSelectPreferredLyricsSource: (LyricsSource) -> Unit,
     onToggleAutoFetchLyrics: (Boolean) -> Unit,
     onClearLyricsCache: () -> Unit,
+    onBackupSettings: () -> Unit = {},
+    onRestoreSettings: () -> Unit = {},
     onPinHomeWidget: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -847,6 +863,124 @@ fun EchoXSettingsSheet(
                     unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Player Layout & Controls (applies to both Default & Expressive Now Playing)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Now Playing Layout", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    TextButton(
+                        onClick = onResetPlayerLayout,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Reset")
+                    }
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Album Art Size", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.15f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.albumArtScale.coerceIn(0.55f, 1.15f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.15f)
+                            onAlbumArtScaleChange(stepped)
+                        },
+                        valueRange = 0.55f..1.15f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_art_size_slider")
+                    )
+                }
+
+                Text("Controls Position", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingControlsPlacement.entries,
+                    selectedItem = uiState.controlsPlacement,
+                    labelProvider = { it.label },
+                    onSelect = onControlsPlacementChange,
+                    testTagProvider = { "settings_placement_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text("Controls Alignment", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingControlsAlignment.entries,
+                    selectedItem = uiState.controlsAlignment,
+                    labelProvider = { it.label },
+                    onSelect = onControlsAlignmentChange,
+                    testTagProvider = { "settings_align_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text("Button Order", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingButtonOrder.entries,
+                    selectedItem = uiState.buttonOrder,
+                    labelProvider = {
+                        when (it) {
+                            NowPlayingButtonOrder.PREV_PLAY_NEXT -> "Prev | Play | Next"
+                            NowPlayingButtonOrder.PLAY_PREV_NEXT -> "Play | Prev | Next"
+                            NowPlayingButtonOrder.NEXT_PLAY_PREV -> "Next | Play | Prev"
+                        }
+                    },
+                    onSelect = onButtonOrderChange,
+                    testTagProvider = { "settings_order_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                val transparencyPct = ((1f - uiState.controlsAlpha.coerceIn(0.15f, 1.0f)) * 100f).roundToInt()
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Button Transparency", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "$transparencyPct%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = 1f - uiState.controlsAlpha.coerceIn(0.15f, 1.0f),
+                        onValueChange = { transparency ->
+                            val alpha = (1f - transparency).coerceIn(0.15f, 1.0f)
+                            onControlsAlphaChange(((alpha * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f))
+                        },
+                        valueRange = 0f..0.85f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_controls_alpha_slider")
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -972,6 +1106,48 @@ fun EchoXSettingsSheet(
                     Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Add EchoX Widget to Home Screen")
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Backup & Restore Settings
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Backup & Restore", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = "Export your theme, Now Playing look, art size, button layout, audio speed/pitch, and lyrics preferences to a JSON file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onBackupSettings,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_backup_button")
+                    ) {
+                        Icon(Icons.Rounded.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Backup")
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreSettings,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_restore_button")
+                    ) {
+                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restore")
+                    }
                 }
             }
         }
