@@ -93,6 +93,70 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
+ * Material 3 Expressive (MD3E) silhouette shapes for song artwork morphing on track changes.
+ */
+enum class Md3ExpressiveArtShapeType {
+    SCALLOP_COOKIE,
+    CLOVER_FOUR_LEAF,
+    SUNNY_BURST,
+    SOFT_HEX_COOKIE,
+    PILL_SQUIRCLE,
+    TRI_FLOWER
+}
+
+private fun evaluateMd3ShapeRadius(type: Md3ExpressiveArtShapeType, theta: Float): Float = when (type) {
+    Md3ExpressiveArtShapeType.SCALLOP_COOKIE ->
+        0.905f + 0.095f * abs(cos(5f * theta)).pow(0.75f)
+    Md3ExpressiveArtShapeType.CLOVER_FOUR_LEAF ->
+        0.79f + 0.21f * cos(4f * theta)
+    Md3ExpressiveArtShapeType.SUNNY_BURST ->
+        0.87f + 0.13f * cos(12f * theta)
+    Md3ExpressiveArtShapeType.SOFT_HEX_COOKIE ->
+        0.85f + 0.15f * abs(cos(3f * theta)).pow(0.75f)
+    Md3ExpressiveArtShapeType.PILL_SQUIRCLE -> {
+        val c = abs(cos(theta)).pow(3.2f)
+        val s = abs(sin(theta)).pow(3.2f)
+        (0.95f / (c + s).pow(1f / 3.2f)).coerceIn(0.75f, 1f)
+    }
+    Md3ExpressiveArtShapeType.TRI_FLOWER ->
+        0.82f + 0.18f * cos(3f * theta - (PI / 2f).toFloat())
+}
+
+/**
+ * Animated Shape that smoothly morphs between two MD3E silhouette profiles.
+ */
+class Md3ExpressiveMorphShape(
+    private val fromType: Md3ExpressiveArtShapeType,
+    private val toType: Md3ExpressiveArtShapeType,
+    private val progress: Float
+) : Shape {
+    override fun createOutline(
+        size: androidx.compose.ui.geometry.Size,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        density: androidx.compose.ui.unit.Density
+    ): androidx.compose.ui.graphics.Outline {
+        val cx = size.width / 2f
+        val cy = size.height / 2f
+        val rx = size.width / 2f
+        val ry = size.height / 2f
+        val t = progress.coerceIn(0f, 1f)
+        val steps = 160
+        val path = Path()
+        for (i in 0..steps) {
+            val theta = (2.0 * PI * i / steps).toFloat()
+            val rFrom = evaluateMd3ShapeRadius(fromType, theta)
+            val rTo = evaluateMd3ShapeRadius(toType, theta)
+            val scale = rFrom * (1f - t) + rTo * t
+            val x = cx + rx * scale * cos(theta)
+            val y = cy + ry * scale * sin(theta)
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        return androidx.compose.ui.graphics.Outline.Generic(path)
+    }
+}
+
+/**
  * M3 Expressive scalloped flower / cloud silhouette shape for the Expressive Now Playing artwork.
  */
 fun ScallopFlowerShape(

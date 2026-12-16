@@ -468,3 +468,71 @@ suspend fun extractAlbumArtPalette(
         null
     }
 }
+
+@Immutable
+data class ExpressiveNowPlayingPalette(
+    val bgTop: Color,
+    val bgBottom: Color,
+    val pillAccent: Color,
+    val onPillAccent: Color,
+    val titleColor: Color,
+    val subtitleColor: Color,
+    val seekActive: Color,
+    val seekInactive: Color,
+    val dockBg: Color,
+    val dockInactiveBtn: Color,
+    val menuBg: Color
+)
+
+fun buildExpressiveNowPlayingPalette(
+    albumArtPalette: AlbumArtPalette?,
+    fallbackColorScheme: ColorScheme
+): ExpressiveNowPlayingPalette {
+    val baseColor = albumArtPalette?.vibrant ?: fallbackColorScheme.primary
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(
+        android.graphics.Color.rgb(
+            (baseColor.red * 255f).toInt().coerceIn(0, 255),
+            (baseColor.green * 255f).toInt().coerceIn(0, 255),
+            (baseColor.blue * 255f).toInt().coerceIn(0, 255)
+        ),
+        hsv
+    )
+    val hue = hsv[0]
+    val srcSat = hsv[1]
+    val isNeutralCover = srcSat < 0.08f
+    val richSat = if (isNeutralCover) 0.06f else srcSat.coerceIn(0.42f, 0.82f)
+
+    val bgTop = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf(hue, richSat, if (isNeutralCover) 0.28f else 0.44f)
+        )
+    )
+    val bgBottom = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf(hue, (richSat * 1.05f).coerceAtMost(0.88f), if (isNeutralCover) 0.16f else 0.26f)
+        )
+    )
+    val luminousHighlight = Color(
+        android.graphics.Color.HSVToColor(
+            floatArrayOf(hue, if (isNeutralCover) 0.04f else (richSat * 0.48f).coerceIn(0.24f, 0.48f), 0.96f)
+        )
+    )
+    val pillAccent = lerp(luminousHighlight, Color.White, 0.16f)
+    val onPillAccent = lerp(bgBottom, Color.Black, 0.58f)
+
+    return ExpressiveNowPlayingPalette(
+        bgTop = bgTop,
+        bgBottom = bgBottom,
+        pillAccent = pillAccent,
+        onPillAccent = onPillAccent,
+        titleColor = pillAccent,
+        subtitleColor = Color.White.copy(alpha = 0.86f),
+        seekActive = pillAccent,
+        seekInactive = Color.White.copy(alpha = 0.26f),
+        dockBg = Color.Black.copy(alpha = 0.24f),
+        dockInactiveBtn = Color.White.copy(alpha = 0.15f),
+        menuBg = lerp(bgBottom, Color.Black, 0.25f)
+    )
+}
+

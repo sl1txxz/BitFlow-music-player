@@ -69,11 +69,11 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.SongEntity
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
@@ -81,6 +81,7 @@ import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.SongListItem
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.GoogleSansRoundedWideFontFamily
 import com.example.ui.theme.LocalEchoXExtendedColors
 import kotlinx.coroutines.delay
 import java.util.Calendar
@@ -161,17 +162,40 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item(key = "home_greeting_quote") {
-                GreetingAndQuoteBanner()
-            }
-
             item(key = "home_header") {
+                val greeting = remember {
+                    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                    when (hour) {
+                        in 5..11 -> "Hello! Good Morning"
+                        in 12..16 -> "Hello! Good Afternoon"
+                        in 17..21 -> "Hello! Good Evening"
+                        else -> "Hello! Good Morning"
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.testTag("home_greeting")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = greeting,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Text(
                             text = "ECHOX",
                             style = MaterialTheme.typography.displaySmall,
@@ -204,6 +228,10 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+
+            item(key = "home_quotes_under_echox") {
+                HomeQuotesBanner()
             }
 
             if (uiState.isSyncing) {
@@ -537,19 +565,9 @@ fun HomeScreen(
 }
 
 @Composable
-private fun GreetingAndQuoteBanner(
+private fun HomeQuotesBanner(
     modifier: Modifier = Modifier
 ) {
-    val greeting = remember {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when (hour) {
-            in 5..11 -> "Hello! Good Morning"
-            in 12..16 -> "Hello! Good Afternoon"
-            in 17..21 -> "Hello! Good Evening"
-            else -> "Hello! Good Morning"
-        }
-    }
-
     var quoteIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -563,30 +581,13 @@ private fun GreetingAndQuoteBanner(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
             .fillMaxWidth()
-            .testTag("home_greeting_quote_banner")
+            .testTag("home_quotes_banner")
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = greeting,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
             AnimatedContent(
                 targetState = quoteIndex,
                 transitionSpec = {
@@ -597,9 +598,12 @@ private fun GreetingAndQuoteBanner(
             ) { idx ->
                 Text(
                     text = "“${HOME_CATCHY_QUOTES[idx]}”",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontStyle = FontStyle.Italic,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontFamily = GoogleSansRoundedWideFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    letterSpacing = 0.65.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("home_rotating_quote")

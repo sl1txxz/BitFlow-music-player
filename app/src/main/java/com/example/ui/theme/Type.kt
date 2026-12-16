@@ -29,6 +29,13 @@ val PlayfairDisplayFontFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.Bold)
 )
 
+val GoogleSansRoundedWideFontFamily = FontFamily(
+    Font(R.font.google_sans_flex, FontWeight.Normal),
+    Font(R.font.google_sans_flex, FontWeight.Medium),
+    Font(R.font.google_sans_flex, FontWeight.SemiBold),
+    Font(R.font.google_sans_flex, FontWeight.Bold)
+)
+
 val SonoraTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = OutfitFontFamily,

@@ -155,9 +155,15 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("home_greeting_quote_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_rotating_quote").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_greeting").assertIsDisplayed()
         composeRule.onNodeWithText("ECHOX").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_quotes_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_rotating_quote").assertIsDisplayed()
+
+        val echoxBounds = composeRule.onNodeWithText("ECHOX").fetchSemanticsNode().boundsInRoot
+        val quoteBounds = composeRule.onNodeWithTag("home_quotes_banner").fetchSemanticsNode().boundsInRoot
+        assertTrue("Quotes banner should appear under ECHOX header", quoteBounds.top >= echoxBounds.bottom)
+
         composeRule.onNodeWithTag("home_shuffle_card").assertIsDisplayed()
         composeRule.onNodeWithTag("home_recent_card").assertIsDisplayed()
         composeRule.onNodeWithTag("home_favorites_card").assertIsDisplayed()
@@ -480,8 +486,10 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `expressive now playing look displays scalloped art, serif title, asymmetric controls, and look switcher`() {
-        val song = sampleSong(title = "Serafina", artist = "Bambii")
+    fun `expressive now playing look cycles MD3E artwork shapes on track change and shows album-tinted controls`() {
+        val song1 = sampleSong(id = 1L, title = "Serafina", artist = "Bambii")
+        val song2 = sampleSong(id = 2L, title = "Papercut", artist = "Linkin Park")
+        var currentSong = androidx.compose.runtime.mutableStateOf(song1)
         var selectedLook = NowPlayingLook.EXPRESSIVE
         var toggledPlay = false
 
@@ -490,9 +498,9 @@ class ExampleRobolectricTest {
             SonoraTheme {
                 NowPlayingOverlay(
                     playbackState = PlaybackUiState(
-                        currentSong = song,
-                        queue = listOf(song),
-                        currentIndex = 0,
+                        currentSong = currentSong.value,
+                        queue = listOf(song1, song2),
+                        currentIndex = if (currentSong.value.id == 1L) 0 else 1,
                         isPlaying = false,
                         positionMs = 35_000L,
                         durationMs = 200_000L
@@ -502,7 +510,7 @@ class ExampleRobolectricTest {
                     onNowPlayingLookChange = { selectedLook = it },
                     onCollapse = {},
                     onTogglePlayPause = { toggledPlay = true },
-                    onSkipNext = {},
+                    onSkipNext = { currentSong.value = song2 },
                     onSkipPrevious = {},
                     onSeekTo = {},
                     onToggleShuffle = {},
@@ -517,14 +525,27 @@ class ExampleRobolectricTest {
         }
         composeRule.mainClock.advanceTimeByFrame()
 
-        composeRule.onNodeWithTag("expressive_scallop_artwork").assertIsDisplayed()
+        val initialShape = composeRule.onNodeWithTag("expressive_scallop_artwork")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+        assertEquals("SCALLOP_COOKIE", initialShape)
+
         composeRule.onNodeWithTag("expressive_title").assertIsDisplayed()
         composeRule.onNodeWithText("PLAY").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_play_pause").performClick()
         assertTrue(toggledPlay)
 
         composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
-        composeRule.onNodeWithTag("now_playing_next").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_next").performClick()
+        repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
+
+        val updatedShape = composeRule.onNodeWithTag("expressive_scallop_artwork")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.StateDescription]
+        assertEquals("CLOVER_FOUR_LEAF", updatedShape)
+
         composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_bottom_dock").assertIsDisplayed()
 

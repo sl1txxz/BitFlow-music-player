@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -82,6 +83,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -100,6 +102,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -115,13 +119,11 @@ import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.components.ExpressiveConnectedButtonGroup
-import com.example.ui.components.ScallopFlowerShape
+import com.example.ui.components.Md3ExpressiveArtShapeType
+import com.example.ui.components.Md3ExpressiveMorphShape
 import com.example.ui.components.formatDuration
+import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.ExpressiveMotion
-import com.example.ui.theme.ExpressiveNowPlayingIndigo
-import com.example.ui.theme.ExpressiveNowPlayingIndigoDeep
-import com.example.ui.theme.ExpressiveNowPlayingLime
-import com.example.ui.theme.ExpressiveNowPlayingOnLime
 import com.example.ui.theme.MiniPlayerDefaultBerry
 import com.example.ui.theme.NowPlayingBerryBase
 import com.example.ui.theme.NowPlayingBerryDeep
@@ -132,6 +134,8 @@ import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.NowPlayingPlayIcon
 import com.example.ui.theme.NowPlayingPlaySurface
 import com.example.ui.theme.PlayfairDisplayFontFamily
+import com.example.ui.theme.buildExpressiveNowPlayingPalette
+import com.example.ui.theme.extractAlbumArtPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -351,9 +355,29 @@ fun NowPlayingOverlay(
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
     var extractedTint by remember(song.id) { mutableStateOf(NowPlayingBerryBase) }
+    var albumArtPalette by remember(song.id) { mutableStateOf<AlbumArtPalette?>(null) }
     LaunchedEffect(song.artUri) {
         extractedTint = extractDarkTintFromArt(context, song.artUri) ?: NowPlayingBerryBase
+        albumArtPalette = extractAlbumArtPalette(context, song.artUri)
     }
+
+    // Track song changes to morph Expressive artwork shape across MD3E shapes
+    val md3Shapes = Md3ExpressiveArtShapeType.entries
+    var activeShapeIdx by rememberSaveable { mutableIntStateOf(0) }
+    var previousShapeIdx by rememberSaveable { mutableIntStateOf(0) }
+    var lastTrackedSongKey by rememberSaveable { mutableStateOf("${song.id}:${song.uri}") }
+    val shapeMorphAnim = remember { Animatable(1f) }
+    val currentTrackKey = "${song.id}:${song.uri}"
+    LaunchedEffect(currentTrackKey) {
+        if (currentTrackKey != lastTrackedSongKey) {
+            previousShapeIdx = activeShapeIdx
+            activeShapeIdx = (activeShapeIdx + 1) % md3Shapes.size
+            lastTrackedSongKey = currentTrackKey
+            shapeMorphAnim.snapTo(0f)
+            shapeMorphAnim.animateTo(1f, ExpressiveMotion.spatialSpring())
+        }
+    }
+
     val animatedBaseBg by animateColorAsState(
         targetValue = extractedTint,
         animationSpec = tween(durationMillis = 450),
@@ -366,6 +390,16 @@ fun NowPlayingOverlay(
         alpha = 1f
     )
 
+    val fallbackColorScheme = MaterialTheme.colorScheme
+    val rawExpressivePalette = remember(albumArtPalette, fallbackColorScheme) {
+        buildExpressiveNowPlayingPalette(albumArtPalette, fallbackColorScheme)
+    }
+    val expBgTop by animateColorAsState(rawExpressivePalette.bgTop, tween(480), label = "expBgTop")
+    val expBgBottom by animateColorAsState(rawExpressivePalette.bgBottom, tween(480), label = "expBgBottom")
+    val expPillAccent by animateColorAsState(rawExpressivePalette.pillAccent, tween(480), label = "expPillAccent")
+    val expOnPillAccent by animateColorAsState(rawExpressivePalette.onPillAccent, tween(480), label = "expOnPillAccent")
+    val expMenuBg by animateColorAsState(rawExpressivePalette.menuBg, tween(480), label = "expMenuBg")
+
     val duration = playbackState.durationMs.coerceAtLeast(1L)
     val currentFraction = if (isDragging) {
         dragFraction
@@ -375,19 +409,17 @@ fun NowPlayingOverlay(
 
     val isExpressiveLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE
     val bgBrush = if (isExpressiveLook) {
-        Brush.verticalGradient(
-            colors = listOf(ExpressiveNowPlayingIndigo, ExpressiveNowPlayingIndigoDeep)
-        )
+        Brush.verticalGradient(colors = listOf(expBgTop, expBgBottom))
     } else {
-        Brush.verticalGradient(
-            colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep)
-        )
+        Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
     }
     val topBarButtonBg = if (isExpressiveLook) {
-        Color.Black.copy(alpha = 0.20f)
+        Color.Black.copy(alpha = 0.22f)
     } else {
         NowPlayingControlSurface.copy(alpha = 0.72f)
     }
+    val menuAccentColor = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface
+    val menuOnAccentColor = if (isExpressiveLook) expOnPillAccent else NowPlayingPlayIcon
 
     Box(
         modifier = Modifier
@@ -522,7 +554,7 @@ fun NowPlayingOverlay(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = if (audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f) {
-                            NowPlayingPlaySurface.copy(alpha = 0.28f)
+                            menuAccentColor.copy(alpha = 0.28f)
                         } else {
                             topBarButtonBg
                         },
@@ -545,7 +577,7 @@ fun NowPlayingOverlay(
                     DropdownMenu(
                         expanded = audioMenuExpanded,
                         onDismissRequest = { audioMenuExpanded = false },
-                        containerColor = if (isExpressiveLook) ExpressiveNowPlayingIndigoDeep else NowPlayingDockBackground,
+                        containerColor = if (isExpressiveLook) expMenuBg else NowPlayingDockBackground,
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
                             .widthIn(min = 286.dp, max = 324.dp)
@@ -564,7 +596,7 @@ fun NowPlayingOverlay(
                                     Icon(
                                         imageVector = Icons.Rounded.Tune,
                                         contentDescription = null,
-                                        tint = NowPlayingPlaySurface,
+                                        tint = menuAccentColor,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
@@ -586,13 +618,13 @@ fun NowPlayingOverlay(
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = null,
-                                        tint = if (modified) NowPlayingPlaySurface else Color.White.copy(alpha = 0.35f),
+                                        tint = if (modified) menuAccentColor else Color.White.copy(alpha = 0.35f),
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = "Reset",
-                                        color = if (modified) NowPlayingPlaySurface else Color.White.copy(alpha = 0.35f)
+                                        color = if (modified) menuAccentColor else Color.White.copy(alpha = 0.35f)
                                     )
                                 }
                             }
@@ -608,8 +640,8 @@ fun NowPlayingOverlay(
                                 labelProvider = { it.label },
                                 onSelect = onNowPlayingLookChange,
                                 testTagProvider = { look -> "np_menu_look_${look.name.lowercase()}" },
-                                selectedContainerColor = if (isExpressiveLook) ExpressiveNowPlayingLime else NowPlayingPlaySurface,
-                                selectedContentColor = if (isExpressiveLook) ExpressiveNowPlayingOnLime else NowPlayingPlayIcon,
+                                selectedContainerColor = menuAccentColor,
+                                selectedContentColor = menuOnAccentColor,
                                 unselectedContainerColor = Color.White.copy(alpha = 0.14f),
                                 unselectedContentColor = Color.White
                             )
@@ -629,7 +661,7 @@ fun NowPlayingOverlay(
                                 Icon(
                                     imageVector = Icons.Rounded.Edit,
                                     contentDescription = null,
-                                    tint = NowPlayingPlaySurface,
+                                    tint = menuAccentColor,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
@@ -667,7 +699,7 @@ fun NowPlayingOverlay(
                                         text = String.format(Locale.US, "%.2fx", playbackState.playbackSpeed),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = NowPlayingPlaySurface
+                                        color = menuAccentColor
                                     )
                                 }
                                 Slider(
@@ -678,8 +710,8 @@ fun NowPlayingOverlay(
                                     },
                                     valueRange = 0.5f..2.0f,
                                     colors = SliderDefaults.colors(
-                                        thumbColor = NowPlayingPlaySurface,
-                                        activeTrackColor = NowPlayingPlaySurface,
+                                        thumbColor = menuAccentColor,
+                                        activeTrackColor = menuAccentColor,
                                         inactiveTrackColor = Color.White.copy(alpha = 0.25f)
                                     ),
                                     modifier = Modifier
@@ -713,7 +745,7 @@ fun NowPlayingOverlay(
                                         text = String.format(Locale.US, "%.2fx", playbackState.playbackPitch),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = NowPlayingPlaySurface
+                                        color = menuAccentColor
                                     )
                                 }
                                 Slider(
@@ -724,8 +756,8 @@ fun NowPlayingOverlay(
                                     },
                                     valueRange = 0.5f..2.0f,
                                     colors = SliderDefaults.colors(
-                                        thumbColor = NowPlayingPlaySurface,
-                                        activeTrackColor = NowPlayingPlaySurface,
+                                        thumbColor = menuAccentColor,
+                                        activeTrackColor = menuAccentColor,
                                         inactiveTrackColor = Color.White.copy(alpha = 0.25f)
                                     ),
                                     modifier = Modifier
@@ -756,12 +788,18 @@ fun NowPlayingOverlay(
 
                 if (isExpressiveLook) {
                     val scallopWidth = if (compactHeight) {
-                        minOf(maxWidth * 0.88f, (maxHeight - 170.dp).coerceIn(130.dp, 250.dp) * 1.15f)
+                        minOf(maxWidth * 0.88f, (maxHeight - 170.dp).coerceIn(130.dp, 250.dp) * 1.12f)
                     } else {
-                        minOf(maxWidth * 0.96f, (maxHeight - 235.dp).coerceAtLeast(210.dp) * 1.12f)
+                        minOf(maxWidth * 0.96f, (maxHeight - 235.dp).coerceAtLeast(210.dp) * 1.10f)
                     }
-                    val scallopHeight = scallopWidth * 0.82f
-                    val scallopShape = remember { ScallopFlowerShape(lobes = 10, depthRatio = 0.092f) }
+                    val scallopHeight = scallopWidth * 0.86f
+                    val fromShape = md3Shapes[previousShapeIdx]
+                    val toShape = md3Shapes[activeShapeIdx]
+                    val morphingArtShape = Md3ExpressiveMorphShape(
+                        fromType = fromShape,
+                        toType = toShape,
+                        progress = shapeMorphAnim.value
+                    )
                     val scallopScale by animateFloatAsState(
                         targetValue = if (playbackState.isPlaying) 1f else 0.96f,
                         animationSpec = ExpressiveMotion.bouncySpatialSpring(),
@@ -784,13 +822,14 @@ fun NowPlayingOverlay(
                                     scaleX = scallopScale
                                     scaleY = scallopScale
                                 }
+                                .semantics { stateDescription = toShape.name }
                                 .testTag("expressive_scallop_artwork"),
                             contentAlignment = Alignment.Center
                         ) {
                             AlbumArtwork(
                                 artUri = song.artUri,
                                 contentDescription = "Album cover for ${song.title}",
-                                shape = scallopShape,
+                                shape = morphingArtShape,
                                 iconSize = (scallopHeight * 0.34f).coerceIn(44.dp, 110.dp),
                                 modifier = Modifier.fillMaxSize()
                             )
@@ -805,7 +844,7 @@ fun NowPlayingOverlay(
                             fontWeight = FontWeight.Bold,
                             fontSize = if (compactHeight) 32.sp else 44.sp,
                             lineHeight = if (compactHeight) 36.sp else 48.sp,
-                            color = ExpressiveNowPlayingLime,
+                            color = expPillAccent,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -817,7 +856,7 @@ fun NowPlayingOverlay(
                         Text(
                             text = song.artist,
                             style = MaterialTheme.typography.titleSmall,
-                            color = Color.White.copy(alpha = 0.84f),
+                            color = Color.White.copy(alpha = 0.86f),
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -826,7 +865,7 @@ fun NowPlayingOverlay(
 
                         Spacer(Modifier.height(if (compactHeight) 10.dp else 18.dp))
 
-                        // Asymmetric 2-row controls matching reference photo
+                        // Asymmetric 2-row controls tinted dynamically from album art palette
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -840,7 +879,7 @@ fun NowPlayingOverlay(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = ExpressiveNowPlayingLime,
+                                    color = expPillAccent,
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(buttonSize)
@@ -854,14 +893,14 @@ fun NowPlayingOverlay(
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.Medium,
                                             letterSpacing = 1.5.sp,
-                                            color = ExpressiveNowPlayingOnLime
+                                            color = expOnPillAccent
                                         )
                                     }
                                 }
 
                                 Surface(
                                     shape = CircleShape,
-                                    color = ExpressiveNowPlayingLime,
+                                    color = expPillAccent,
                                     modifier = Modifier
                                         .size(buttonSize)
                                         .clip(CircleShape)
@@ -872,7 +911,7 @@ fun NowPlayingOverlay(
                                         Icon(
                                             imageVector = Icons.Rounded.SkipPrevious,
                                             contentDescription = "Previous track",
-                                            tint = ExpressiveNowPlayingOnLime,
+                                            tint = expOnPillAccent,
                                             modifier = Modifier.size(30.dp)
                                         )
                                     }
@@ -886,7 +925,7 @@ fun NowPlayingOverlay(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = ExpressiveNowPlayingLime,
+                                    color = expPillAccent,
                                     modifier = Modifier
                                         .size(buttonSize)
                                         .clip(CircleShape)
@@ -897,7 +936,7 @@ fun NowPlayingOverlay(
                                         Icon(
                                             imageVector = Icons.Rounded.SkipNext,
                                             contentDescription = "Next track",
-                                            tint = ExpressiveNowPlayingOnLime,
+                                            tint = expOnPillAccent,
                                             modifier = Modifier.size(30.dp)
                                         )
                                     }
@@ -908,8 +947,8 @@ fun NowPlayingOverlay(
                                         progress = currentFraction,
                                         isPlaying = playbackState.isPlaying,
                                         isScrubbing = isDragging,
-                                        activeColor = ExpressiveNowPlayingLime,
-                                        inactiveColor = Color.Black.copy(alpha = 0.28f),
+                                        activeColor = expPillAccent,
+                                        inactiveColor = Color.White.copy(alpha = 0.26f),
                                         onScrubStart = { fraction ->
                                             isDragging = true
                                             dragFraction = fraction
@@ -1084,8 +1123,8 @@ fun NowPlayingOverlay(
             } else {
                 NowPlayingDockBackground.copy(alpha = 0.92f)
             }
-            val dockActiveBg = if (isExpressiveLook) ExpressiveNowPlayingLime else NowPlayingPlaySurface.copy(alpha = 0.28f)
-            val dockActiveIcon = if (isExpressiveLook) ExpressiveNowPlayingOnLime else NowPlayingPlaySurface
+            val dockActiveBg = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface.copy(alpha = 0.28f)
+            val dockActiveIcon = if (isExpressiveLook) expOnPillAccent else NowPlayingPlaySurface
             val dockInactiveBg = if (isExpressiveLook) Color.White.copy(alpha = 0.14f) else NowPlayingDockButton.copy(alpha = 0.85f)
 
             Surface(
