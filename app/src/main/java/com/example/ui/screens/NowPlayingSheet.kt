@@ -3,6 +3,10 @@ package com.example.ui.screens
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -166,13 +170,16 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MiniPlayerBar(
     playbackState: PlaybackUiState,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val song = playbackState.currentSong ?: return
     val context = LocalContext.current
@@ -191,12 +198,43 @@ fun MiniPlayerBar(
         label = "miniPlayerTint"
     )
 
+    val containerSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_${song.id}"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                enter = fadeIn(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)),
+                exit = fadeOut(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)),
+                boundsTransform = BoundsTransform { _, _ ->
+                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = BoundsTransform { _, _ ->
+                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = miniBarColor,
         shadowElevation = 8.dp,
         modifier = modifier
             .fillMaxWidth()
+            .then(containerSharedModifier)
             .clip(RoundedCornerShape(20.dp))
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar")
@@ -213,7 +251,9 @@ fun MiniPlayerBar(
                     contentDescription = song.title,
                     shape = RoundedCornerShape(10.dp),
                     iconSize = 22.dp,
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier
+                        .size(44.dp)
+                        .then(artworkSharedModifier)
                 )
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -362,13 +402,15 @@ fun MiniPlayerBar(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun NowPlayingOverlay(
     playbackState: PlaybackUiState,
     favoriteSong: Boolean,
     lyricsState: LyricsUiState = LyricsUiState(),
     isExpanded: Boolean = true,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
     albumArtScale: Float = 1.0f,
@@ -412,6 +454,36 @@ fun NowPlayingOverlay(
     val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
     var showLyricsPanel by rememberSaveable { mutableStateOf(false) }
+
+    val containerSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_${song.id}"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                enter = fadeIn(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)),
+                exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)),
+                boundsTransform = BoundsTransform { _, _ ->
+                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
+
+    val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = BoundsTransform { _, _ ->
+                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
 
     val dismissDragY = remember { Animatable(0f) }
     var containerHeightPx by remember { mutableFloatStateOf(0f) }
@@ -546,6 +618,7 @@ fun NowPlayingOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .then(containerSharedModifier)
             .onSizeChanged { containerHeightPx = it.height.toFloat() }
             .draggable(
                 orientation = Orientation.Vertical,
@@ -561,7 +634,7 @@ fun NowPlayingOverlay(
                         scope.launch {
                             dismissDragY.animateTo(
                                 targetValue = 0f,
-                                animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
+                                animationSpec = ExpressiveMotion.miniBounceSpring(reducedMotion)
                             )
                         }
                     }
@@ -885,6 +958,8 @@ fun NowPlayingOverlay(
                         lyricsPlacement = lyricsPlacement,
                         lyricsAlignment = lyricsAlignment,
                         audioMenuActive = audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
                         onCollapse = onCollapse,
                         onOpenLyrics = { showLyricsPanel = true },
                         onOpenQueue = { showQueueSheet = true },
@@ -1164,6 +1239,7 @@ fun NowPlayingOverlay(
                             modifier = Modifier
                                 .size(squareSize)
                                 .aspectRatio(1f)
+                                .then(artworkSharedModifier)
                                 .graphicsLayer {
                                     scaleX = squarePlayScale
                                     scaleY = squarePlayScale
@@ -1348,6 +1424,7 @@ fun NowPlayingOverlay(
                             shadowElevation = if (playbackState.isPlaying) 18.dp else 8.dp,
                             modifier = Modifier
                                 .size(artSize)
+                                .then(artworkSharedModifier)
                                 .graphicsLayer {
                                     scaleX = artScale
                                     scaleY = artScale

@@ -2,7 +2,15 @@ package com.example
 
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +55,7 @@ import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyricsScreen
+import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.theme.AlbumArtPalette
@@ -747,9 +756,13 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `expressive motion springs use non-bouncy damping ratio`() {
-        assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.spatialSpring<Float>().dampingRatio, 0.001f)
-        assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.bouncySpatialSpring<Float>().dampingRatio, 0.001f)
+    fun `expressive motion springs use restrained mini-bounce for spatial motion and non-bouncy effects`() {
+        val spatialDamping = ExpressiveMotion.spatialSpring<Float>().dampingRatio
+        val bouncyDamping = ExpressiveMotion.bouncySpatialSpring<Float>().dampingRatio
+        val expandSpec = ExpressiveMotion.expressiveExpandSpring<Float>(reducedMotion = false) as SpringSpec<Float>
+        assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $spatialDamping", spatialDamping in 0.75f..0.88f)
+        assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $bouncyDamping", bouncyDamping in 0.75f..0.88f)
+        assertTrue("Expected subtle expand damping in 0.75..0.88, was ${expandSpec.dampingRatio}", expandSpec.dampingRatio in 0.75f..0.88f)
         assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.fastEffectsSpring<Float>().dampingRatio, 0.001f)
     }
 
@@ -1299,5 +1312,86 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Favorite").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Test
+    fun `mini player expands cleanly into now playing overlay and reverses back on collapse`() {
+        val song = sampleSong(id = 777L, title = "Starlight", artist = "Muse")
+        val expanded = mutableStateOf(false)
+
+        composeRule.setContent {
+            SonoraTheme {
+                SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AnimatedVisibility(
+                            visible = !expanded.value,
+                            enter = fadeIn(ExpressiveMotion.snappyTween(180)),
+                            exit = fadeOut(ExpressiveMotion.snappyTween(140))
+                        ) {
+                            MiniPlayerBar(
+                                playbackState = PlaybackUiState(
+                                    currentSong = song,
+                                    queue = listOf(song),
+                                    currentIndex = 0,
+                                    isPlaying = true,
+                                    positionMs = 10_000L,
+                                    durationMs = 200_000L
+                                ),
+                                onExpand = { expanded.value = true },
+                                onTogglePlayPause = {},
+                                onSkipNext = {},
+                                sharedTransitionScope = this@SharedTransitionLayout,
+                                animatedVisibilityScope = this@AnimatedVisibility
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = expanded.value,
+                            enter = fadeIn(ExpressiveMotion.snappyTween(180)),
+                            exit = fadeOut(ExpressiveMotion.snappyTween(150))
+                        ) {
+                            NowPlayingOverlay(
+                                isExpanded = expanded.value,
+                                sharedTransitionScope = this@SharedTransitionLayout,
+                                animatedVisibilityScope = this@AnimatedVisibility,
+                                playbackState = PlaybackUiState(
+                                    currentSong = song,
+                                    queue = listOf(song),
+                                    currentIndex = 0,
+                                    isPlaying = true,
+                                    positionMs = 10_000L,
+                                    durationMs = 200_000L
+                                ),
+                                favoriteSong = false,
+                                nowPlayingLook = NowPlayingLook.EXPRESSIVE,
+                                onCollapse = { expanded.value = false },
+                                onTogglePlayPause = {},
+                                onSkipNext = {},
+                                onSkipPrevious = {},
+                                onSeekTo = {},
+                                onToggleShuffle = {},
+                                onCycleRepeat = {},
+                                onToggleFavorite = {},
+                                onSpeedChange = {},
+                                onPitchChange = {},
+                                onResetAudioParams = {},
+                                onSelectQueueIndex = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_square_artwork").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("now_playing_collapse").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed()
     }
 }

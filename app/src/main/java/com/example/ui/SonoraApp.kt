@@ -4,8 +4,10 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -18,8 +20,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,7 +81,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -182,6 +183,7 @@ internal val topLevelDestinations = listOf(
     )
 )
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SonoraApp(viewModel: MusicViewModel) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -269,19 +271,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
         }
 
         val reducedMotion = rememberReducedMotion()
-        val miniBarAlpha by animateFloatAsState(
-            targetValue = if (nowPlayingExpanded) 0f else 1f,
-            animationSpec = ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion),
-            label = "miniPlayerAlpha"
-        )
-        val miniBarScale by animateFloatAsState(
-            targetValue = if (nowPlayingExpanded) 0.96f else 1f,
-            animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion),
-            label = "miniPlayerScale"
-        )
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useRail = maxWidth >= 600.dp
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val useRail = maxWidth >= 600.dp
             val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val contentBottomPadding = if (useRail) {
                 navBarBottomInset + if (hasMiniPlayer) 96.dp else 16.dp
@@ -318,13 +311,33 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         ) {
                             topLevelDestinations.forEach { dest ->
                                 val selected = isTopLevelSelected(currentRoute, dest.route)
+                                val railIconBounce = remember { Animatable(1f) }
+                                LaunchedEffect(selected) {
+                                    if (selected && !reducedMotion) {
+                                        railIconBounce.snapTo(0.88f)
+                                        railIconBounce.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = ExpressiveMotion.miniBounceSpring(
+                                                reducedMotion = false,
+                                                stiffness = 560f,
+                                                dampingRatio = 0.68f
+                                            )
+                                        )
+                                    } else {
+                                        railIconBounce.snapTo(1f)
+                                    }
+                                }
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { navigateTopLevel(dest.route) },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = dest.label
+                                            contentDescription = dest.label,
+                                            modifier = Modifier.graphicsLayer {
+                                                scaleX = railIconBounce.value
+                                                scaleY = railIconBounce.value
+                                            }
                                         )
                                     },
                                     label = { Text(dest.label) },
@@ -346,6 +359,85 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         NavHost(
                             navController = navController,
                             startDestination = SonoraRoutes.ROUTE_HOME,
+                            enterTransition = {
+                                val fromOrder = tabOrderForRoute(initialState.destination.route)
+                                val toOrder = tabOrderForRoute(targetState.destination.route)
+                                when {
+                                    reducedMotion -> fadeIn(snap())
+                                    fromOrder != null && toOrder != null && fromOrder != toOrder -> {
+                                        val dir = if (toOrder > fromOrder) 1 else -1
+                                        slideInHorizontally(
+                                            animationSpec = ExpressiveMotion.miniBounceSpring(
+                                                reducedMotion = false,
+                                                stiffness = 500f,
+                                                dampingRatio = 0.80f
+                                            ),
+                                            initialOffsetX = { fullWidth -> (fullWidth * 0.08f * dir).toInt() }
+                                        ) + scaleIn(
+                                            initialScale = 0.97f,
+                                            animationSpec = ExpressiveMotion.miniBounceSpring(
+                                                reducedMotion = false,
+                                                stiffness = 520f,
+                                                dampingRatio = 0.80f
+                                            )
+                                        ) + fadeIn(ExpressiveMotion.snappyTween(180))
+                                    }
+                                    else -> {
+                                        slideInHorizontally(
+                                            animationSpec = ExpressiveMotion.miniBounceSpring(
+                                                reducedMotion = false,
+                                                stiffness = 460f,
+                                                dampingRatio = 0.82f
+                                            ),
+                                            initialOffsetX = { fullWidth -> (fullWidth * 0.14f).toInt() }
+                                        ) + fadeIn(ExpressiveMotion.snappyTween(200))
+                                    }
+                                }
+                            },
+                            exitTransition = {
+                                val fromOrder = tabOrderForRoute(initialState.destination.route)
+                                val toOrder = tabOrderForRoute(targetState.destination.route)
+                                when {
+                                    reducedMotion -> fadeOut(snap())
+                                    fromOrder != null && toOrder != null && fromOrder != toOrder -> {
+                                        val dir = if (toOrder > fromOrder) 1 else -1
+                                        slideOutHorizontally(
+                                            animationSpec = ExpressiveMotion.snappyTween(170),
+                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.06f * dir).toInt() }
+                                        ) + scaleOut(
+                                            targetScale = 0.98f,
+                                            animationSpec = ExpressiveMotion.snappyTween(170)
+                                        ) + fadeOut(ExpressiveMotion.snappyTween(140))
+                                    }
+                                    else -> {
+                                        slideOutHorizontally(
+                                            animationSpec = ExpressiveMotion.snappyTween(180),
+                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.08f).toInt() }
+                                        ) + fadeOut(ExpressiveMotion.snappyTween(150))
+                                    }
+                                }
+                            },
+                            popEnterTransition = {
+                                if (reducedMotion) fadeIn(snap())
+                                else slideInHorizontally(
+                                    animationSpec = ExpressiveMotion.miniBounceSpring(
+                                        reducedMotion = false,
+                                        stiffness = 460f,
+                                        dampingRatio = 0.82f
+                                    ),
+                                    initialOffsetX = { fullWidth -> (-fullWidth * 0.08f).toInt() }
+                                ) + fadeIn(ExpressiveMotion.snappyTween(190))
+                            },
+                            popExitTransition = {
+                                if (reducedMotion) fadeOut(snap())
+                                else slideOutHorizontally(
+                                    animationSpec = ExpressiveMotion.snappyTween(180),
+                                    targetOffsetX = { fullWidth -> (fullWidth * 0.12f).toInt() }
+                                ) + scaleOut(
+                                    targetScale = 0.97f,
+                                    animationSpec = ExpressiveMotion.snappyTween(160)
+                                ) + fadeOut(ExpressiveMotion.snappyTween(150))
+                            },
                             modifier = Modifier.fillMaxSize()
                         ) {
                             composable(SonoraRoutes.ROUTE_HOME) {
@@ -569,7 +661,11 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)) +
                                         expandVertically(
                                             expandFrom = Alignment.Bottom,
-                                            animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)
+                                            animationSpec = ExpressiveMotion.miniBounceSpring(
+                                                reducedMotion = reducedMotion,
+                                                stiffness = 460f,
+                                                dampingRatio = 0.82f
+                                            )
                                         ),
                                     exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)) +
                                         shrinkVertically(
@@ -577,17 +673,22 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                             animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
                                         )
                                 ) {
-                                    MiniPlayerBar(
-                                        playbackState = playbackState,
-                                        onExpand = { nowPlayingExpanded = true },
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipNext = viewModel::skipNext,
-                                        modifier = Modifier.graphicsLayer {
-                                            alpha = miniBarAlpha
-                                            scaleX = miniBarScale
-                                            scaleY = miniBarScale
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = !nowPlayingExpanded,
+                                            enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)),
+                                            exit = fadeOut(ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion))
+                                        ) {
+                                            MiniPlayerBar(
+                                                playbackState = playbackState,
+                                                onExpand = { nowPlayingExpanded = true },
+                                                onTogglePlayPause = viewModel::togglePlayPause,
+                                                onSkipNext = viewModel::skipNext,
+                                                sharedTransitionScope = this@SharedTransitionLayout,
+                                                animatedVisibilityScope = this@AnimatedVisibility
+                                            )
                                         }
-                                    )
+                                    }
                                 }
 
                                 SonoraBottomNavigationBar(
@@ -595,22 +696,25 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onNavigate = navigateTopLevel
                                 )
                             }
-                        } else if (hasMiniPlayer) {
-                            MiniPlayerBar(
-                                playbackState = playbackState,
-                                onExpand = { nowPlayingExpanded = true },
-                                onTogglePlayPause = viewModel::togglePlayPause,
-                                onSkipNext = viewModel::skipNext,
+                        } else {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = hasMiniPlayer && !nowPlayingExpanded,
+                                enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)),
+                                exit = fadeOut(ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion)),
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(horizontal = 20.dp, vertical = 12.dp)
                                     .navigationBarsPadding()
-                                    .graphicsLayer {
-                                        alpha = miniBarAlpha
-                                        scaleX = miniBarScale
-                                        scaleY = miniBarScale
-                                    }
-                            )
+                            ) {
+                                MiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onExpand = { nowPlayingExpanded = true },
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    sharedTransitionScope = this@SharedTransitionLayout,
+                                    animatedVisibilityScope = this@AnimatedVisibility
+                                )
+                            }
                         }
                     }
                 }
@@ -619,7 +723,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
             // Smooth dark gradient backdrop veil blending transition from Mini-Player into Now Playing
             AnimatedVisibility(
                 visible = nowPlayingExpanded && playbackState.currentSong != null,
-                enter = fadeIn(ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion)),
+                enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
                 exit = fadeOut(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion))
             ) {
                 Box(
@@ -629,29 +733,11 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 )
             }
 
-            // Full-screen Now Playing modal overlay (with integrated Lyrics & 3-dots Speed/Pitch)
+            // Full-screen Now Playing modal overlay expanding directly from Mini-Player via SharedTransitionLayout
             AnimatedVisibility(
                 visible = nowPlayingExpanded && playbackState.currentSong != null,
-                enter = slideInVertically(
-                    animationSpec = ExpressiveMotion.snappyTween(260, reducedMotion = reducedMotion),
-                    initialOffsetY = { fullHeight -> (fullHeight * 0.22f).toInt() }
-                ) + scaleIn(
-                    initialScale = 0.94f,
-                    transformOrigin = TransformOrigin(0.5f, 0.92f),
-                    animationSpec = ExpressiveMotion.snappyTween(260, reducedMotion = reducedMotion)
-                ) + fadeIn(
-                    animationSpec = ExpressiveMotion.snappyTween(190, reducedMotion = reducedMotion)
-                ),
-                exit = slideOutVertically(
-                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
-                    targetOffsetY = { fullHeight -> (fullHeight * 0.24f).toInt() }
-                ) + scaleOut(
-                    targetScale = 0.94f,
-                    transformOrigin = TransformOrigin(0.5f, 0.92f),
-                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)
-                ) + fadeOut(
-                    animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
-                )
+                enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)),
+                exit = fadeOut(ExpressiveMotion.snappyTween(170, reducedMotion = reducedMotion))
             ) {
                 val activeSong = playbackState.currentSong
                 val isFavorite = activeSong?.let { s ->
@@ -660,6 +746,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
 
                 NowPlayingOverlay(
                     isExpanded = nowPlayingExpanded,
+                    sharedTransitionScope = this@SharedTransitionLayout,
+                    animatedVisibilityScope = this@AnimatedVisibility,
                     playbackState = playbackState,
                     favoriteSong = isFavorite,
                     lyricsState = lyricsState,
@@ -772,6 +860,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onDismiss = { songToEditMetadata = null }
                 )
             }
+            }
         }
     }
 }
@@ -804,8 +893,8 @@ internal fun SonoraBottomNavigationBar(
         snap<Float>()
     } else {
         spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.78f,
+            stiffness = 460f
         )
     }
 
@@ -877,10 +966,26 @@ internal fun SonoraBottomNavigationBar(
                     val interactionSource = remember { MutableInteractionSource() }
                     val pressed by interactionSource.collectIsPressedAsState()
                     val pressScale by animateFloatAsState(
-                        targetValue = if (pressed) 0.96f else 1f,
+                        targetValue = if (pressed) 0.94f else 1f,
                         animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                         label = "floatingNavItemScale"
                     )
+                    val iconBounce = remember { Animatable(1f) }
+                    LaunchedEffect(selected) {
+                        if (selected && !reducedMotion) {
+                            iconBounce.snapTo(0.88f)
+                            iconBounce.animateTo(
+                                targetValue = 1f,
+                                animationSpec = ExpressiveMotion.miniBounceSpring(
+                                    reducedMotion = false,
+                                    stiffness = 560f,
+                                    dampingRatio = 0.68f
+                                )
+                            )
+                        } else {
+                            iconBounce.snapTo(1f)
+                        }
+                    }
                     val contentColor by animateColorAsState(
                         targetValue = if (selected) activeContentColor else inactiveContentColor,
                         animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion),
@@ -888,7 +993,11 @@ internal fun SonoraBottomNavigationBar(
                     )
                     val horizontalPad by animateDpAsState(
                         targetValue = if (selected) 20.dp else 18.dp,
-                        animationSpec = ExpressiveMotion.snappyTween(240, reducedMotion = reducedMotion),
+                        animationSpec = ExpressiveMotion.miniBounceSpring(
+                            reducedMotion = reducedMotion,
+                            stiffness = 520f,
+                            dampingRatio = 0.82f
+                        ),
                         label = "floatingNavItemPad"
                     )
 
@@ -918,21 +1027,30 @@ internal fun SonoraBottomNavigationBar(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                 contentDescription = dest.label,
                                 tint = contentColor,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconBounce.value
+                                        scaleY = iconBounce.value
+                                    }
                             )
                             AnimatedVisibility(
                                 visible = selected,
                                 enter = expandHorizontally(
                                     expandFrom = Alignment.Start,
-                                    animationSpec = ExpressiveMotion.snappyTween(240, reducedMotion = reducedMotion)
+                                    animationSpec = ExpressiveMotion.miniBounceSpring(
+                                        reducedMotion = reducedMotion,
+                                        stiffness = 520f,
+                                        dampingRatio = 0.82f
+                                    )
                                 ) + fadeIn(
                                     ExpressiveMotion.snappyTween(190, delayMs = 40, reducedMotion = reducedMotion)
                                 ),
                                 exit = shrinkHorizontally(
                                     shrinkTowards = Alignment.Start,
-                                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)
+                                    animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)
                                 ) + fadeOut(
-                                    ExpressiveMotion.snappyTween(130, reducedMotion = reducedMotion)
+                                    ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)
                                 )
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -952,6 +1070,15 @@ internal fun SonoraBottomNavigationBar(
                 }
             }
         }
+    }
+}
+
+private fun tabOrderForRoute(route: String?): Int? {
+    return when (route) {
+        SonoraRoutes.ROUTE_HOME -> 0
+        SonoraRoutes.ROUTE_SEARCH -> 1
+        SonoraRoutes.ROUTE_LIBRARY -> 2
+        else -> null
     }
 }
 

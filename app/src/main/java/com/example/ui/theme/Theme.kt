@@ -5,8 +5,8 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.snap
@@ -100,15 +100,21 @@ private val SonoraLightColorScheme = lightColorScheme(
 
 /**
  * Material 3 Expressive physics-driven spring motion specs aligned with m3.material.io.
+ * Uses restrained mini-bounce damping (0.78f–0.84f) for spatial movement and crisp
+ * non-bouncy springs/tweens for opacity and color effects.
  */
 object ExpressiveMotion {
+    const val MINI_BOUNCE_DAMPING = 0.80f
+    const val TACTILE_BOUNCE_DAMPING = 0.78f
+    const val EXPAND_BOUNCE_DAMPING = 0.82f
+
     fun <T> spatialSpring() = spring<T>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
+        dampingRatio = MINI_BOUNCE_DAMPING,
         stiffness = Spring.StiffnessMediumLow
     )
 
     fun <T> bouncySpatialSpring() = spring<T>(
-        dampingRatio = Spring.DampingRatioNoBouncy,
+        dampingRatio = MINI_BOUNCE_DAMPING,
         stiffness = Spring.StiffnessMedium
     )
 
@@ -116,6 +122,24 @@ object ExpressiveMotion {
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium
     )
+
+    fun <T> miniBounceSpring(
+        reducedMotion: Boolean = false,
+        stiffness: Float = Spring.StiffnessMedium,
+        dampingRatio: Float = MINI_BOUNCE_DAMPING
+    ): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = dampingRatio,
+            stiffness = stiffness
+        )
+
+    fun <T> expressiveExpandSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = EXPAND_BOUNCE_DAMPING,
+            stiffness = 430f
+        )
 
     fun <T> snappyTween(
         durationMs: Int = 220,
@@ -127,17 +151,17 @@ object ExpressiveMotion {
         easing = FastOutSlowInEasing
     )
 
-    fun <T> tactileSpring(reducedMotion: Boolean = false): AnimationSpec<T> =
+    fun <T> tactileSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 1200f
+            dampingRatio = TACTILE_BOUNCE_DAMPING,
+            stiffness = 950f
         )
 
-    fun <T> snappySpatialSpec(reducedMotion: Boolean = false): AnimationSpec<T> =
+    fun <T> snappySpatialSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
+            dampingRatio = EXPAND_BOUNCE_DAMPING,
             stiffness = Spring.StiffnessMedium
         )
 }

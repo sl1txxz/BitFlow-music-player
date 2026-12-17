@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -90,7 +94,7 @@ private val ExpressivePlusNeutralMistBottom = Color(0xFFD2C1C3)
 private val ExpressivePlusNoteTint = Color(0xFF9F9092)
 private val ExpressivePlusDarkIcon = Color(0xFF0E0E11)
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun ExpressivePlusNowPlayingContent(
     song: SongEntity,
@@ -112,6 +116,8 @@ internal fun ExpressivePlusNowPlayingContent(
     lyricsPlacement: NowPlayingLyricsPlacement,
     lyricsAlignment: NowPlayingControlsAlignment,
     audioMenuActive: Boolean,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onCollapse: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -131,6 +137,20 @@ internal fun ExpressivePlusNowPlayingContent(
     val context = LocalContext.current
     val normalizedScale = liveArtScale.coerceIn(0.55f, 1.15f)
     val safeAlpha = controlsAlpha.coerceIn(0.15f, 1.0f)
+
+    val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = BoundsTransform { _, _ ->
+                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
 
     MaterialTheme(
         colorScheme = MaterialTheme.colorScheme,
@@ -177,6 +197,7 @@ internal fun ExpressivePlusNowPlayingContent(
                 .fillMaxWidth()
                 .padding(top = artTopPad, start = artHorizontalPad, end = artHorizontalPad)
                 .height(artHeight)
+                .then(artworkSharedModifier)
                 .clip(RoundedCornerShape(artCorner))
                 .pinchToResizeArtwork(
                     currentScale = { liveArtScale },
