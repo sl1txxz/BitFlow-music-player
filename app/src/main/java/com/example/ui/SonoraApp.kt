@@ -4,23 +4,51 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -30,31 +58,44 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.NowPlayingBerryDeep
+import com.example.ui.theme.rememberReducedMotion
 import com.example.widget.EchoXWidgetProvider
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -227,36 +268,37 @@ fun SonoraApp(viewModel: MusicViewModel) {
             }
         }
 
+        val reducedMotion = rememberReducedMotion()
+        val miniBarAlpha by animateFloatAsState(
+            targetValue = if (nowPlayingExpanded) 0f else 1f,
+            animationSpec = ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion),
+            label = "miniPlayerAlpha"
+        )
+        val miniBarScale by animateFloatAsState(
+            targetValue = if (nowPlayingExpanded) 0.96f else 1f,
+            animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion),
+            label = "miniPlayerScale"
+        )
+
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useRail = maxWidth >= 600.dp
+            val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val contentBottomPadding = if (useRail) {
+                navBarBottomInset + if (hasMiniPlayer) 96.dp else 16.dp
+            } else {
+                navBarBottomInset + 92.dp + if (hasMiniPlayer) 84.dp else 0.dp
+            }
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.safeDrawing.only(
+                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                ),
                 snackbarHost = {
                     SnackbarHost(
                         hostState = snackbarHostState,
-                        modifier = Modifier.padding(bottom = miniPlayerHeightDp)
+                        modifier = Modifier.padding(bottom = contentBottomPadding)
                     )
-                },
-                bottomBar = {
-                    if (!useRail) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            if (hasMiniPlayer) {
-                                MiniPlayerBar(
-                                    playbackState = playbackState,
-                                    onExpand = { nowPlayingExpanded = true },
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSkipNext = viewModel::skipNext,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                )
-                            }
-                            SonoraBottomNavigationBar(
-                                currentRoute = currentRoute,
-                                onNavigate = navigateTopLevel
-                            )
-                        }
-                    }
                 }
             ) { innerPadding ->
                 Row(
@@ -264,7 +306,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         .fillMaxSize()
                         .padding(
                             top = innerPadding.calculateTopPadding(),
-                            bottom = if (useRail) 0.dp else innerPadding.calculateBottomPadding()
+                            bottom = 0.dp
                         )
                 ) {
                     if (useRail) {
@@ -300,7 +342,6 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        val contentBottomPadding = if (useRail && hasMiniPlayer) 88.dp else 8.dp
 
                         NavHost(
                             navController = navController,
@@ -513,7 +554,48 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             }
                         }
 
-                        if (useRail && hasMiniPlayer) {
+                        if (!useRail) {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                AnimatedVisibility(
+                                    visible = hasMiniPlayer,
+                                    enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)) +
+                                        expandVertically(
+                                            expandFrom = Alignment.Bottom,
+                                            animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)
+                                        ),
+                                    exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)) +
+                                        shrinkVertically(
+                                            shrinkTowards = Alignment.Bottom,
+                                            animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
+                                        )
+                                ) {
+                                    MiniPlayerBar(
+                                        playbackState = playbackState,
+                                        onExpand = { nowPlayingExpanded = true },
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipNext = viewModel::skipNext,
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = miniBarAlpha
+                                            scaleX = miniBarScale
+                                            scaleY = miniBarScale
+                                        }
+                                    )
+                                }
+
+                                SonoraBottomNavigationBar(
+                                    currentRoute = currentRoute,
+                                    onNavigate = navigateTopLevel
+                                )
+                            }
+                        } else if (hasMiniPlayer) {
                             MiniPlayerBar(
                                 playbackState = playbackState,
                                 onExpand = { nowPlayingExpanded = true },
@@ -523,17 +605,53 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     .align(Alignment.BottomCenter)
                                     .padding(horizontal = 20.dp, vertical = 12.dp)
                                     .navigationBarsPadding()
+                                    .graphicsLayer {
+                                        alpha = miniBarAlpha
+                                        scaleX = miniBarScale
+                                        scaleY = miniBarScale
+                                    }
                             )
                         }
                     }
                 }
             }
 
+            // Smooth dark gradient backdrop veil blending transition from Mini-Player into Now Playing
+            AnimatedVisibility(
+                visible = nowPlayingExpanded && playbackState.currentSong != null,
+                enter = fadeIn(ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion)),
+                exit = fadeOut(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(NowPlayingBerryDeep.copy(alpha = 0.72f))
+                )
+            }
+
             // Full-screen Now Playing modal overlay (with integrated Lyrics & 3-dots Speed/Pitch)
             AnimatedVisibility(
                 visible = nowPlayingExpanded && playbackState.currentSong != null,
-                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut()
+                enter = slideInVertically(
+                    animationSpec = ExpressiveMotion.snappyTween(260, reducedMotion = reducedMotion),
+                    initialOffsetY = { fullHeight -> (fullHeight * 0.22f).toInt() }
+                ) + scaleIn(
+                    initialScale = 0.94f,
+                    transformOrigin = TransformOrigin(0.5f, 0.92f),
+                    animationSpec = ExpressiveMotion.snappyTween(260, reducedMotion = reducedMotion)
+                ) + fadeIn(
+                    animationSpec = ExpressiveMotion.snappyTween(190, reducedMotion = reducedMotion)
+                ),
+                exit = slideOutVertically(
+                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
+                    targetOffsetY = { fullHeight -> (fullHeight * 0.24f).toInt() }
+                ) + scaleOut(
+                    targetScale = 0.94f,
+                    transformOrigin = TransformOrigin(0.5f, 0.92f),
+                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)
+                ) + fadeOut(
+                    animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
+                )
             ) {
                 val activeSong = playbackState.currentSong
                 val isFavorite = activeSong?.let { s ->
@@ -541,6 +659,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 } ?: false
 
                 NowPlayingOverlay(
+                    isExpanded = nowPlayingExpanded,
                     playbackState = playbackState,
                     favoriteSong = isFavorite,
                     lyricsState = lyricsState,
@@ -556,6 +675,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onButtonOrderChange = viewModel::setButtonOrder,
                     controlsAlpha = uiState.controlsAlpha,
                     onControlsAlphaChange = viewModel::setControlsAlpha,
+                    lyricsPlacement = uiState.lyricsPlacement,
+                    onLyricsPlacementChange = viewModel::setLyricsPlacement,
+                    lyricsAlignment = uiState.lyricsAlignment,
+                    onLyricsAlignmentChange = viewModel::setLyricsAlignment,
                     onResetLayoutCustomization = viewModel::resetNowPlayingCustomization,
                     onCollapse = { nowPlayingExpanded = false },
                     onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
@@ -599,6 +722,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onControlsAlignmentChange = viewModel::setControlsAlignment,
                     onButtonOrderChange = viewModel::setButtonOrder,
                     onControlsAlphaChange = viewModel::setControlsAlpha,
+                    onLyricsPlacementChange = viewModel::setLyricsPlacement,
+                    onLyricsAlignmentChange = viewModel::setLyricsAlignment,
                     onResetPlayerLayout = viewModel::resetNowPlayingCustomization,
                     onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
                     onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
@@ -654,32 +779,178 @@ fun SonoraApp(viewModel: MusicViewModel) {
 @Composable
 internal fun SonoraBottomNavigationBar(
     currentRoute: String?,
-    onNavigate: (String) -> Unit
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer
+    val reducedMotion = rememberReducedMotion()
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+
+    val selectedIndex = topLevelDestinations.indexOfFirst {
+        isTopLevelSelected(currentRoute, it.route)
+    }.coerceAtLeast(0)
+
+    val itemBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
+    val targetBounds = itemBounds[selectedIndex]
+    var hasMeasuredOnce by remember { mutableStateOf(false) }
+
+    LaunchedEffect(targetBounds != null) {
+        if (targetBounds != null && !hasMeasuredOnce) {
+            hasMeasuredOnce = true
+        }
+    }
+
+    val indicatorSpec = if (!hasMeasuredOnce || reducedMotion) {
+        snap<Float>()
+    } else {
+        spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        )
+    }
+
+    val indicatorOffsetX by animateFloatAsState(
+        targetValue = targetBounds?.first ?: 0f,
+        animationSpec = indicatorSpec,
+        label = "floatingNavIndicatorX"
+    )
+    val indicatorWidthPx by animateFloatAsState(
+        targetValue = targetBounds?.second ?: 0f,
+        animationSpec = indicatorSpec,
+        label = "floatingNavIndicatorW"
+    )
+
+    LaunchedEffect(selectedIndex, targetBounds) {
+        if (targetBounds != null && scrollState.maxValue > 0) {
+            val targetCenter = targetBounds.first + targetBounds.second / 2f
+            val viewportWidth = scrollState.viewportSize.toFloat()
+            if (viewportWidth > 0f) {
+                val desiredScroll = (targetCenter - viewportWidth / 2f)
+                    .roundToInt()
+                    .coerceIn(0, scrollState.maxValue)
+                if (reducedMotion) scrollState.scrollTo(desiredScroll)
+                else scrollState.animateScrollTo(desiredScroll)
+            }
+        }
+    }
+
+    val capsuleBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val activePillColor = MaterialTheme.colorScheme.secondaryContainer
+    val activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+
+    Surface(
+        shape = CircleShape,
+        color = capsuleBg,
+        shadowElevation = 12.dp,
+        tonalElevation = 4.dp,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .height(64.dp)
+            .testTag("floating_bottom_nav")
     ) {
-        topLevelDestinations.forEach { dest ->
-            val selected = isTopLevelSelected(currentRoute, dest.route)
-            NavigationBarItem(
-                selected = selected,
-                onClick = { onNavigate(dest.route) },
-                icon = {
-                    Icon(
-                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label
+        Box(
+            modifier = Modifier
+                .horizontalScroll(scrollState)
+                .padding(6.dp)
+                .testTag("floating_bottom_nav_scroller"),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (targetBounds != null && indicatorWidthPx > 0f) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(indicatorOffsetX.roundToInt(), 0) }
+                        .width(with(density) { indicatorWidthPx.toDp() })
+                        .height(52.dp)
+                        .clip(CircleShape)
+                        .background(activePillColor)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                topLevelDestinations.forEachIndexed { index, dest ->
+                    val selected = index == selectedIndex
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val pressed by interactionSource.collectIsPressedAsState()
+                    val pressScale by animateFloatAsState(
+                        targetValue = if (pressed) 0.96f else 1f,
+                        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
+                        label = "floatingNavItemScale"
                     )
-                },
-                label = { Text(dest.label, maxLines = 1) },
-                colors = NavigationBarItemDefaults.colors(
-                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                ),
-                modifier = Modifier.testTag(dest.testTag)
-            )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (selected) activeContentColor else inactiveContentColor,
+                        animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion),
+                        label = "floatingNavItemColor"
+                    )
+                    val horizontalPad by animateDpAsState(
+                        targetValue = if (selected) 20.dp else 18.dp,
+                        animationSpec = ExpressiveMotion.snappyTween(240, reducedMotion = reducedMotion),
+                        label = "floatingNavItemPad"
+                    )
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(52.dp)
+                            .onGloballyPositioned { coords ->
+                                itemBounds[index] = coords.positionInParent().x to coords.size.width.toFloat()
+                            }
+                            .graphicsLayer {
+                                scaleX = pressScale
+                                scaleY = pressScale
+                            }
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = androidx.compose.material3.ripple(),
+                                onClick = { onNavigate(dest.route) }
+                            )
+                            .minimumInteractiveComponentSize()
+                            .padding(horizontal = horizontalPad)
+                            .testTag(dest.testTag)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = dest.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            AnimatedVisibility(
+                                visible = selected,
+                                enter = expandHorizontally(
+                                    expandFrom = Alignment.Start,
+                                    animationSpec = ExpressiveMotion.snappyTween(240, reducedMotion = reducedMotion)
+                                ) + fadeIn(
+                                    ExpressiveMotion.snappyTween(190, delayMs = 40, reducedMotion = reducedMotion)
+                                ),
+                                exit = shrinkHorizontally(
+                                    shrinkTowards = Alignment.Start,
+                                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)
+                                ) + fadeOut(
+                                    ExpressiveMotion.snappyTween(130, reducedMotion = reducedMotion)
+                                )
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = dest.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = contentColor,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

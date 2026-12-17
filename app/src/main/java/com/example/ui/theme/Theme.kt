@@ -3,8 +3,13 @@ package com.example.ui.theme
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -30,6 +35,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.get
 import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -110,6 +116,46 @@ object ExpressiveMotion {
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium
     )
+
+    fun <T> snappyTween(
+        durationMs: Int = 220,
+        delayMs: Int = 0,
+        reducedMotion: Boolean = false
+    ): TweenSpec<T> = tween(
+        durationMillis = if (reducedMotion) 0 else durationMs.coerceIn(0, 300),
+        delayMillis = if (reducedMotion) 0 else delayMs.coerceAtLeast(0),
+        easing = FastOutSlowInEasing
+    )
+
+    fun <T> tactileSpring(reducedMotion: Boolean = false): AnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 1200f
+        )
+
+    fun <T> snappySpatialSpec(reducedMotion: Boolean = false): AnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        )
+}
+
+fun isSystemReducedMotion(context: Context): Boolean {
+    return runCatching {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        ) <= 0f
+    }.getOrDefault(false)
+}
+
+@Composable
+fun rememberReducedMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { isSystemReducedMotion(context) }
 }
 
 @Immutable
@@ -237,7 +283,8 @@ enum class AppThemeMode(val label: String) {
 
 enum class NowPlayingLook(val label: String) {
     DEFAULT("Default"),
-    EXPRESSIVE("Expressive")
+    EXPRESSIVE("Expressive"),
+    EXPRESSIVE_PLUS("Expressive+")
 }
 
 @Composable
@@ -398,7 +445,7 @@ suspend fun extractAlbumArtPalette(
         val hsv = FloatArray(3)
         for (x in 0 until bitmap.width step stepX) {
             for (y in 0 until bitmap.height step stepY) {
-                val pixel = bitmap.getPixel(x, y)
+                val pixel = bitmap[x, y]
                 val r = android.graphics.Color.red(pixel)
                 val g = android.graphics.Color.green(pixel)
                 val b = android.graphics.Color.blue(pixel)

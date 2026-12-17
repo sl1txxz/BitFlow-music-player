@@ -102,8 +102,8 @@ class EchoXWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        const val ACTION_TOGGLE_PLAY_PAUSE = "com.example.action.WIDGET_TOGGLE_PLAY_PAUSE"
-        const val ACTION_SKIP_NEXT = "com.example.action.WIDGET_SKIP_NEXT"
+        const val ACTION_TOGGLE_PLAY_PAUSE = "com.echoexpressive.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE"
+        const val ACTION_SKIP_NEXT = "com.echoexpressive.music.app.action.WIDGET_SKIP_NEXT"
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

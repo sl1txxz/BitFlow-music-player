@@ -194,6 +194,7 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
+    @OptIn(UnstableApi::class)
     private fun refreshQuickSettingsButtons() {
         val session = mediaSession ?: return
         val player = exoPlayer ?: return
@@ -224,9 +225,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     internal companion object {
-        internal const val ACTION_TOGGLE_FAVORITE = "com.example.action.SESSION_TOGGLE_FAVORITE"
-        internal const val ACTION_TOGGLE_SHUFFLE = "com.example.action.SESSION_TOGGLE_SHUFFLE"
-        internal const val ACTION_CYCLE_REPEAT = "com.example.action.SESSION_CYCLE_REPEAT"
+        internal const val ACTION_TOGGLE_FAVORITE = "com.echoexpressive.music.app.action.SESSION_TOGGLE_FAVORITE"
+        internal const val ACTION_TOGGLE_SHUFFLE = "com.echoexpressive.music.app.action.SESSION_TOGGLE_SHUFFLE"
+        internal const val ACTION_CYCLE_REPEAT = "com.echoexpressive.music.app.action.SESSION_CYCLE_REPEAT"
 
         internal fun nextMedia3RepeatMode(currentMode: Int): Int = when (currentMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -234,6 +235,7 @@ class PlaybackService : MediaSessionService() {
             else -> Player.REPEAT_MODE_OFF
         }
 
+        @OptIn(UnstableApi::class)
         internal fun buildQuickSettingsCommandButtons(
             isFavorite: Boolean,
             shuffleEnabled: Boolean,

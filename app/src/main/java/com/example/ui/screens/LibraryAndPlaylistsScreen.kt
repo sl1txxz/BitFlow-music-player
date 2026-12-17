@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -70,6 +71,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -99,6 +101,7 @@ import com.example.data.model.SortOrder
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
@@ -124,7 +127,7 @@ private enum class LibraryTab(val label: String) {
     PLAYLISTS("PLAYLISTS")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LibraryScreen(
     uiState: MusicLibraryUiState,
@@ -310,22 +313,11 @@ fun LibraryScreen(
             },
             state = libraryPullState,
             indicator = {
-                val fraction = libraryPullState.distanceFraction.coerceIn(0f, 1.25f)
-                if (fraction > 0.05f && !uiState.isSyncing) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 10.dp)
-                            .graphicsLayer {
-                                val clamped = fraction.coerceIn(0f, 1f)
-                                scaleX = clamped
-                                scaleY = clamped
-                                alpha = clamped
-                            }
-                    ) {
-                        ExpressiveLoadingIndicator(size = 46.dp)
-                    }
-                }
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = libraryPullState,
+                    isRefreshing = uiState.isSyncing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             },
             modifier = Modifier.weight(1f)
         ) {
@@ -760,6 +752,8 @@ fun EchoXSettingsSheet(
     onControlsAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
     onButtonOrderChange: (NowPlayingButtonOrder) -> Unit = {},
     onControlsAlphaChange: (Float) -> Unit = {},
+    onLyricsPlacementChange: (NowPlayingLyricsPlacement) -> Unit = {},
+    onLyricsAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
     onResetPlayerLayout: () -> Unit = {},
     onSelectPreferredLyricsSource: (LyricsSource) -> Unit,
     onToggleAutoFetchLyrics: (Boolean) -> Unit,
@@ -950,6 +944,32 @@ fun EchoXSettingsSheet(
                     },
                     onSelect = onButtonOrderChange,
                     testTagProvider = { "settings_order_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text("Lyrics Preview Position", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingLyricsPlacement.entries,
+                    selectedItem = uiState.lyricsPlacement,
+                    labelProvider = { it.label },
+                    onSelect = onLyricsPlacementChange,
+                    testTagProvider = { "settings_lyrics_placement_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text("Lyrics Preview Alignment", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingControlsAlignment.entries,
+                    selectedItem = uiState.lyricsAlignment,
+                    labelProvider = { it.label },
+                    onSelect = onLyricsAlignmentChange,
+                    testTagProvider = { "settings_lyrics_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,

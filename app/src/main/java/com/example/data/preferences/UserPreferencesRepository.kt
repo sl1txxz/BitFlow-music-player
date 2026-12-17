@@ -26,6 +26,12 @@ enum class NowPlayingControlsPlacement(val label: String) {
     ABOVE_SEEK_BAR("Above Seek")
 }
 
+enum class NowPlayingLyricsPlacement(val label: String) {
+    ABOVE_SEEK_BAR("Above Seek"),
+    BELOW_SEEK_BAR("Below Seek"),
+    BELOW_CONTROLS("Below Buttons")
+}
+
 enum class NowPlayingControlsAlignment(val label: String) {
     LEFT("Left"),
     CENTER("Center"),
@@ -55,7 +61,9 @@ data class UserPreferences(
     val controlsPlacement: NowPlayingControlsPlacement = NowPlayingControlsPlacement.BELOW_SEEK_BAR,
     val controlsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
     val buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
-    val controlsAlpha: Float = 1.0f
+    val controlsAlpha: Float = 1.0f,
+    val lyricsPlacement: NowPlayingLyricsPlacement = NowPlayingLyricsPlacement.BELOW_SEEK_BAR,
+    val lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
 )
 
 object SettingsBackupCodec {
@@ -79,6 +87,8 @@ object SettingsBackupCodec {
             put("controlsAlignment", prefs.controlsAlignment.name)
             put("buttonOrder", prefs.buttonOrder.name)
             put("controlsAlpha", prefs.controlsAlpha.toDouble())
+            put("lyricsPlacement", prefs.lyricsPlacement.name)
+            put("lyricsAlignment", prefs.lyricsAlignment.name)
         }
         return JSONObject().apply {
             put("app", "EchoX")
@@ -139,7 +149,15 @@ object SettingsBackupCodec {
                     NowPlayingButtonOrder.entries.firstOrNull { it.name == name } ?: defaults.buttonOrder
                 },
             controlsAlpha = settings.optDouble("controlsAlpha", defaults.controlsAlpha.toDouble())
-                .toFloat().coerceIn(0.15f, 1.0f)
+                .toFloat().coerceIn(0.15f, 1.0f),
+            lyricsPlacement = settings.optString("lyricsPlacement", defaults.lyricsPlacement.name)
+                .let { name ->
+                    NowPlayingLyricsPlacement.entries.firstOrNull { it.name == name } ?: defaults.lyricsPlacement
+                },
+            lyricsAlignment = settings.optString("lyricsAlignment", defaults.lyricsAlignment.name)
+                .let { name ->
+                    NowPlayingControlsAlignment.entries.firstOrNull { it.name == name } ?: defaults.lyricsAlignment
+                }
         )
     }
 }
@@ -164,6 +182,8 @@ class UserPreferencesRepository(private val context: Context) {
         val CONTROLS_ALIGNMENT = stringPreferencesKey("now_playing_controls_alignment")
         val BUTTON_ORDER = stringPreferencesKey("now_playing_button_order")
         val CONTROLS_ALPHA = floatPreferencesKey("now_playing_controls_alpha")
+        val LYRICS_PLACEMENT = stringPreferencesKey("now_playing_lyrics_placement")
+        val LYRICS_ALIGNMENT = stringPreferencesKey("now_playing_lyrics_alignment")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -198,7 +218,13 @@ class UserPreferencesRepository(private val context: Context) {
             buttonOrder = prefs[Keys.BUTTON_ORDER]?.let { name ->
                 NowPlayingButtonOrder.entries.firstOrNull { it.name == name }
             } ?: NowPlayingButtonOrder.PREV_PLAY_NEXT,
-            controlsAlpha = (prefs[Keys.CONTROLS_ALPHA] ?: 1.0f).coerceIn(0.15f, 1.0f)
+            controlsAlpha = (prefs[Keys.CONTROLS_ALPHA] ?: 1.0f).coerceIn(0.15f, 1.0f),
+            lyricsPlacement = prefs[Keys.LYRICS_PLACEMENT]?.let { name ->
+                NowPlayingLyricsPlacement.entries.firstOrNull { it.name == name }
+            } ?: NowPlayingLyricsPlacement.BELOW_SEEK_BAR,
+            lyricsAlignment = prefs[Keys.LYRICS_ALIGNMENT]?.let { name ->
+                NowPlayingControlsAlignment.entries.firstOrNull { it.name == name }
+            } ?: NowPlayingControlsAlignment.LEFT
         )
     }
 
@@ -222,6 +248,8 @@ class UserPreferencesRepository(private val context: Context) {
             store[Keys.CONTROLS_ALIGNMENT] = prefs.controlsAlignment.name
             store[Keys.BUTTON_ORDER] = prefs.buttonOrder.name
             store[Keys.CONTROLS_ALPHA] = prefs.controlsAlpha.coerceIn(0.15f, 1.0f)
+            store[Keys.LYRICS_PLACEMENT] = prefs.lyricsPlacement.name
+            store[Keys.LYRICS_ALIGNMENT] = prefs.lyricsAlignment.name
         }
     }
 
@@ -291,5 +319,13 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setControlsAlpha(alpha: Float) {
         context.dataStore.edit { it[Keys.CONTROLS_ALPHA] = alpha.coerceIn(0.15f, 1.0f) }
+    }
+
+    suspend fun setLyricsPlacement(placement: NowPlayingLyricsPlacement) {
+        context.dataStore.edit { it[Keys.LYRICS_PLACEMENT] = placement.name }
+    }
+
+    suspend fun setLyricsAlignment(alignment: NowPlayingControlsAlignment) {
+        context.dataStore.edit { it[Keys.LYRICS_ALIGNMENT] = alignment.name }
     }
 }

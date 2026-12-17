@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -14,16 +15,21 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +79,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,6 +100,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -108,7 +116,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -117,6 +127,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.get
 import androidx.core.net.toUri
 import com.example.data.local.SongEntity
 import com.example.data.lyrics.LyricsContent
@@ -125,6 +136,7 @@ import com.example.data.model.RepeatMode
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
@@ -145,7 +157,9 @@ import com.example.ui.theme.NowPlayingPlaySurface
 import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.theme.buildExpressiveNowPlayingPalette
 import com.example.ui.theme.extractAlbumArtPalette
+import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.PI
@@ -162,6 +176,7 @@ fun MiniPlayerBar(
 ) {
     val song = playbackState.currentSong ?: return
     val context = LocalContext.current
+    val reducedMotion = rememberReducedMotion()
     val progress = if (playbackState.durationMs > 0L) {
         (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -172,7 +187,7 @@ fun MiniPlayerBar(
     }
     val miniBarColor by animateColorAsState(
         targetValue = targetTint,
-        animationSpec = tween(durationMillis = 400),
+        animationSpec = ExpressiveMotion.snappyTween(260, reducedMotion = reducedMotion),
         label = "miniPlayerTint"
     )
 
@@ -230,13 +245,18 @@ fun MiniPlayerBar(
                         playbackState.isPlaying -> 12.dp
                         else -> 20.dp
                     },
-                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                     label = "miniPlayCorner"
                 )
                 val miniPlayScale by animateFloatAsState(
                     targetValue = if (miniPlayPressed) 0.92f else 1f,
-                    animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                    animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                     label = "miniPlayScale"
+                )
+                val miniPlayAlpha by animateFloatAsState(
+                    targetValue = if (miniPlayPressed) 0.85f else 1f,
+                    animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+                    label = "miniPlayAlpha"
                 )
                 Box(
                     modifier = Modifier
@@ -244,6 +264,7 @@ fun MiniPlayerBar(
                         .graphicsLayer {
                             scaleX = miniPlayScale
                             scaleY = miniPlayScale
+                            alpha = miniPlayAlpha
                         }
                         .clip(RoundedCornerShape(miniPlayCorner))
                         .clickable(
@@ -261,22 +282,54 @@ fun MiniPlayerBar(
                         modifier = Modifier.size(40.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                                tint = NowPlayingPlayIcon,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            AnimatedContent(
+                                targetState = playbackState.isPlaying,
+                                transitionSpec = {
+                                    (scaleIn(initialScale = 0.82f, animationSpec = ExpressiveMotion.snappyTween(170, reducedMotion = reducedMotion)) +
+                                        fadeIn(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion))) togetherWith
+                                        (scaleOut(targetScale = 0.82f, animationSpec = ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)) +
+                                            fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)))
+                                },
+                                label = "miniPlayIcon"
+                            ) { playing ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = NowPlayingPlayIcon,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                // Translucent circular Skip Next button matching screenshot3
+                // Translucent circular Skip Next button
+                val miniNextInteraction = remember { MutableInteractionSource() }
+                val miniNextPressed by miniNextInteraction.collectIsPressedAsState()
+                val miniNextScale by animateFloatAsState(
+                    targetValue = if (miniNextPressed) 0.92f else 1f,
+                    animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
+                    label = "miniNextScale"
+                )
+                val miniNextAlpha by animateFloatAsState(
+                    targetValue = if (miniNextPressed) 0.82f else 1f,
+                    animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+                    label = "miniNextAlpha"
+                )
                 Box(
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .graphicsLayer {
+                            scaleX = miniNextScale
+                            scaleY = miniNextScale
+                            alpha = miniNextAlpha
+                        }
                         .clip(CircleShape)
-                        .clickable(onClick = onSkipNext)
+                        .clickable(
+                            interactionSource = miniNextInteraction,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onSkipNext
+                        )
                         .padding(3.dp)
                         .testTag("mini_player_next"),
                     contentAlignment = Alignment.Center
@@ -315,6 +368,7 @@ fun NowPlayingOverlay(
     playbackState: PlaybackUiState,
     favoriteSong: Boolean,
     lyricsState: LyricsUiState = LyricsUiState(),
+    isExpanded: Boolean = true,
     nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
     albumArtScale: Float = 1.0f,
@@ -327,6 +381,10 @@ fun NowPlayingOverlay(
     onButtonOrderChange: (NowPlayingButtonOrder) -> Unit = {},
     controlsAlpha: Float = 1.0f,
     onControlsAlphaChange: (Float) -> Unit = {},
+    lyricsPlacement: NowPlayingLyricsPlacement = NowPlayingLyricsPlacement.BELOW_SEEK_BAR,
+    onLyricsPlacementChange: (NowPlayingLyricsPlacement) -> Unit = {},
+    lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT,
+    onLyricsAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
     onResetLayoutCustomization: () -> Unit = {},
     onCollapse: () -> Unit,
     onPrepareLyrics: () -> Unit = {},
@@ -351,12 +409,33 @@ fun NowPlayingOverlay(
     onEditTrackMetadata: (songId: Long, title: String, artist: String, album: String, refetchLyrics: Boolean) -> Unit = { _, _, _, _, _ -> }
 ) {
     val song = playbackState.currentSong ?: return
+    val reducedMotion = rememberReducedMotion()
+    val scope = rememberCoroutineScope()
     var showLyricsPanel by rememberSaveable { mutableStateOf(false) }
+
+    val dismissDragY = remember { Animatable(0f) }
+    var containerHeightPx by remember { mutableFloatStateOf(0f) }
+    val dismissThresholdPx = with(LocalDensity.current) { 108.dp.toPx() }
+
+    LaunchedEffect(isExpanded, song.id) {
+        if (isExpanded && dismissDragY.value != 0f) {
+            dismissDragY.animateTo(
+                targetValue = 0f,
+                animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
+            )
+        }
+    }
+    LaunchedEffect(showLyricsPanel) {
+        if (showLyricsPanel && dismissDragY.value != 0f) {
+            dismissDragY.snapTo(0f)
+        }
+    }
 
     BackHandler {
         if (showLyricsPanel) {
             showLyricsPanel = false
         } else {
+            scope.launch { dismissDragY.stop() }
             onCollapse()
         }
     }
@@ -393,7 +472,7 @@ fun NowPlayingOverlay(
 
     val animatedBaseBg by animateColorAsState(
         targetValue = extractedTint,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = ExpressiveMotion.snappyTween(260, reducedMotion = reducedMotion),
         label = "nowPlayingBg"
     )
     val deeperTint = Color(
@@ -407,11 +486,31 @@ fun NowPlayingOverlay(
     val rawExpressivePalette = remember(albumArtPalette, fallbackColorScheme) {
         buildExpressiveNowPlayingPalette(albumArtPalette, fallbackColorScheme)
     }
-    val expBgTop by animateColorAsState(rawExpressivePalette.bgTop, tween(480), label = "expBgTop")
-    val expBgBottom by animateColorAsState(rawExpressivePalette.bgBottom, tween(480), label = "expBgBottom")
-    val expPillAccent by animateColorAsState(rawExpressivePalette.pillAccent, tween(480), label = "expPillAccent")
-    val expOnPillAccent by animateColorAsState(rawExpressivePalette.onPillAccent, tween(480), label = "expOnPillAccent")
-    val expMenuBg by animateColorAsState(rawExpressivePalette.menuBg, tween(480), label = "expMenuBg")
+    val expBgTop by animateColorAsState(
+        rawExpressivePalette.bgTop,
+        ExpressiveMotion.snappyTween(280, reducedMotion = reducedMotion),
+        label = "expBgTop"
+    )
+    val expBgBottom by animateColorAsState(
+        rawExpressivePalette.bgBottom,
+        ExpressiveMotion.snappyTween(280, reducedMotion = reducedMotion),
+        label = "expBgBottom"
+    )
+    val expPillAccent by animateColorAsState(
+        rawExpressivePalette.pillAccent,
+        ExpressiveMotion.snappyTween(280, reducedMotion = reducedMotion),
+        label = "expPillAccent"
+    )
+    val expOnPillAccent by animateColorAsState(
+        rawExpressivePalette.onPillAccent,
+        ExpressiveMotion.snappyTween(280, reducedMotion = reducedMotion),
+        label = "expOnPillAccent"
+    )
+    val expMenuBg by animateColorAsState(
+        rawExpressivePalette.menuBg,
+        ExpressiveMotion.snappyTween(280, reducedMotion = reducedMotion),
+        label = "expMenuBg"
+    )
 
     val duration = playbackState.durationMs.coerceAtLeast(1L)
     val currentFraction = if (isDragging) {
@@ -421,172 +520,120 @@ fun NowPlayingOverlay(
     }
 
     val isExpressiveLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE
-    val bgBrush = if (isExpressiveLook) {
-        Brush.verticalGradient(colors = listOf(expBgTop, expBgBottom))
-    } else {
-        Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
+    val isExpressivePlusLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE_PLUS
+    val hasRichPaletteLook = isExpressiveLook || isExpressivePlusLook
+    val bgBrush = when (nowPlayingLook) {
+        NowPlayingLook.EXPRESSIVE -> Brush.verticalGradient(colors = listOf(expBgTop, expBgBottom))
+        NowPlayingLook.EXPRESSIVE_PLUS -> Brush.verticalGradient(colors = listOf(Color.Black, Color.Black))
+        NowPlayingLook.DEFAULT -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
     }
-    val topBarButtonBg = if (isExpressiveLook) {
-        Color.Black.copy(alpha = 0.22f)
-    } else {
-        NowPlayingControlSurface.copy(alpha = 0.72f)
+    val topBarButtonBg = when (nowPlayingLook) {
+        NowPlayingLook.EXPRESSIVE -> Color.Black.copy(alpha = 0.22f)
+        NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.36f)
+        NowPlayingLook.DEFAULT -> NowPlayingControlSurface.copy(alpha = 0.72f)
     }
-    val menuAccentColor = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface
-    val menuOnAccentColor = if (isExpressiveLook) expOnPillAccent else NowPlayingPlayIcon
+    val menuAccentColor = if (hasRichPaletteLook) expPillAccent else NowPlayingPlaySurface
+    val menuOnAccentColor = if (hasRichPaletteLook) expOnPillAccent else NowPlayingPlayIcon
+
+    val dragProgress = if (containerHeightPx > 0f) {
+        (dismissDragY.value / (containerHeightPx * 0.42f)).coerceIn(0f, 1f)
+    } else 0f
+    val swipeScale = 1f - dragProgress * 0.06f
+    val swipeAlpha = 1f - dragProgress * 0.24f
+    val swipeCorner = (dragProgress * 28f).dp
+    val canSwipeToCollapse = !showLyricsPanel && !isDragging && !audioMenuExpanded && !showQueueSheet && !showCustomizeSheet
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { containerHeightPx = it.height.toFloat() }
+            .draggable(
+                orientation = Orientation.Vertical,
+                enabled = canSwipeToCollapse,
+                state = rememberDraggableState { delta ->
+                    val next = (dismissDragY.value + delta).coerceAtLeast(0f)
+                    scope.launch { dismissDragY.snapTo(next) }
+                },
+                onDragStopped = { velocity ->
+                    if (dismissDragY.value > dismissThresholdPx || velocity > 900f) {
+                        onCollapse()
+                    } else {
+                        scope.launch {
+                            dismissDragY.animateTo(
+                                targetValue = 0f,
+                                animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
+                            )
+                        }
+                    }
+                }
+            )
+            .graphicsLayer {
+                translationY = dismissDragY.value
+                scaleX = swipeScale
+                scaleY = swipeScale
+                alpha = swipeAlpha
+            }
+            .clip(RoundedCornerShape(swipeCorner))
             .background(bgBrush)
-            .statusBarsPadding()
-            .navigationBarsPadding()
             .testTag("now_playing_screen")
     ) {
         AnimatedContent(
             targetState = showLyricsPanel,
             transitionSpec = {
-                fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+                fadeIn(animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)) togetherWith
+                    fadeOut(animationSpec = ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion))
             },
             label = "nowPlayingContent"
         ) { viewingLyrics ->
             if (viewingLyrics) {
-                LyricsScreen(
-                    playbackState = playbackState,
-                    lyricsContent = lyricsState.lyricsContent,
-                    isFetching = lyricsState.isFetching,
-                    errorMessage = lyricsState.errorMessage,
-                    selectedSource = lyricsState.selectedSource,
-                    queryTitle = lyricsState.queryTitle,
-                    queryArtist = lyricsState.queryArtist,
-                    bottomContentPadding = 0.dp,
-                    onBack = { showLyricsPanel = false },
-                    onTogglePlayPause = onTogglePlayPause,
-                    onQueryTitleChange = onLyricsQueryTitleChange,
-                    onQueryArtistChange = onLyricsQueryArtistChange,
-                    onSelectSource = onSelectLyricsSource,
-                    onFetchLyrics = onFetchLyrics,
-                    onUseCurrentTrack = onUseCurrentTrackForLyrics,
-                    onSeekToMs = onSeekTo,
-                    onSaveCustomLyrics = onSaveCustomLyrics,
-                    onClearLyrics = onClearLyrics,
-                    onEditTrackInfo = { showEditTrackInfoDialog = true },
-                    transparentBackground = true
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                ) {
+                    LyricsScreen(
+                        playbackState = playbackState,
+                        lyricsContent = lyricsState.lyricsContent,
+                        isFetching = lyricsState.isFetching,
+                        errorMessage = lyricsState.errorMessage,
+                        selectedSource = lyricsState.selectedSource,
+                        queryTitle = lyricsState.queryTitle,
+                        queryArtist = lyricsState.queryArtist,
+                        bottomContentPadding = 0.dp,
+                        onBack = { showLyricsPanel = false },
+                        onTogglePlayPause = onTogglePlayPause,
+                        onQueryTitleChange = onLyricsQueryTitleChange,
+                        onQueryArtistChange = onLyricsQueryArtistChange,
+                        onSelectSource = onSelectLyricsSource,
+                        onFetchLyrics = onFetchLyrics,
+                        onUseCurrentTrack = onUseCurrentTrackForLyrics,
+                        onSeekToMs = onSeekTo,
+                        onSaveCustomLyrics = onSaveCustomLyrics,
+                        onClearLyrics = onClearLyrics,
+                        onEditTrackInfo = { showEditTrackInfoDialog = true },
+                        transparentBackground = true
+                    )
+                }
             } else {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .widthIn(max = 560.dp)
-                            .align(Alignment.Center)
-                            .padding(horizontal = 20.dp, vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-            // Top bar: collapse button, "Now Playing", Lyrics, Queue, and corner Three-Dots menu
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = topBarButtonBg,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onCollapse)
-                        .testTag("now_playing_collapse")
+                val currentLyricPreview by remember(
+                    lyricsState.lyricsContent,
+                    lyricsState.queryTitle,
+                    lyricsState.isFetching,
+                    song.title,
+                    playbackState.positionMs
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Collapse player",
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                    derivedStateOf {
+                        resolveCurrentLyricLine(
+                            lyricsContent = lyricsState.lyricsContent,
+                            queryTitle = lyricsState.queryTitle,
+                            songTitle = song.title,
+                            positionMs = playbackState.positionMs
                         )
                     }
                 }
 
-                Spacer(Modifier.width(12.dp))
-
-                Text(
-                    text = "Now Playing",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                // Lyrics button switches to integrated Lyrics view inside Now Playing
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = topBarButtonBg,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { showLyricsPanel = true }
-                        .testTag("now_playing_lyrics_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = "Open lyrics",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(6.dp))
-
-                // Queue button
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = topBarButtonBg,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { showQueueSheet = true }
-                        .testTag("now_playing_queue_button")
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                            contentDescription = "Up next queue",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(6.dp))
-
-                // Corner Three-Dots button expanding Look switcher, Edit Track Info, and Speed & Pitch
-                Box {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f) {
-                            menuAccentColor.copy(alpha = 0.28f)
-                        } else {
-                            topBarButtonBg
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { audioMenuExpanded = true }
-                            .testTag("now_playing_more_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Audio controls",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-
+                val playerMoreMenu: @Composable () -> Unit = {
                     DropdownMenu(
                         expanded = audioMenuExpanded,
                         onDismissRequest = { audioMenuExpanded = false },
@@ -627,7 +674,9 @@ fun NowPlayingOverlay(
                                     controlsPlacement != NowPlayingControlsPlacement.BELOW_SEEK_BAR ||
                                     controlsAlignment != NowPlayingControlsAlignment.CENTER ||
                                     buttonOrder != NowPlayingButtonOrder.PREV_PLAY_NEXT ||
-                                    controlsAlpha != 1.0f
+                                    controlsAlpha != 1.0f ||
+                                    lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR ||
+                                    lyricsAlignment != NowPlayingControlsAlignment.LEFT
                                 TextButton(
                                     onClick = {
                                         onResetAudioParams()
@@ -814,11 +863,178 @@ fun NowPlayingOverlay(
                         }
                     }
                 }
+
+                if (isExpressivePlusLook) {
+                    ExpressivePlusNowPlayingContent(
+                        song = song,
+                        playbackState = playbackState,
+                        favoriteSong = favoriteSong,
+                        lyricsState = lyricsState,
+                        currentLyricPreview = currentLyricPreview,
+                        currentFraction = currentFraction,
+                        isDragging = isDragging,
+                        dragFraction = dragFraction,
+                        durationMs = duration,
+                        liveArtScale = liveArtScale,
+                        onLiveArtScaleChange = { liveArtScale = it },
+                        onAlbumArtScaleCommit = onAlbumArtScaleChange,
+                        controlsPlacement = controlsPlacement,
+                        controlsAlignment = controlsAlignment,
+                        buttonOrder = buttonOrder,
+                        controlsAlpha = controlsAlpha,
+                        lyricsPlacement = lyricsPlacement,
+                        lyricsAlignment = lyricsAlignment,
+                        audioMenuActive = audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f,
+                        onCollapse = onCollapse,
+                        onOpenLyrics = { showLyricsPanel = true },
+                        onOpenQueue = { showQueueSheet = true },
+                        onOpenMoreMenu = { audioMenuExpanded = true },
+                        moreDropdownContent = playerMoreMenu,
+                        onScrubStart = { fraction ->
+                            isDragging = true
+                            dragFraction = fraction
+                        },
+                        onScrubMove = { fraction ->
+                            dragFraction = fraction
+                        },
+                        onScrubEnd = { fraction ->
+                            isDragging = false
+                            onSeekTo((fraction * duration).toLong())
+                        },
+                        onToggleFavorite = { onToggleFavorite(song) },
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onSkipPrevious = onSkipPrevious,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = onSkipNext
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .widthIn(max = 560.dp)
+                                .align(Alignment.Center)
+                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+            // Top bar: collapse button, "Now Playing", Lyrics, Queue, and corner Three-Dots menu
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = topBarButtonBg,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onCollapse)
+                        .testTag("now_playing_collapse")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Collapse player",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(12.dp))
+
+                Text(
+                    text = "Now Playing",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                // Lyrics button switches to integrated Lyrics view inside Now Playing
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = topBarButtonBg,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showLyricsPanel = true }
+                        .testTag("now_playing_lyrics_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = "Open lyrics",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                // Queue button
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = topBarButtonBg,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { showQueueSheet = true }
+                        .testTag("now_playing_queue_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                            contentDescription = "Up next queue",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                // Corner Three-Dots button expanding Look switcher, Edit Track Info, and Speed & Pitch
+                Box {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f) {
+                            menuAccentColor.copy(alpha = 0.28f)
+                        } else {
+                            topBarButtonBg
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { audioMenuExpanded = true }
+                            .testTag("now_playing_more_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Audio controls",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+
+                    playerMoreMenu()
+                }
             }
 
             Spacer(Modifier.height(10.dp))
 
-            // Flexible center stage supporting Default (bigger album art) & Expressive (scalloped cloud + italic serif + 2-row asymmetric lime controls)
+            // Flexible center stage supporting Default (bigger album art) & Expressive (square artwork + Playfair title + lime controls)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -830,23 +1046,6 @@ fun NowPlayingOverlay(
                     Modifier.verticalScroll(rememberScrollState())
                 } else {
                     Modifier
-                }
-
-                val currentLyricPreview by remember(
-                    lyricsState.lyricsContent,
-                    lyricsState.queryTitle,
-                    lyricsState.isFetching,
-                    song.title,
-                    playbackState.positionMs
-                ) {
-                    derivedStateOf {
-                        resolveCurrentLyricLine(
-                            lyricsContent = lyricsState.lyricsContent,
-                            queryTitle = lyricsState.queryTitle,
-                            songTitle = song.title,
-                            positionMs = playbackState.positionMs
-                        )
-                    }
                 }
 
                 val safeControlsAlpha = controlsAlpha.coerceIn(0.15f, 1.0f)
@@ -862,21 +1061,21 @@ fun NowPlayingOverlay(
                     }
                     val squareSize by animateDpAsState(
                         targetValue = (baseSquareSize * liveArtScale).coerceIn(minArtAllowed, maxArtAllowed),
-                        animationSpec = ExpressiveMotion.fastEffectsSpring(),
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "expressiveResizedSquare"
                     )
                     val squareCorner by animateDpAsState(
                         targetValue = if (playbackState.isPlaying) 24.dp else 18.dp,
-                        animationSpec = ExpressiveMotion.spatialSpring(),
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "expressiveSquareCorner"
                     )
                     val squarePlayScale by animateFloatAsState(
                         targetValue = if (playbackState.isPlaying) 1f else 0.96f,
-                        animationSpec = ExpressiveMotion.spatialSpring(),
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "expressiveArtScale"
                     )
 
-                    val seekAndLyricsBlock: @Composable () -> Unit = {
+                    val expressiveSeekBlock: @Composable () -> Unit = {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             SquigglySeekBar(
                                 progress = currentFraction,
@@ -916,18 +1115,21 @@ fun NowPlayingOverlay(
                                     color = Color.White.copy(alpha = 0.90f)
                                 )
                             }
-                            Spacer(Modifier.height(if (compactHeight) 4.dp else 8.dp))
-                            CurrentLyricPreviewStrip(
-                                currentLine = currentLyricPreview,
-                                isFetching = lyricsState.isFetching,
-                                accentColor = expPillAccent,
-                                containerColor = Color.Black.copy(alpha = 0.22f),
-                                onClick = { showLyricsPanel = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("expressive_lyrics_preview")
-                            )
                         }
+                    }
+
+                    val expressiveLyricsPreviewBlock: @Composable () -> Unit = {
+                        CurrentLyricPreviewStrip(
+                            currentLine = currentLyricPreview,
+                            isFetching = lyricsState.isFetching,
+                            accentColor = expPillAccent,
+                            containerColor = Color.Black.copy(alpha = 0.22f),
+                            alignment = lyricsAlignment,
+                            onClick = { showLyricsPanel = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("expressive_lyrics_preview")
+                        )
                     }
 
                     val expressiveTransportBlock: @Composable () -> Unit = {
@@ -1012,24 +1214,28 @@ fun NowPlayingOverlay(
 
                         Spacer(Modifier.height(if (compactHeight) 4.dp else 12.dp))
 
+                        val blockOrder = remember(controlsPlacement, lyricsPlacement) {
+                            orderedNowPlayingBlocks(controlsPlacement, lyricsPlacement)
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("expressive_transport_grid"),
-                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 12.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 10.dp)
                         ) {
-                            if (controlsPlacement == NowPlayingControlsPlacement.ABOVE_SEEK_BAR) {
-                                expressiveTransportBlock()
-                                seekAndLyricsBlock()
-                            } else {
-                                seekAndLyricsBlock()
-                                expressiveTransportBlock()
+                            blockOrder.forEach { block ->
+                                when (block) {
+                                    NowPlayingContentBlock.SEEK_BAR -> expressiveSeekBlock()
+                                    NowPlayingContentBlock.LYRICS_PREVIEW -> expressiveLyricsPreviewBlock()
+                                    NowPlayingContentBlock.CONTROLS -> expressiveTransportBlock()
+                                }
                             }
                         }
                     }
                 } else {
-                    val hasLyricsLine = !currentLyricPreview.isNullOrBlank()
-                    val reservedVertical = (if (compactHeight) 182.dp else 224.dp) + if (hasLyricsLine) 54.dp else 0.dp
+                    val showDefaultLyricPreview = !currentLyricPreview.isNullOrBlank() ||
+                        lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR
+                    val reservedVertical = (if (compactHeight) 182.dp else 224.dp) + if (showDefaultLyricPreview) 54.dp else 0.dp
                     val maxArtAllowed = minOf(maxWidth * 0.96f, (maxHeight - 160.dp).coerceAtLeast(130.dp))
                     val minArtAllowed = if (compactHeight) 64.dp else 110.dp
                     val baseArtSize = if (compactHeight) {
@@ -1039,7 +1245,7 @@ fun NowPlayingOverlay(
                     }
                     val artSize by animateDpAsState(
                         targetValue = (baseArtSize * liveArtScale).coerceIn(minArtAllowed, maxArtAllowed),
-                        animationSpec = ExpressiveMotion.fastEffectsSpring(),
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "defaultResizedArt"
                     )
                     val afterArtGap = if (compactHeight) 6.dp else 14.dp
@@ -1047,16 +1253,16 @@ fun NowPlayingOverlay(
                     val afterTransportGap = if (compactHeight) 4.dp else 10.dp
                     val artCorner by animateDpAsState(
                         targetValue = if (playbackState.isPlaying) 34.dp else 24.dp,
-                        animationSpec = ExpressiveMotion.spatialSpring(),
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "nowPlayingArtCorner"
                     )
                     val artScale by animateFloatAsState(
                         targetValue = if (playbackState.isPlaying) 1f else 0.965f,
-                        animationSpec = ExpressiveMotion.spatialSpring(),
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "nowPlayingArtScale"
                     )
 
-                    val defaultSeekAndLyricsBlock: @Composable () -> Unit = {
+                    val defaultSeekBlock: @Composable () -> Unit = {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             SquigglySeekBar(
                                 progress = currentFraction,
@@ -1099,21 +1305,21 @@ fun NowPlayingOverlay(
                                     color = NowPlayingPlaySurface.copy(alpha = 0.88f)
                                 )
                             }
-
-                            if (!currentLyricPreview.isNullOrBlank()) {
-                                Spacer(Modifier.height(if (compactHeight) 4.dp else 6.dp))
-                                CurrentLyricPreviewStrip(
-                                    currentLine = currentLyricPreview,
-                                    isFetching = lyricsState.isFetching,
-                                    accentColor = NowPlayingPlaySurface,
-                                    containerColor = Color.Black.copy(alpha = 0.20f),
-                                    onClick = { showLyricsPanel = true },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("default_lyrics_preview")
-                                )
-                            }
                         }
+                    }
+
+                    val defaultLyricsPreviewBlock: @Composable () -> Unit = {
+                        CurrentLyricPreviewStrip(
+                            currentLine = currentLyricPreview,
+                            isFetching = lyricsState.isFetching,
+                            accentColor = NowPlayingPlaySurface,
+                            containerColor = Color.Black.copy(alpha = 0.20f),
+                            alignment = lyricsAlignment,
+                            onClick = { showLyricsPanel = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("default_lyrics_preview")
+                        )
                     }
 
                     val defaultTransportBlock: @Composable () -> Unit = {
@@ -1188,14 +1394,24 @@ fun NowPlayingOverlay(
 
                         Spacer(Modifier.height(beforeTransportGap))
 
-                        if (controlsPlacement == NowPlayingControlsPlacement.ABOVE_SEEK_BAR) {
-                            defaultTransportBlock()
-                            Spacer(Modifier.height(afterTransportGap))
-                            defaultSeekAndLyricsBlock()
-                        } else {
-                            defaultSeekAndLyricsBlock()
-                            Spacer(Modifier.height(afterTransportGap))
-                            defaultTransportBlock()
+                        val blockOrder = remember(controlsPlacement, lyricsPlacement) {
+                            orderedNowPlayingBlocks(controlsPlacement, lyricsPlacement)
+                        }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(afterTransportGap)
+                        ) {
+                            blockOrder.forEach { block ->
+                                when (block) {
+                                    NowPlayingContentBlock.SEEK_BAR -> defaultSeekBlock()
+                                    NowPlayingContentBlock.LYRICS_PREVIEW -> {
+                                        if (showDefaultLyricPreview) {
+                                            defaultLyricsPreviewBlock()
+                                        }
+                                    }
+                                    NowPlayingContentBlock.CONTROLS -> defaultTransportBlock()
+                                }
+                            }
                         }
                     }
                 }
@@ -1233,6 +1449,7 @@ fun NowPlayingOverlay(
                         icon = Icons.Rounded.Shuffle,
                         contentDescription = "Shuffle",
                         active = playbackState.shuffleEnabled,
+                        stateKey = playbackState.shuffleEnabled,
                         isLeading = true,
                         isTrailing = false,
                         activeBg = dockActiveBg,
@@ -1247,6 +1464,7 @@ fun NowPlayingOverlay(
                         icon = if (playbackState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         contentDescription = "Repeat mode",
                         active = playbackState.repeatMode != RepeatMode.OFF,
+                        stateKey = playbackState.repeatMode,
                         isLeading = false,
                         isTrailing = false,
                         activeBg = dockActiveBg,
@@ -1261,6 +1479,7 @@ fun NowPlayingOverlay(
                         icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
                         active = favoriteSong,
+                        stateKey = favoriteSong,
                         isLeading = false,
                         isTrailing = true,
                         activeBg = dockActiveBg,
@@ -1273,10 +1492,11 @@ fun NowPlayingOverlay(
                     )
                 }
             }
+                        }
+                    }
                 }
             }
         }
-    }
     }
 
     if (showQueueSheet) {
@@ -1354,7 +1574,11 @@ fun NowPlayingOverlay(
         ModalBottomSheet(
             onDismissRequest = { showCustomizeSheet = false },
             sheetState = customizeSheetState,
-            containerColor = if (isExpressiveLook) expMenuBg else NowPlayingDockBackground
+            containerColor = when {
+                isExpressivePlusLook -> Color(0xFF141418)
+                isExpressiveLook -> expMenuBg
+                else -> NowPlayingDockBackground
+            }
         ) {
             Column(
                 modifier = Modifier
@@ -1370,7 +1594,7 @@ fun NowPlayingOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Customize Art & Controls",
+                        text = "Customize Art & Buttons",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -1508,6 +1732,51 @@ fun NowPlayingOverlay(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.78f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Lyrics Preview Position",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.78f)
+                    )
+                }
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingLyricsPlacement.entries,
+                    selectedItem = lyricsPlacement,
+                    labelProvider = { it.label },
+                    onSelect = onLyricsPlacementChange,
+                    testTagProvider = { lp -> "np_menu_lyrics_placement_${lp.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
+                    unselectedContentColor = Color.White
+                )
+
+                Text(
+                    text = "Lyrics Preview Alignment",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White.copy(alpha = 0.78f)
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingControlsAlignment.entries,
+                    selectedItem = lyricsAlignment,
+                    labelProvider = { it.label },
+                    onSelect = onLyricsAlignmentChange,
+                    testTagProvider = { la -> "np_menu_lyrics_align_${la.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
+                    unselectedContentColor = Color.White
+                )
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
                 val transparencyPct = ((1f - controlsAlpha.coerceIn(0.15f, 1.0f)) * 100f).roundToInt()
                 Column {
                     Row(
@@ -1568,13 +1837,59 @@ fun NowPlayingOverlay(
     }
 }
 
-private enum class TransportSlot {
+internal enum class NowPlayingContentBlock {
+    SEEK_BAR,
+    LYRICS_PREVIEW,
+    CONTROLS
+}
+
+internal fun orderedNowPlayingBlocks(
+    controlsPlacement: NowPlayingControlsPlacement,
+    lyricsPlacement: NowPlayingLyricsPlacement
+): List<NowPlayingContentBlock> = when (controlsPlacement) {
+    NowPlayingControlsPlacement.BELOW_SEEK_BAR -> when (lyricsPlacement) {
+        NowPlayingLyricsPlacement.ABOVE_SEEK_BAR -> listOf(
+            NowPlayingContentBlock.LYRICS_PREVIEW,
+            NowPlayingContentBlock.SEEK_BAR,
+            NowPlayingContentBlock.CONTROLS
+        )
+        NowPlayingLyricsPlacement.BELOW_SEEK_BAR -> listOf(
+            NowPlayingContentBlock.SEEK_BAR,
+            NowPlayingContentBlock.LYRICS_PREVIEW,
+            NowPlayingContentBlock.CONTROLS
+        )
+        NowPlayingLyricsPlacement.BELOW_CONTROLS -> listOf(
+            NowPlayingContentBlock.SEEK_BAR,
+            NowPlayingContentBlock.CONTROLS,
+            NowPlayingContentBlock.LYRICS_PREVIEW
+        )
+    }
+    NowPlayingControlsPlacement.ABOVE_SEEK_BAR -> when (lyricsPlacement) {
+        NowPlayingLyricsPlacement.ABOVE_SEEK_BAR -> listOf(
+            NowPlayingContentBlock.LYRICS_PREVIEW,
+            NowPlayingContentBlock.CONTROLS,
+            NowPlayingContentBlock.SEEK_BAR
+        )
+        NowPlayingLyricsPlacement.BELOW_SEEK_BAR -> listOf(
+            NowPlayingContentBlock.CONTROLS,
+            NowPlayingContentBlock.SEEK_BAR,
+            NowPlayingContentBlock.LYRICS_PREVIEW
+        )
+        NowPlayingLyricsPlacement.BELOW_CONTROLS -> listOf(
+            NowPlayingContentBlock.CONTROLS,
+            NowPlayingContentBlock.LYRICS_PREVIEW,
+            NowPlayingContentBlock.SEEK_BAR
+        )
+    }
+}
+
+internal enum class TransportSlot {
     PREVIOUS,
     PLAY_PAUSE,
     NEXT
 }
 
-private fun orderedTransportSlots(order: NowPlayingButtonOrder): List<TransportSlot> = when (order) {
+internal fun orderedTransportSlots(order: NowPlayingButtonOrder): List<TransportSlot> = when (order) {
     NowPlayingButtonOrder.PREV_PLAY_NEXT -> listOf(
         TransportSlot.PREVIOUS,
         TransportSlot.PLAY_PAUSE,
@@ -1592,13 +1907,13 @@ private fun orderedTransportSlots(order: NowPlayingButtonOrder): List<TransportS
     )
 }
 
-private fun NowPlayingControlsAlignment.toHorizontalAlignment(): Alignment.Horizontal = when (this) {
+internal fun NowPlayingControlsAlignment.toHorizontalAlignment(): Alignment.Horizontal = when (this) {
     NowPlayingControlsAlignment.LEFT -> Alignment.Start
     NowPlayingControlsAlignment.CENTER -> Alignment.CenterHorizontally
     NowPlayingControlsAlignment.RIGHT -> Alignment.End
 }
 
-private fun Modifier.pinchToResizeArtwork(
+internal fun Modifier.pinchToResizeArtwork(
     currentScale: () -> Float,
     onScaleChange: (Float) -> Unit,
     onScaleCommit: (Float) -> Unit
@@ -1645,6 +1960,7 @@ private fun ExpressiveTransportRow(
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val reducedMotion = rememberReducedMotion()
     val safeAlpha = buttonAlpha.coerceIn(0.15f, 1.0f)
     val playBg = accentColor.copy(alpha = safeAlpha)
     val sideBg = accentColor.copy(alpha = (0.92f * safeAlpha).coerceIn(0.12f, 0.92f))
@@ -1660,25 +1976,40 @@ private fun ExpressiveTransportRow(
     val playInteraction = remember { MutableInteractionSource() }
     val playPressed by playInteraction.collectIsPressedAsState()
     val playScale by animateFloatAsState(
-        targetValue = if (playPressed) 0.96f else 1f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        targetValue = if (playPressed) 0.95f else 1f,
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "expPlayScale"
+    )
+    val playPressAlpha by animateFloatAsState(
+        targetValue = if (playPressed) 0.86f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "expPlayAlpha"
     )
 
     val prevInteraction = remember { MutableInteractionSource() }
     val prevPressed by prevInteraction.collectIsPressedAsState()
     val prevScale by animateFloatAsState(
-        targetValue = if (prevPressed) 0.95f else 1f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        targetValue = if (prevPressed) 0.94f else 1f,
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "expPrevScale"
+    )
+    val prevPressAlpha by animateFloatAsState(
+        targetValue = if (prevPressed) 0.84f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "expPrevAlpha"
     )
 
     val nextInteraction = remember { MutableInteractionSource() }
     val nextPressed by nextInteraction.collectIsPressedAsState()
     val nextScale by animateFloatAsState(
-        targetValue = if (nextPressed) 0.95f else 1f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        targetValue = if (nextPressed) 0.94f else 1f,
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "expNextScale"
+    )
+    val nextPressAlpha by animateFloatAsState(
+        targetValue = if (nextPressed) 0.84f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "expNextAlpha"
     )
 
     val slots = remember(buttonOrder) { orderedTransportSlots(buttonOrder) }
@@ -1706,6 +2037,7 @@ private fun ExpressiveTransportRow(
                             .graphicsLayer {
                                 scaleX = playScale
                                 scaleY = playScale
+                                alpha = playPressAlpha
                             }
                             .clip(CircleShape)
                             .clickable(
@@ -1716,13 +2048,24 @@ private fun ExpressiveTransportRow(
                             .testTag("now_playing_play_pause")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = if (isPlaying) "PAUSE" else "PLAY",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = if (compactHeight) 16.sp else 20.sp,
-                                letterSpacing = 1.sp,
-                                color = playFg
-                            )
+                            AnimatedContent(
+                                targetState = isPlaying,
+                                transitionSpec = {
+                                    (scaleIn(initialScale = 0.88f, animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)) +
+                                        fadeIn(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion))) togetherWith
+                                        (scaleOut(targetScale = 0.88f, animationSpec = ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)) +
+                                            fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)))
+                                },
+                                label = "expPlayPauseText"
+                            ) { playing ->
+                                Text(
+                                    text = if (playing) "PAUSE" else "PLAY",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = if (compactHeight) 16.sp else 20.sp,
+                                    letterSpacing = 1.sp,
+                                    color = playFg
+                                )
+                            }
                         }
                     }
                 }
@@ -1736,6 +2079,7 @@ private fun ExpressiveTransportRow(
                             .graphicsLayer {
                                 scaleX = prevScale
                                 scaleY = prevScale
+                                alpha = prevPressAlpha
                             }
                             .clip(CircleShape)
                             .clickable(
@@ -1765,6 +2109,7 @@ private fun ExpressiveTransportRow(
                             .graphicsLayer {
                                 scaleX = nextScale
                                 scaleY = nextScale
+                                alpha = nextPressAlpha
                             }
                             .clip(CircleShape)
                             .clickable(
@@ -1792,26 +2137,32 @@ private fun ExpressiveTransportRow(
 @Composable
 private fun SplitTransportButtonGroup(
     isPlaying: Boolean,
-    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
-    buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
-    buttonAlpha: Float = 1.0f,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
+    buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
+    buttonAlpha: Float = 1.0f
 ) {
+    val reducedMotion = rememberReducedMotion()
     val safeAlpha = buttonAlpha.coerceIn(0.15f, 1.0f)
     val prevInteraction = remember { MutableInteractionSource() }
     val prevPressed by prevInteraction.collectIsPressedAsState()
     val prevInnerCorner by animateDpAsState(
         targetValue = if (prevPressed) 20.dp else 8.dp,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "prevInnerCorner"
     )
     val prevScale by animateFloatAsState(
         targetValue = if (prevPressed) 0.94f else 1f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "prevScale"
+    )
+    val prevPressAlpha by animateFloatAsState(
+        targetValue = if (prevPressed) 0.84f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "prevAlpha"
     )
 
     val playInteraction = remember { MutableInteractionSource() }
@@ -1822,7 +2173,7 @@ private fun SplitTransportButtonGroup(
             isPlaying -> 18.dp
             else -> 32.dp
         },
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "playCorner"
     )
     val playWidth by animateDpAsState(
@@ -1831,26 +2182,36 @@ private fun SplitTransportButtonGroup(
             isPlaying -> 100.dp
             else -> 92.dp
         },
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
         label = "playWidth"
     )
     val playScale by animateFloatAsState(
         targetValue = if (playPressed) 0.94f else 1f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "playScale"
+    )
+    val playPressAlpha by animateFloatAsState(
+        targetValue = if (playPressed) 0.86f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "playAlpha"
     )
 
     val nextInteraction = remember { MutableInteractionSource() }
     val nextPressed by nextInteraction.collectIsPressedAsState()
     val nextInnerCorner by animateDpAsState(
         targetValue = if (nextPressed) 20.dp else 8.dp,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "nextInnerCorner"
     )
     val nextScale by animateFloatAsState(
         targetValue = if (nextPressed) 0.94f else 1f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "nextScale"
+    )
+    val nextPressAlpha by animateFloatAsState(
+        targetValue = if (nextPressed) 0.84f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "nextAlpha"
     )
 
     val sideBg = NowPlayingControlSurface.copy(alpha = (0.85f * safeAlpha).coerceIn(0.10f, 0.85f))
@@ -1895,6 +2256,7 @@ private fun SplitTransportButtonGroup(
                             .graphicsLayer {
                                 scaleX = prevScale
                                 scaleY = prevScale
+                                alpha = prevPressAlpha
                             }
                             .clip(prevShape)
                             .clickable(
@@ -1927,6 +2289,7 @@ private fun SplitTransportButtonGroup(
                             .graphicsLayer {
                                 scaleX = playScale
                                 scaleY = playScale
+                                alpha = playPressAlpha
                             }
                             .clip(playShape)
                             .clickable(
@@ -1937,12 +2300,23 @@ private fun SplitTransportButtonGroup(
                             .testTag("now_playing_play_pause")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = playIconTint,
-                                modifier = Modifier.size(34.dp)
-                            )
+                            AnimatedContent(
+                                targetState = isPlaying,
+                                transitionSpec = {
+                                    (scaleIn(initialScale = 0.84f, animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)) +
+                                        fadeIn(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion))) togetherWith
+                                        (scaleOut(targetScale = 0.84f, animationSpec = ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)) +
+                                            fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)))
+                                },
+                                label = "splitPlayPauseIcon"
+                            ) { playing ->
+                                Icon(
+                                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = if (playing) "Pause" else "Play",
+                                    tint = playIconTint,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1963,6 +2337,7 @@ private fun SplitTransportButtonGroup(
                             .graphicsLayer {
                                 scaleX = nextScale
                                 scaleY = nextScale
+                                alpha = nextPressAlpha
                             }
                             .clip(nextShape)
                             .clickable(
@@ -1996,17 +2371,19 @@ private fun DockPillButton(
     isTrailing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    stateKey: Any = active,
     activeBg: Color = NowPlayingPlaySurface.copy(alpha = 0.28f),
     activeTint: Color = NowPlayingPlaySurface,
     inactiveBg: Color = NowPlayingDockButton.copy(alpha = 0.85f)
 ) {
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
     val outerRadius = 22.dp
     val innerRadius by animateDpAsState(
         targetValue = if (active || pressed) 22.dp else 8.dp,
-        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "dockInnerRadius"
     )
     val startCorner = if (isLeading) outerRadius else innerRadius
@@ -2019,18 +2396,23 @@ private fun DockPillButton(
     )
     val bgColor by animateColorAsState(
         targetValue = if (active) activeBg else inactiveBg,
-        animationSpec = ExpressiveMotion.fastEffectsSpring(),
+        animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
         label = "dockBg"
     )
     val iconTint by animateColorAsState(
         targetValue = if (active) activeTint else Color.White,
-        animationSpec = ExpressiveMotion.fastEffectsSpring(),
+        animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
         label = "dockTint"
     )
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.95f else 1f,
-        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "dockScale"
+    )
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (pressed) 0.82f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "dockAlpha"
     )
 
     Surface(
@@ -2041,6 +2423,7 @@ private fun DockPillButton(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
+                alpha = pressAlpha
             }
             .clip(shape)
             .clickable(
@@ -2050,12 +2433,23 @@ private fun DockPillButton(
             )
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = iconTint,
-                modifier = Modifier.size(22.dp)
-            )
+            AnimatedContent(
+                targetState = Pair(icon, stateKey),
+                transitionSpec = {
+                    (scaleIn(initialScale = 0.82f, animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)) +
+                        fadeIn(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion))) togetherWith
+                        (scaleOut(targetScale = 0.82f, animationSpec = ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)) +
+                            fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)))
+                },
+                label = "dockIconTransition"
+            ) { (resolvedIcon, _) ->
+                Icon(
+                    imageVector = resolvedIcon,
+                    contentDescription = contentDescription,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
     }
 }
@@ -2072,9 +2466,10 @@ internal fun SquigglySeekBar(
     modifier: Modifier = Modifier,
     isScrubbing: Boolean = false
 ) {
+    val reducedMotion = rememberReducedMotion()
     val amplitudeFactor by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
         label = "waveAmplitude"
     )
     val infiniteTransition = rememberInfiniteTransition(label = "wavePhase")
@@ -2215,7 +2610,7 @@ internal suspend fun extractDarkTintFromArt(
         val stepY = (bitmap.height / 8).coerceAtLeast(1)
         for (x in 0 until bitmap.width step stepX) {
             for (y in 0 until bitmap.height step stepY) {
-                val pixel = bitmap.getPixel(x, y)
+                val pixel = bitmap[x, y]
                 rSum += android.graphics.Color.red(pixel)
                 gSum += android.graphics.Color.green(pixel)
                 bSum += android.graphics.Color.blue(pixel)
@@ -2265,26 +2660,34 @@ internal fun resolveCurrentLyricLine(
         .firstOrNull { it.isNotEmpty() }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun CurrentLyricPreviewStrip(
+internal fun CurrentLyricPreviewStrip(
     currentLine: String?,
     isFetching: Boolean,
     accentColor: Color,
     containerColor: Color,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
 ) {
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = ExpressiveMotion.spatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "lyricPreviewScale"
     )
     val displayText = when {
         !currentLine.isNullOrBlank() -> currentLine
         isFetching -> "Finding lyrics..."
         else -> "Tap for lyrics"
+    }
+    val textAlign = when (alignment) {
+        NowPlayingControlsAlignment.LEFT -> TextAlign.Start
+        NowPlayingControlsAlignment.CENTER -> TextAlign.Center
+        NowPlayingControlsAlignment.RIGHT -> TextAlign.End
     }
 
     Surface(
@@ -2308,7 +2711,7 @@ private fun CurrentLyricPreviewStrip(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp, alignment.toHorizontalAlignment())
         ) {
             Icon(
                 imageVector = Icons.Rounded.Lyrics,
@@ -2319,16 +2722,21 @@ private fun CurrentLyricPreviewStrip(
             AnimatedContent(
                 targetState = displayText,
                 transitionSpec = {
-                    fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                    fadeIn(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)) togetherWith
+                        fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion))
                 },
                 label = "currentLyricLineAnim",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f, fill = false)
             ) { lineText ->
                 Text(
                     text = lineText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (currentLine.isNullOrBlank()) FontWeight.Normal else FontWeight.SemiBold,
+                    style = if (currentLine.isNullOrBlank()) {
+                        MaterialTheme.typography.bodyMedium
+                    } else {
+                        MaterialTheme.typography.bodyMediumEmphasized
+                    },
                     color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
+                    textAlign = textAlign,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

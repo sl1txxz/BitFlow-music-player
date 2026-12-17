@@ -20,6 +20,7 @@ import com.example.data.model.sortSongs
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.data.preferences.SettingsBackupCodec
 import com.example.data.preferences.UserPreferences
 import com.example.player.PlaybackUiState
@@ -70,7 +71,9 @@ data class MusicLibraryUiState(
     val controlsPlacement: NowPlayingControlsPlacement = NowPlayingControlsPlacement.BELOW_SEEK_BAR,
     val controlsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
     val buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
-    val controlsAlpha: Float = 1.0f
+    val controlsAlpha: Float = 1.0f,
+    val lyricsPlacement: NowPlayingLyricsPlacement = NowPlayingLyricsPlacement.BELOW_SEEK_BAR,
+    val lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
 )
 
 data class LyricsUiState(
@@ -159,7 +162,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             controlsPlacement = inter.prefs.controlsPlacement,
             controlsAlignment = inter.prefs.controlsAlignment,
             buttonOrder = inter.prefs.buttonOrder,
-            controlsAlpha = inter.prefs.controlsAlpha
+            controlsAlpha = inter.prefs.controlsAlpha,
+            lyricsPlacement = inter.prefs.lyricsPlacement,
+            lyricsAlignment = inter.prefs.lyricsAlignment
         )
     }.stateIn(
         scope = viewModelScope,
@@ -602,6 +607,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setControlsAlpha(alpha) }
     }
 
+    fun setLyricsPlacement(placement: NowPlayingLyricsPlacement) {
+        viewModelScope.launch { prefsRepository.setLyricsPlacement(placement) }
+    }
+
+    fun setLyricsAlignment(alignment: NowPlayingControlsAlignment) {
+        viewModelScope.launch { prefsRepository.setLyricsAlignment(alignment) }
+    }
+
     fun resetNowPlayingCustomization() {
         viewModelScope.launch {
             prefsRepository.setAlbumArtScale(1.0f)
@@ -609,6 +622,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepository.setControlsAlignment(NowPlayingControlsAlignment.CENTER)
             prefsRepository.setButtonOrder(NowPlayingButtonOrder.PREV_PLAY_NEXT)
             prefsRepository.setControlsAlpha(1.0f)
+            prefsRepository.setLyricsPlacement(NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
+            prefsRepository.setLyricsAlignment(NowPlayingControlsAlignment.LEFT)
         }
     }
 

@@ -1,13 +1,18 @@
 package com.example
 
 import android.content.Context
+import android.provider.Settings
 import androidx.compose.animation.core.Spring
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.media3.common.Player
@@ -24,6 +29,7 @@ import com.example.data.model.SortOrder
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.data.preferences.SettingsBackupCodec
 import com.example.data.preferences.UserPreferences
 import com.example.data.sync.DeviceMusicScanner
@@ -44,6 +50,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
+import com.example.ui.theme.isSystemReducedMotion
 import com.example.widget.EchoXWidgetRenderer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,8 +110,8 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `bottom navigation shows Home, Search, and Library tabs without Lyrics tab`() {
-        var selectedRoute = SonoraRoutes.ROUTE_HOME
+    fun `floating scrollable pill bottom navigation morphs active label and switches tabs`() {
+        var selectedRoute by mutableStateOf(SonoraRoutes.ROUTE_HOME)
 
         composeRule.setContent {
             SonoraTheme {
@@ -116,17 +123,32 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("floating_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("floating_bottom_nav_scroller").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_search").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_lyrics").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_chats").assertDoesNotExist()
 
+        // Active Home tab shows label; inactive tabs show icon only
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.onNodeWithText("Search").assertDoesNotExist()
+        composeRule.onNodeWithText("Library").assertDoesNotExist()
+
         composeRule.onNodeWithTag("nav_search").performClick()
+        composeRule.waitForIdle()
         assertEquals(SonoraRoutes.ROUTE_SEARCH, selectedRoute)
+        composeRule.onNodeWithText("Search").assertIsDisplayed()
+        composeRule.onNodeWithText("Home").assertDoesNotExist()
+        composeRule.onNodeWithText("Library").assertDoesNotExist()
 
         composeRule.onNodeWithTag("nav_library").performClick()
+        composeRule.waitForIdle()
         assertEquals(SonoraRoutes.ROUTE_LIBRARY, selectedRoute)
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithText("Home").assertDoesNotExist()
+        composeRule.onNodeWithText("Search").assertDoesNotExist()
     }
 
     @Test
@@ -767,14 +789,16 @@ class ExampleRobolectricTest {
             themeMode = AppThemeMode.LIGHT,
             dynamicColor = false,
             albumArtTheme = true,
-            nowPlayingLook = NowPlayingLook.EXPRESSIVE,
+            nowPlayingLook = NowPlayingLook.EXPRESSIVE_PLUS,
             preferredLyricsSource = LyricsSource.LRCLIB,
             autoFetchLyrics = false,
             albumArtScale = 0.70f,
             controlsPlacement = NowPlayingControlsPlacement.ABOVE_SEEK_BAR,
             controlsAlignment = NowPlayingControlsAlignment.RIGHT,
             buttonOrder = NowPlayingButtonOrder.PLAY_PREV_NEXT,
-            controlsAlpha = 0.45f
+            controlsAlpha = 0.45f,
+            lyricsPlacement = NowPlayingLyricsPlacement.BELOW_CONTROLS,
+            lyricsAlignment = NowPlayingControlsAlignment.CENTER
         )
 
         val json = SettingsBackupCodec.exportToJson(original)
@@ -797,6 +821,8 @@ class ExampleRobolectricTest {
         assertEquals(original.controlsAlignment, restored.controlsAlignment)
         assertEquals(original.buttonOrder, restored.buttonOrder)
         assertEquals(original.controlsAlpha, restored.controlsAlpha, 0.001f)
+        assertEquals(original.lyricsPlacement, restored.lyricsPlacement)
+        assertEquals(original.lyricsAlignment, restored.lyricsAlignment)
 
         val invalid = SettingsBackupCodec.importFromJson("{not_a_valid_backup}")
         assertTrue(invalid.isFailure)
@@ -931,5 +957,268 @@ class ExampleRobolectricTest {
         assertTrue(backupClicked)
         composeRule.onNodeWithTag("settings_restore_button").performScrollTo().assertIsDisplayed().performClick()
         assertTrue(restoreClicked)
+    }
+
+    @Test
+    fun `home tab renders Material 3 carousel for recent tracks and triggers playback on tap`() {
+        val song1 = sampleSong(id = 101L, title = "Heavy Is the Crown", artist = "Linkin Park")
+        val song2 = sampleSong(id = 102L, title = "Two Faced", artist = "Linkin Park")
+        val song3 = sampleSong(id = 103L, title = "Over Each Other", artist = "Linkin Park")
+        var clickedSongId = -1L
+
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(song1, song2, song3),
+                        allSongs = listOf(song1, song2, song3),
+                        allSongsCount = 3,
+                        recentSongs = listOf(song1, song2, song3),
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(currentSong = song1, isPlaying = true),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onShuffleAll = {},
+                    onOpenSmartCollection = {},
+                    onSongClick = { song, _ -> clickedSongId = song.id },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_screen").performScrollToKey("home_recent_carousel")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_recent_carousel").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_carousel_item_101").assertIsDisplayed().performClick()
+        assertEquals(101L, clickedSongId)
+    }
+
+    @Test
+    fun `home entrance animations are non-blocking and respect system reduced motion`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val originalScale = Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        )
+        try {
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+            assertTrue(isSystemReducedMotion(context))
+
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            assertFalse(isSystemReducedMotion(context))
+        } finally {
+            Settings.Global.putFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                originalScale
+            )
+        }
+
+        val sample = sampleSong(id = 7L, title = "Good Things Go", artist = "Linkin Park")
+        var shuffledAll = false
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        recentSongs = listOf(sample),
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onShuffleAll = { shuffledAll = true },
+                    onOpenSmartCollection = {},
+                    onSongClick = { _, _ -> },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("home_shuffle_card").performClick()
+        assertTrue("Home entrance should never block taps", shuffledAll)
+    }
+
+    @Test
+    fun `expressive plus now playing look renders full-bleed layout with squiggly seek bar, lyric preview, and 5-button transport`() {
+        val song = sampleSong(title = "My Jealousy", artist = "EchoX Artist")
+        val lyricContent = LyricsContent(
+            trackKey = "my jealousy::echox artist",
+            title = "My Jealousy",
+            artist = "EchoX Artist",
+            plainLyrics = "First glowing lyric line",
+            syncedLines = listOf(SyncedLyricLine(0L, "First glowing lyric line")),
+            sourceName = "LRCLIB"
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 1_000L,
+                        durationMs = 112_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        lyricsContent = lyricContent,
+                        queryTitle = song.title
+                    ),
+                    nowPlayingLook = NowPlayingLook.EXPRESSIVE_PLUS,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("expressive_plus_artwork").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_plus_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_collapse").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_lyrics_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_queue_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_more_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_favorite").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_plus_inline_lyrics").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_plus_lyrics_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_shuffle").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_play_pause").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_next").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_repeat").assertIsDisplayed()
+
+        // Default position places lyric preview under seek bar and above transport buttons
+        val seekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val lyricsBounds = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        val playBounds = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyric preview should sit below seek bar", lyricsBounds.top >= seekBounds.bottom)
+        assertTrue("Lyric preview should sit above transport row", lyricsBounds.bottom <= playBounds.top)
+    }
+
+    @Test
+    fun `customizing lyrics preview position moves preview above seek bar or below buttons in Customize Art & Buttons sheet`() {
+        val song = sampleSong(title = "Serafina", artist = "Bambii")
+        val lyricContent = LyricsContent(
+            trackKey = "serafina::bambii",
+            title = "Serafina",
+            artist = "Bambii",
+            plainLyrics = "Synced expressive line",
+            syncedLines = listOf(SyncedLyricLine(0L, "Synced expressive line")),
+            sourceName = "LRCLIB"
+        )
+        val look = mutableStateOf(NowPlayingLook.EXPRESSIVE_PLUS)
+        val lyricsPlacement = mutableStateOf(NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
+        val lyricsAlignment = mutableStateOf(NowPlayingControlsAlignment.LEFT)
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 2_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        lyricsContent = lyricContent,
+                        queryTitle = song.title
+                    ),
+                    nowPlayingLook = look.value,
+                    onNowPlayingLookChange = { look.value = it },
+                    lyricsPlacement = lyricsPlacement.value,
+                    onLyricsPlacementChange = { lyricsPlacement.value = it },
+                    lyricsAlignment = lyricsAlignment.value,
+                    onLyricsAlignmentChange = { lyricsAlignment.value = it },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open Customize Art & Buttons sheet and choose Above Seek
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Customize Art & Buttons").assertIsDisplayed()
+        composeRule.onNodeWithTag("np_menu_lyrics_placement_above_seek_bar").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        val seekAbove = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val lyricAbove = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyric preview should move above seek bar", lyricAbove.bottom <= seekAbove.top + 4f)
+
+        // Choose Below Buttons and verify it moves below transport controls
+        composeRule.onNodeWithTag("np_menu_lyrics_placement_below_controls").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val playBottom = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        val lyricBottom = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyric preview should move below transport buttons", lyricBottom.top >= playBottom.bottom - 4f)
+
+        // Switch to Expressive look and verify the customized placement carries over cleanly
+        look.value = NowPlayingLook.EXPRESSIVE
+        composeRule.waitForIdle()
+        val expPlay = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        val expLyric = composeRule.onNodeWithTag("expressive_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Expressive lyric preview should obey Below Buttons position", expLyric.top >= expPlay.bottom - 4f)
+    }
+
+    @Test
+    fun `application package id is renamed to com echoexpressive music app`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("com.echoexpressive.music.app", context.packageName)
+        assertEquals("com.echoexpressive.music.app", BuildConfig.APPLICATION_ID)
     }
 }

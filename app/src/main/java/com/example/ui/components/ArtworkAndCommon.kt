@@ -1,15 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -42,9 +35,12 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -85,6 +81,7 @@ import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.MissingArtContainerDark
 import com.example.ui.theme.MissingArtContainerLight
 import com.example.ui.theme.MissingArtIconGray
+import com.example.ui.theme.rememberReducedMotion
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -180,81 +177,42 @@ fun ScallopFlowerShape(
 }
 
 /**
- * Material 3 Expressive morphing-shape contained loading indicator.
- * Smoothly morphs between organic M3 Expressive shapes (flower -> clover -> diamond -> pentagon -> hexagon)
- * while continuously rotating, matching m3.material.io's Expressive LoadingIndicator.
+ * Material 3 Expressive morphing-shape contained loading indicator backed by
+ * [ContainedLoadingIndicator] from Material 3 Expressive (`LoadingIndicatorSamples.kt`).
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveLoadingIndicator(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
-    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
-    indicatorColor: Color = MaterialTheme.colorScheme.primary
+    progress: (() -> Float)? = null,
+    containerColor: Color = LoadingIndicatorDefaults.containedContainerColor,
+    indicatorColor: Color = LoadingIndicatorDefaults.containedIndicatorColor
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "expressiveLoader")
-    val morphPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3500, easing = LinearEasing),
-            repeatMode = AnimRepeatMode.Restart
-        ),
-        label = "morphPhase"
-    )
-    val rotationDeg by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = AnimRepeatMode.Restart
-        ),
-        label = "loaderRotation"
-    )
-
-    Surface(
-        shape = CircleShape,
-        color = containerColor,
-        shadowElevation = 4.dp,
-        modifier = modifier.size(size)
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(size * 0.18f)
-        ) {
-            val cx = this.size.width / 2f
-            val cy = this.size.height / 2f
-            val baseRadius = minOf(cx, cy)
-            val rotRad = Math.toRadians(rotationDeg.toDouble()).toFloat()
-
-            val shapeCount = 5
-            val stageA = morphPhase.toInt() % shapeCount
-            val stageB = (stageA + 1) % shapeCount
-            val rawT = morphPhase - morphPhase.toInt()
-            // Smoothstep interpolation between organic shapes
-            val t = rawT * rawT * (3f - 2f * rawT)
-
-            fun radiusAt(theta: Float, stage: Int): Float = when (stage) {
-                0 -> 0.84f + 0.16f * abs(cos(4f * theta)).pow(0.75f) // 8-petal flower
-                1 -> 0.80f + 0.20f * cos(4f * theta)                  // 4-leaf clover
-                2 -> 0.86f + 0.14f * cos(5f * theta)                  // soft pentagon
-                3 -> 0.78f + 0.22f * abs(cos(2f * theta))             // soft pinched diamond
-                else -> 0.90f + 0.10f * cos(6f * theta)               // soft hexagon
-            }
-
-            val path = Path()
-            val samples = 96
-            for (i in 0..samples) {
-                val theta = (2.0 * PI * i / samples).toFloat()
-                val rFactor = radiusAt(theta, stageA) * (1f - t) + radiusAt(theta, stageB) * t
-                val r = baseRadius * rFactor
-                val angle = theta + rotRad
-                val x = cx + r * cos(angle)
-                val y = cy + r * sin(angle)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
-            drawPath(path = path, color = indicatorColor)
+    val reducedMotion = rememberReducedMotion()
+    when {
+        progress != null -> {
+            ContainedLoadingIndicator(
+                progress = { progress().coerceIn(0f, 1f) },
+                modifier = modifier.size(size),
+                containerColor = containerColor,
+                indicatorColor = indicatorColor
+            )
+        }
+        reducedMotion -> {
+            ContainedLoadingIndicator(
+                progress = { 0f },
+                modifier = modifier.size(size),
+                containerColor = containerColor,
+                indicatorColor = indicatorColor
+            )
+        }
+        else -> {
+            ContainedLoadingIndicator(
+                modifier = modifier.size(size),
+                containerColor = containerColor,
+                indicatorColor = indicatorColor
+            )
         }
     }
 }
@@ -396,6 +354,7 @@ fun <T> ExpressiveConnectedButtonGroup(
     unselectedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
+    val reducedMotion = rememberReducedMotion()
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -414,28 +373,33 @@ fun <T> ExpressiveConnectedButtonGroup(
             }
             val startCorner by animateDpAsState(
                 targetValue = if (index == 0) outerRadius else innerRestingRadius,
-                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                 label = "connectedStartCorner"
             )
             val endCorner by animateDpAsState(
                 targetValue = if (index == items.lastIndex) outerRadius else innerRestingRadius,
-                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                 label = "connectedEndCorner"
             )
             val containerColor by animateColorAsState(
                 targetValue = if (selected) selectedContainerColor else unselectedContainerColor,
-                animationSpec = ExpressiveMotion.fastEffectsSpring(),
+                animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
                 label = "connectedBg"
             )
             val contentColor by animateColorAsState(
                 targetValue = if (selected) selectedContentColor else unselectedContentColor,
-                animationSpec = ExpressiveMotion.fastEffectsSpring(),
+                animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
                 label = "connectedFg"
             )
             val pressScale by animateFloatAsState(
                 targetValue = if (pressed) 0.96f else 1f,
-                animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+                animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                 label = "connectedScale"
+            )
+            val pressAlpha by animateFloatAsState(
+                targetValue = if (pressed) 0.85f else 1f,
+                animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+                label = "connectedAlpha"
             )
 
             val shape = RoundedCornerShape(
@@ -454,6 +418,7 @@ fun <T> ExpressiveConnectedButtonGroup(
                     .graphicsLayer {
                         scaleX = pressScale
                         scaleY = pressScale
+                        alpha = pressAlpha
                     }
                     .clip(shape)
                     .semantics { role = Role.RadioButton }
@@ -503,6 +468,7 @@ fun SongListItem(
     var menuExpanded by remember { mutableStateOf(false) }
     var showDetailsDialog by remember { mutableStateOf(false) }
     val extendedColors = LocalEchoXExtendedColors.current
+    val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -513,7 +479,7 @@ fun SongListItem(
     }
     val cardBg by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = ExpressiveMotion.fastEffectsSpring(),
+        animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
         label = "songCardBg"
     )
     val cardRadius by animateDpAsState(
@@ -522,13 +488,18 @@ fun SongListItem(
             isPlayingCurrent -> 24.dp
             else -> 18.dp
         },
-        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "songCardRadius"
     )
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = ExpressiveMotion.bouncySpatialSpring(),
+        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "songCardScale"
+    )
+    val pressAlpha by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+        label = "songCardAlpha"
     )
     val cardShape = RoundedCornerShape(cardRadius)
 
@@ -540,6 +511,7 @@ fun SongListItem(
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
+                alpha = pressAlpha
             }
             .clip(cardShape)
             .clickable(

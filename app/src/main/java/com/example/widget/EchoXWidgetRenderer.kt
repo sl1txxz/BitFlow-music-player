@@ -15,6 +15,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
 import com.example.R
 import com.example.ui.theme.AlbumArtPalette
 import kotlin.math.min
@@ -169,7 +171,7 @@ object EchoXWidgetRenderer {
         h: Int,
         colors: EchoXWidgetColors
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val canvas = Canvas(bitmap)
 
         // Outer rounded dark container
@@ -224,7 +226,7 @@ object EchoXWidgetRenderer {
         titleTypeface: Typeface,
         artistTypeface: Typeface
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val canvas = Canvas(bitmap)
 
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -282,10 +284,9 @@ object EchoXWidgetRenderer {
             titleTextSize -= 2f
         }
 
-        canvas.save()
-        canvas.translate(padH, padTop)
-        titleLayout.draw(canvas)
-        canvas.restore()
+        canvas.withTranslation(padH, padTop) {
+            titleLayout.draw(this)
+        }
 
         val artistBaseline = h - padBottom - artistPaint.fontMetrics.descent
         canvas.drawText(ellipsizedArtist, padH, artistBaseline, artistPaint)
@@ -299,7 +300,7 @@ object EchoXWidgetRenderer {
         colors: EchoXWidgetColors,
         isPlaying: Boolean
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val canvas = Canvas(bitmap)
 
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -349,7 +350,7 @@ object EchoXWidgetRenderer {
         h: Int,
         colors: EchoXWidgetColors
     ): Bitmap {
-        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(w, h)
         val canvas = Canvas(bitmap)
 
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
