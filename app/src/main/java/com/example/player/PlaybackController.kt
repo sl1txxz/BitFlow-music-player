@@ -347,6 +347,20 @@ class PlaybackController(
         EchoXWidgetProvider.updateAllWidgets(context, after.currentSong, after.isPlaying)
     }
 
+    fun updateSongFavorite(songId: Long, favorite: Boolean) {
+        _state.update { current ->
+            val updatedQueue = current.queue.map { item ->
+                if (item.id == songId) item.copy(isFavorite = favorite) else item
+            }
+            val updatedCurrent = if (current.currentSong?.id == songId) {
+                current.currentSong.copy(isFavorite = favorite)
+            } else {
+                current.currentSong
+            }
+            current.copy(currentSong = updatedCurrent, queue = updatedQueue)
+        }
+    }
+
     fun applyInitialPreferences(
         shuffleEnabled: Boolean,
         repeatMode: RepeatMode,

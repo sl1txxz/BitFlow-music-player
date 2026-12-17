@@ -389,7 +389,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavorite(song: SongEntity) {
         viewModelScope.launch {
-            repository.setFavorite(song.id, !song.isFavorite)
+            val nextFavorite = repository.toggleFavorite(song.id) ?: run {
+                val currentlyFavorite = uiState.value.favoriteSongs.any { it.id == song.id } ||
+                    (playbackController.state.value.currentSong?.takeIf { it.id == song.id }?.isFavorite
+                        ?: song.isFavorite)
+                val fallbackNext = !currentlyFavorite
+                repository.setFavorite(song.id, fallbackNext)
+                fallbackNext
+            }
+            playbackController.updateSongFavorite(song.id, nextFavorite)
         }
     }
 

@@ -134,6 +134,13 @@ class MusicRepository(
         dao.setFavorite(songId, favorite)
     }
 
+    suspend fun toggleFavorite(songId: Long): Boolean? {
+        val current = dao.getSongById(songId)?.isFavorite ?: return null
+        val next = !current
+        dao.setFavorite(songId, next)
+        return next
+    }
+
     suspend fun recordPlay(songId: Long) {
         dao.recordPlay(songId, System.currentTimeMillis())
     }

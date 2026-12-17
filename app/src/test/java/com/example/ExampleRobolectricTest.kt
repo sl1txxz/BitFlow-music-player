@@ -3,11 +3,13 @@ package com.example
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.animation.core.Spring
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,6 +21,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SongEntity
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.lyrics.SyncedLyricLine
@@ -1220,5 +1224,80 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("com.echoexpressive.music.app", context.packageName)
         assertEquals("com.echoexpressive.music.app", BuildConfig.APPLICATION_ID)
+    }
+
+    @Test
+    fun `now playing favorite button likes and then unlikes song on second tap`() {
+        val app = ApplicationProvider.getApplicationContext<SonoraApplication>()
+        val dao = app.database.musicDao()
+        val repo = app.musicRepository
+        val staleInitialSong = sampleSong(id = 909L, title = "Heartbeat", artist = "EchoX", favorite = false)
+        runBlocking {
+            dao.upsertSong(staleInitialSong)
+        }
+
+        val look = mutableStateOf(NowPlayingLook.EXPRESSIVE)
+
+        composeRule.setContent {
+            val favoriteSongs by repo.favoriteSongs.collectAsState(initial = emptyList())
+            val isFavorite = favoriteSongs.any { it.id == staleInitialSong.id }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = staleInitialSong,
+                        queue = listOf(staleInitialSong),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 1_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = isFavorite,
+                    lyricsState = LyricsUiState(queryTitle = staleInitialSong.title),
+                    nowPlayingLook = look.value,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    // Pass the original un-updated SongEntity snapshot on every tap, matching PlaybackState
+                    onToggleFavorite = { clickedSong ->
+                        scope.launch {
+                            val nextFavorite = repo.toggleFavorite(clickedSong.id) ?: !clickedSong.isFavorite
+                            app.playbackController.updateSongFavorite(clickedSong.id, nextFavorite)
+                        }
+                    },
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially unliked
+        composeRule.onNodeWithContentDescription("Favorite").assertIsDisplayed()
+
+        // Tap 1: like
+        composeRule.onNodeWithTag("now_playing_favorite").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == true }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Remove favorite").assertIsDisplayed()
+
+        // Tap 2 from the same button (and in Expressive+ look too): unlike
+        look.value = NowPlayingLook.EXPRESSIVE_PLUS
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Remove favorite").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_favorite").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == false }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Favorite").assertIsDisplayed()
     }
 }
