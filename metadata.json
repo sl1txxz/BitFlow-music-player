@@ -1,6 +1,6 @@
 {
   "name": "EchoX",
-  "description": "A native Android Material 3 Expressive music player for local device audio libraries featuring dynamic wallpaper colors, Media3 background playback, playlists, and automatic synced lyrics.",
+  "description": "EchoX is a Material 3 Expressive local music player featuring dynamic album art colors, playlists, speed and pitch controls, and automatic synced lyrics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
