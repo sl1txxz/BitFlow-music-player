@@ -18,6 +18,7 @@ import {
 import { MiniPlayerBar } from './screens/MiniPlayerBar';
 import { NowPlayingOverlay } from './screens/NowPlayingOverlay';
 import { EchoXSettingsSheet } from './screens/EchoXSettingsSheet';
+import { ExpressiveLoadingIndicator } from './components/ExpressiveLoadingIndicator';
 
 type AppRoute =
   | { kind: 'tab'; tab: NavTab }
@@ -29,8 +30,12 @@ type AppRoute =
 const EchoXShell: React.FC = () => {
   const {
     playbackState,
+    nowPlayingExpanded,
+    openNowPlaying,
+    closeNowPlaying,
     importAudioFilesList,
     importFolderFilesList,
+    reloadPageData,
     setFileInputTrigger,
     toastMessage,
     dismissToast,
@@ -39,15 +44,29 @@ const EchoXShell: React.FC = () => {
   const [routeStack, setRouteStack] = useState<AppRoute[]>([{ kind: 'tab', tab: 'home' }]);
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [nowPlayingExpanded, setNowPlayingExpanded] = useState(false);
   const [navVisible, setNavVisible] = useState(true);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [isReloading, setIsReloading] = useState(false);
+  const [reloadNonces, setReloadNonces] = useState<Record<NavTab, number>>({
+    home: 0,
+    search: 0,
+    library: 0,
+  });
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isPulling, setIsPulling] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const lastScrollTopRef = useRef(0);
   const dragDepthRef = useRef(0);
+  const pullStartRef = useRef<{
+    x: number;
+    y: number;
+    pointerId: number;
+    locked: 'pull' | 'ignore' | null;
+  } | null>(null);
+  const reloadingRef = useRef(false);
 
   // Set directory selection attributes safely without TS warnings
   useEffect(() => {
@@ -100,6 +119,43 @@ const EchoXShell: React.FC = () => {
     lastScrollTopRef.current = st;
   }, []);
 
+  const triggerPageReload = useCallback(async () => {
+    if (reloadingRef.current) return;
+    const targetTab: NavTab =
+      currentRoute.kind === 'tab' ? currentRoute.tab : activeTab;
+    reloadingRef.current = true;
+    setIsReloading(true);
+    setNavVisible(true);
+    const minWait = new Promise<void>((resolve) => window.setTimeout(resolve, 780));
+    try {
+      await Promise.all([reloadPageData(), minWait]);
+      setReloadNonces((prev) => ({ ...prev, [targetTab]: prev[targetTab] + 1 }));
+    } finally {
+      reloadingRef.current = false;
+      setIsReloading(false);
+      setPullDistance(0);
+      setIsPulling(false);
+    }
+  }, [activeTab, currentRoute, reloadPageData]);
+
+  const PULL_THRESHOLD_PX = 76;
+  const canPullReload = currentRoute.kind === 'tab' && !nowPlayingExpanded && !settingsOpen;
+
+  const resetPullState = (el?: HTMLElement | null, pointerId?: number) => {
+    if (el && typeof pointerId === 'number') {
+      try {
+        if (el.hasPointerCapture(pointerId)) {
+          el.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    pullStartRef.current = null;
+    setIsPulling(false);
+    setPullDistance(0);
+  };
+
   // Drag & drop audio import
   const handleDragEnter = (e: React.DragEvent) => {
     if (e.dataTransfer.types.includes('Files')) {
@@ -132,7 +188,7 @@ const EchoXShell: React.FC = () => {
     }
   };
 
-  const hasMiniPlayer = playbackState.currentSong != null && !nowPlayingExpanded;
+  const hasMiniPlayer = playbackState.currentSong != null;
 
   return (
     <div
@@ -175,38 +231,147 @@ const EchoXShell: React.FC = () => {
 
       {/* Main Content Area */}
       <div className="relative flex-1 min-w-0 h-full flex flex-col">
+        {/* Material 3 Expressive PullToRefresh / Page Reload LoadingIndicator */}
+        {(isReloading || pullDistance > 6) && currentRoute.kind === 'tab' && (
+          <div
+            aria-live="polite"
+            className="pointer-events-none absolute top-0 inset-x-0 z-40 flex justify-center"
+            style={{
+              transform: `translate3d(0, ${
+                isReloading
+                  ? 18
+                  : Math.min(54, Math.max(-44, pullDistance * 0.62 - 34))
+              }px, 0) scale(${
+                isReloading ? 1 : Math.min(1, 0.55 + (pullDistance / PULL_THRESHOLD_PX) * 0.45)
+              })`,
+              opacity: isReloading ? 1 : Math.min(1, pullDistance / 36),
+              transition: isPulling
+                ? 'none'
+                : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
+            }}
+          >
+            <ExpressiveLoadingIndicator
+              variant="contained"
+              size={48}
+              progress={
+                isReloading
+                  ? undefined
+                  : Math.min(1, pullDistance / PULL_THRESHOLD_PX)
+              }
+              label={`Reloading ${currentRoute.tab}`}
+            />
+          </div>
+        )}
+
         <main
           ref={scrollRef}
           onScroll={handleScroll}
+          onPointerDown={(e) => {
+            if (!canPullReload || reloadingRef.current) return;
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            const scroller = scrollRef.current;
+            if (!scroller || scroller.scrollTop > 2) return;
+            const target = e.target as HTMLElement;
+            if (target.closest('input, textarea, select, button, [role="slider"], .overflow-x-auto')) {
+              return;
+            }
+            pullStartRef.current = {
+              x: e.clientX,
+              y: e.clientY,
+              pointerId: e.pointerId,
+              locked: null,
+            };
+          }}
+          onPointerMove={(e) => {
+            const start = pullStartRef.current;
+            if (!start || reloadingRef.current) return;
+            const dx = e.clientX - start.x;
+            const dy = e.clientY - start.y;
+
+            if (!start.locked) {
+              if (dy > 10 && dy > Math.abs(dx) * 1.25 && (scrollRef.current?.scrollTop ?? 0) <= 2) {
+                start.locked = 'pull';
+                setIsPulling(true);
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
+              } else if (Math.abs(dx) > 10 || dy < -6) {
+                start.locked = 'ignore';
+                return;
+              }
+            }
+
+            if (start.locked === 'pull') {
+              const damped = dy > 0 ? Math.min(125, dy * 0.65) : 0;
+              setPullDistance(damped);
+            }
+          }}
+          onPointerUp={(e) => {
+            const start = pullStartRef.current;
+            if (!start) return;
+            const shouldReload = start.locked === 'pull' && pullDistance >= PULL_THRESHOLD_PX;
+            resetPullState(e.currentTarget, start.pointerId);
+            if (shouldReload) {
+              void triggerPageReload();
+            }
+          }}
+          onPointerCancel={(e) => {
+            const start = pullStartRef.current;
+            resetPullState(e.currentTarget, start?.pointerId);
+          }}
           className={`flex-1 min-h-0 overflow-y-auto ${
             hasMiniPlayer ? 'pb-40 sm:pb-28' : 'pb-24 sm:pb-10'
           }`}
         >
-          {currentRoute.kind === 'tab' && currentRoute.tab === 'home' && (
-            <HomeScreen
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenSmartCollection={(type) =>
-                pushRoute({ kind: 'smartCollection', type })
-              }
-            />
-          )}
-          {currentRoute.kind === 'tab' && currentRoute.tab === 'search' && (
-            <SearchScreen
-              onOpenAlbum={(albumKey) => pushRoute({ kind: 'album', albumKey })}
-              onOpenArtist={(artistName) => pushRoute({ kind: 'artist', artistName })}
-            />
-          )}
-          {currentRoute.kind === 'tab' && currentRoute.tab === 'library' && (
-            <LibraryScreen
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenAlbum={(albumKey) => pushRoute({ kind: 'album', albumKey })}
-              onOpenArtist={(artistName) => pushRoute({ kind: 'artist', artistName })}
-              onOpenSmartCollection={(type) =>
-                pushRoute({ kind: 'smartCollection', type })
-              }
-              onOpenPlaylist={(playlistId) => pushRoute({ kind: 'playlist', playlistId })}
-            />
-          )}
+          <div
+            style={{
+              transform:
+                isReloading || pullDistance > 0
+                  ? `translate3d(0, ${
+                      isReloading ? 34 : Math.round(pullDistance * 0.35)
+                    }px, 0)`
+                  : undefined,
+              transition: isPulling
+                ? 'none'
+                : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+          >
+            {currentRoute.kind === 'tab' && currentRoute.tab === 'home' && (
+              <HomeScreen
+                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenSmartCollection={(type) =>
+                  pushRoute({ kind: 'smartCollection', type })
+                }
+                onReload={() => void triggerPageReload()}
+                isReloading={isReloading}
+                reloadNonce={reloadNonces.home}
+              />
+            )}
+            {currentRoute.kind === 'tab' && currentRoute.tab === 'search' && (
+              <SearchScreen
+                onOpenAlbum={(albumKey) => pushRoute({ kind: 'album', albumKey })}
+                onOpenArtist={(artistName) => pushRoute({ kind: 'artist', artistName })}
+                onReload={() => void triggerPageReload()}
+                isReloading={isReloading}
+                reloadNonce={reloadNonces.search}
+              />
+            )}
+            {currentRoute.kind === 'tab' && currentRoute.tab === 'library' && (
+              <LibraryScreen
+                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenAlbum={(albumKey) => pushRoute({ kind: 'album', albumKey })}
+                onOpenArtist={(artistName) => pushRoute({ kind: 'artist', artistName })}
+                onOpenSmartCollection={(type) =>
+                  pushRoute({ kind: 'smartCollection', type })
+                }
+                onOpenPlaylist={(playlistId) => pushRoute({ kind: 'playlist', playlistId })}
+                onReload={() => void triggerPageReload()}
+                isReloading={isReloading}
+                reloadNonce={reloadNonces.library}
+              />
+            )}
           {currentRoute.kind === 'album' && (
             <AlbumDetailScreen albumKey={currentRoute.albumKey} onBack={popRoute} />
           )}
@@ -216,30 +381,35 @@ const EchoXShell: React.FC = () => {
           {currentRoute.kind === 'smartCollection' && (
             <CollectionSongsDetailScreen smartType={currentRoute.type} onBack={popRoute} />
           )}
-          {currentRoute.kind === 'playlist' && (
-            <CollectionSongsDetailScreen playlistId={currentRoute.playlistId} onBack={popRoute} />
-          )}
+            {currentRoute.kind === 'playlist' && (
+              <CollectionSongsDetailScreen playlistId={currentRoute.playlistId} onBack={popRoute} />
+            )}
+          </div>
         </main>
 
         {/* Bottom Floating Stack (MiniPlayer + Mobile Nav Pill) */}
         <div className="pointer-events-none fixed bottom-0 left-0 right-0 sm:left-[88px] z-30 px-3 pb-3 sm:pb-4 flex flex-col items-center gap-2.5">
           {hasMiniPlayer && (
             <div className="pointer-events-auto w-full flex justify-center">
-              <MiniPlayerBar onExpand={() => setNowPlayingExpanded(true)} />
+              <MiniPlayerBar
+                isExpanded={nowPlayingExpanded}
+                onExpand={openNowPlaying}
+              />
             </div>
           )}
           <FloatingPillNavBar
             currentTab={activeTab}
             onSelectTab={selectTab}
-            visible={navVisible}
+            visible={navVisible && !nowPlayingExpanded}
           />
         </div>
       </div>
 
       {/* Fullscreen Now Playing + Integrated Lyrics */}
-      {nowPlayingExpanded && (
-        <NowPlayingOverlay onCollapse={() => setNowPlayingExpanded(false)} />
-      )}
+      <NowPlayingOverlay
+        isOpen={nowPlayingExpanded}
+        onCollapse={closeNowPlaying}
+      />
 
       {/* Settings Sheet */}
       {settingsOpen && <EchoXSettingsSheet onClose={() => setSettingsOpen(false)} />}

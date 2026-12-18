@@ -21,13 +21,26 @@ import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnecte
 import { SquigglySeekBar } from '../components/SquigglySeekBar';
 import { EditTrackMetadataDialog } from '../components/Dialogs';
 
+export interface LyricsOriginRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
 interface LyricsScreenProps {
+  isOpen?: boolean;
+  originRect?: LyricsOriginRect | null;
   onBack: () => void;
 }
 
 type LyricsViewTab = 'SYNCED' | 'STATIC';
 
-export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
+export const LyricsScreen: React.FC<LyricsScreenProps> = ({
+  isOpen = true,
+  originRect = null,
+  onBack,
+}) => {
   const {
     playbackState,
     togglePlayPause,
@@ -56,14 +69,53 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
   const [showEditDialog, setShowEditDialog] = useState(false);
 
   const [userScrolling, setUserScrolling] = useState(false);
+  const [rendered, setRendered] = useState(isOpen);
+  const [animPhase, setAnimPhase] = useState<'entering' | 'open' | 'closing'>(
+    isOpen ? 'entering' : 'closing'
+  );
+  const wasOpenRef = useRef(false);
   const scrollTimerRef = useRef<number | null>(null);
+  const programmaticScrollUntilRef = useRef<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Record<number, HTMLButtonElement | null>>({});
   const moreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setRendered(true);
+      setAnimPhase('entering');
+      let raf2 = 0;
+      const raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setAnimPhase('open');
+        });
+      });
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        window.cancelAnimationFrame(raf2);
+      };
+    } else if (!isOpen && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      setAnimPhase('closing');
+      const timer = window.setTimeout(() => {
+        setRendered(false);
+        setMoreMenuOpen(false);
+      }, 340);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
     ensureLyricsLoadedForCurrentSong();
-  }, [ensureLyricsLoadedForCurrentSong]);
+  }, [ensureLyricsLoadedForCurrentSong, isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!moreMenuOpen) return;
@@ -95,28 +147,72 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
     return active;
   }, [positionMs, syncedLines]);
 
-  useEffect(() => {
-    if (viewTab !== 'SYNCED' || userScrolling || activeLineIndex < 0) return;
-    const el = lineRefs.current[activeLineIndex];
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [activeLineIndex, userScrolling, viewTab]);
+  const scrollLineToCenter = (index: number, behavior: ScrollBehavior = 'smooth') => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const targetIndex = index >= 0 ? index : 0;
+    const el = lineRefs.current[targetIndex];
+    programmaticScrollUntilRef.current =
+      performance.now() + (behavior === 'smooth' ? 850 : 120);
 
-  const handleManualScroll = () => {
+    if (!el) {
+      container.scrollTo({ top: 0, behavior });
+      return;
+    }
+
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const elTopInContainer = elRect.top - containerRect.top + container.scrollTop;
+    const targetTop = Math.max(
+      0,
+      elTopInContainer - container.clientHeight / 2 + el.offsetHeight / 2
+    );
+    container.scrollTo({ top: targetTop, behavior });
+  };
+
+  useEffect(() => {
+    setUserScrolling(false);
+    if (scrollTimerRef.current) {
+      window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
+  }, [currentSong?.id, viewTab]);
+
+  useEffect(() => {
+    if (viewTab !== 'SYNCED' || userScrolling || syncedLines.length === 0) return;
+    if (activeLineIndex < 0) return;
+    scrollLineToCenter(activeLineIndex, 'smooth');
+  }, [activeLineIndex, userScrolling, viewTab, syncedLines.length]);
+
+  const markUserScrolling = () => {
+    if (viewTab !== 'SYNCED' || syncedLines.length === 0) return;
     setUserScrolling(true);
     if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
     scrollTimerRef.current = window.setTimeout(() => {
       setUserScrolling(false);
-    }, 3500);
+      scrollTimerRef.current = null;
+    }, 6000);
+  };
+
+  const handleContainerScroll = () => {
+    if (performance.now() < programmaticScrollUntilRef.current) return;
+    markUserScrolling();
+  };
+
+  const handleUserScrollInput = () => {
+    programmaticScrollUntilRef.current = 0;
+    markUserScrolling();
   };
 
   const resyncNow = () => {
-    setUserScrolling(false);
-    if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
-    if (activeLineIndex >= 0 && lineRefs.current[activeLineIndex]) {
-      lineRefs.current[activeLineIndex]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (scrollTimerRef.current) {
+      window.clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
     }
+    setUserScrolling(false);
+    window.requestAnimationFrame(() => {
+      scrollLineToCenter(activeLineIndex, 'smooth');
+    });
   };
 
   const searchQueryStr = encodeURIComponent(`${queryTitle} ${queryArtist}`.trim());
@@ -129,15 +225,60 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
     currentSong != null &&
     queryTitle.trim().toLowerCase() !== currentSong.title.trim().toLowerCase();
 
+  if (!rendered) return null;
+
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+  const originClipPath = originRect
+    ? `inset(${Math.max(0, Math.round(originRect.top))}px ${Math.max(
+        0,
+        Math.round(vw - (originRect.left + originRect.width))
+      )}px ${Math.max(
+        0,
+        Math.round(vh - (originRect.top + originRect.height))
+      )}px ${Math.max(0, Math.round(originRect.left))}px round 24px)`
+    : undefined;
+
+  const isVisible = animPhase === 'open';
+  const sheetClipPath =
+    animPhase !== 'open' && originClipPath
+      ? originClipPath
+      : 'inset(0px 0px 0px 0px round 0px)';
+
+  const sheetTransform =
+    animPhase === 'entering'
+      ? originClipPath
+        ? 'translate3d(0, 0, 0) scale(0.97)'
+        : 'translate3d(0, 42px, 0) scale(0.95)'
+      : animPhase === 'closing'
+      ? originClipPath
+        ? 'translate3d(0, 0, 0) scale(0.97)'
+        : 'translate3d(0, 44px, 0) scale(0.95)'
+      : 'translate3d(0, 0, 0) scale(1)';
+
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col text-white select-none"
+      className="fixed inset-0 z-50 flex flex-col text-white select-none overflow-hidden"
       style={{
         background: `linear-gradient(180deg, ${NOW_PLAYING_COLORS.berryBase} 0%, ${NOW_PLAYING_COLORS.berryDeep} 100%)`,
+        clipPath: originClipPath ? sheetClipPath : undefined,
+        transform: sheetTransform,
+        opacity: animPhase === 'open' ? 1 : originClipPath ? 0.88 : 0,
+        transition:
+          animPhase === 'closing'
+            ? 'clip-path 320ms cubic-bezier(0.32, 0.72, 0, 1), transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 260ms ease'
+            : 'clip-path 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
       }}
     >
       {/* Top Bar */}
-      <header className="w-full max-w-3xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0">
+      <header
+        className="w-full max-w-3xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0"
+        style={{
+          opacity: isVisible ? 1 : 0,
+          transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, -10px, 0)',
+          transition: 'opacity 300ms ease 70ms, transform 380ms cubic-bezier(0.22, 1, 0.36, 1) 50ms',
+        }}
+      >
         <button
           type="button"
           onClick={onBack}
@@ -240,7 +381,14 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
       </header>
 
       {/* Mode Selector + Badges */}
-      <div className="w-full max-w-3xl mx-auto px-4 pb-2 space-y-2 shrink-0">
+      <div
+        className="w-full max-w-3xl mx-auto px-4 pb-2 space-y-2 shrink-0"
+        style={{
+          opacity: isVisible ? 1 : 0,
+          transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, 10px, 0)',
+          transition: 'opacity 320ms ease 90ms, transform 420ms cubic-bezier(0.22, 1, 0.36, 1) 70ms',
+        }}
+      >
         <div className="flex items-center gap-2">
           <div className="flex-1 max-w-[260px]">
             <ExpressiveConnectedButtonGroup<LyricsViewTab>
@@ -392,8 +540,15 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
       {/* Main Lyrics Viewport */}
       <div
         ref={scrollContainerRef}
-        onScroll={handleManualScroll}
+        onScroll={handleContainerScroll}
+        onWheel={handleUserScrollInput}
+        onTouchMove={handleUserScrollInput}
         className="relative flex-1 min-h-0 overflow-y-auto px-5 sm:px-8"
+        style={{
+          opacity: isVisible ? 1 : 0,
+          transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, 18px, 0)',
+          transition: 'opacity 360ms ease 110ms, transform 460ms cubic-bezier(0.22, 1, 0.36, 1) 90ms',
+        }}
       >
         <div className="w-full max-w-2xl mx-auto py-8">
           {isFetching && !lyricsContent ? (
@@ -425,7 +580,15 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
                       lineRefs.current[idx] = el;
                     }}
                     type="button"
-                    onClick={() => seekTo(line.timeMs)}
+                    onClick={() => {
+                      if (scrollTimerRef.current) {
+                        window.clearTimeout(scrollTimerRef.current);
+                        scrollTimerRef.current = null;
+                      }
+                      setUserScrolling(false);
+                      seekTo(line.timeMs);
+                      scrollLineToCenter(idx, 'smooth');
+                    }}
                     className={`w-full text-left transition-all duration-200 leading-snug rounded-xl px-2 py-1 hover:bg-white/5 cursor-pointer ${
                       isActive
                         ? 'text-[22px] sm:text-[25px] font-extrabold text-white'
@@ -479,15 +642,23 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({ onBack }) => {
           <button
             type="button"
             onClick={resyncNow}
-            className="px-4 py-1.5 rounded-full text-[12px] font-bold bg-[#F5DF9E] text-[#3A1512] shadow-lg cursor-pointer"
+            className="px-4 py-1.5 rounded-full text-[12px] font-bold bg-[#F5DF9E] text-[#3A1512] shadow-lg hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
           >
-            Re-sync lyrics
+            <RefreshCw size={12} />
+            <span>Re-sync lyrics</span>
           </button>
         </div>
       )}
 
       {/* Bottom Floating Dock */}
-      <footer className="w-full max-w-2xl mx-auto px-4 pb-5 pt-1 shrink-0">
+      <footer
+        className="w-full max-w-2xl mx-auto px-4 pb-5 pt-1 shrink-0"
+        style={{
+          opacity: isVisible ? 1 : 0,
+          transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, 22px, 0)',
+          transition: 'opacity 320ms ease 130ms, transform 460ms cubic-bezier(0.22, 1, 0.36, 1) 110ms',
+        }}
+      >
         <div
           className="rounded-[26px] p-3 flex items-center gap-3 shadow-2xl border border-white/10"
           style={{ backgroundColor: NOW_PLAYING_COLORS.lyricsFloatingDockBg }}

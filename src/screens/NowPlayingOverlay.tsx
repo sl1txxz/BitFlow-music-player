@@ -44,9 +44,10 @@ import {
   SquigglySeekBar,
 } from '../components/SquigglySeekBar';
 import { EditTrackMetadataDialog } from '../components/Dialogs';
-import { LyricsScreen } from './LyricsScreen';
+import { LyricsOriginRect, LyricsScreen } from './LyricsScreen';
 
 interface NowPlayingOverlayProps {
+  isOpen: boolean;
   onCollapse: () => void;
 }
 
@@ -76,12 +77,16 @@ function orderedNowPlayingBlocks(
   return list;
 }
 
-export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse }) => {
+export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
+  isOpen,
+  onCollapse,
+}) => {
   const {
     prefs,
     primaryHex,
     playbackState,
     lyricsState,
+    nowPlayingOriginRect,
     togglePlayPause,
     skipNext,
     skipPrevious,
@@ -118,7 +123,12 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
     playbackPitch,
   } = playbackState;
 
+  const [rendered, setRendered] = useState(isOpen);
+  const [animPhase, setAnimPhase] = useState<'entering' | 'open' | 'closing'>(
+    isOpen ? 'open' : 'entering'
+  );
   const [showLyrics, setShowLyrics] = useState(false);
+  const [lyricsOriginRect, setLyricsOriginRect] = useState<LyricsOriginRect | null>(null);
   const [showQueueModal, setShowQueueModal] = useState(false);
   const [showCustomizeModal, setShowCustomizeModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
@@ -126,9 +136,53 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
   const [artPalette, setArtPalette] = useState<AlbumArtPalette | null>(null);
 
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
-  const artSwipeStartX = useRef<number | null>(null);
+  const trackSwipeStartRef = useRef<{
+    x: number;
+    y: number;
+    time: number;
+    pointerId: number;
+    axis: 'x' | 'y' | null;
+  } | null>(null);
   const sheetSwipeStartY = useRef<number | null>(null);
+  const wasOpenRef = useRef(false);
   const [sheetDragY, setSheetDragY] = useState(0);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
+  const [swipeTrackX, setSwipeTrackX] = useState(0);
+  const [isSwipingTrack, setIsSwipingTrack] = useState(false);
+  const [trackSlideDir, setTrackSlideDir] = useState<'next' | 'prev' | null>(null);
+
+  const shouldOpen = isOpen && Boolean(currentSong);
+
+  useEffect(() => {
+    if (shouldOpen && !wasOpenRef.current) {
+      wasOpenRef.current = true;
+      setRendered(true);
+      setAnimPhase('entering');
+      setSheetDragY(0);
+      let raf2 = 0;
+      const raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setAnimPhase('open');
+        });
+      });
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        window.cancelAnimationFrame(raf2);
+      };
+    } else if (!shouldOpen && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      setAnimPhase('closing');
+      const timer = window.setTimeout(() => {
+        setRendered(false);
+        setShowLyrics(false);
+        setShowQueueModal(false);
+        setShowCustomizeModal(false);
+        setShowMoreMenu(false);
+        setSheetDragY(0);
+      }, 380);
+      return () => window.clearTimeout(timer);
+    }
+  }, [shouldOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,6 +210,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
   }, [showMoreMenu]);
 
   useEffect(() => {
+    if (!rendered) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (showLyrics) setShowLyrics(false);
@@ -166,21 +221,87 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onCollapse, showCustomizeModal, showLyrics, showQueueModal]);
+  }, [onCollapse, rendered, showCustomizeModal, showLyrics, showQueueModal]);
+
+  useEffect(() => {
+    if (!trackSlideDir) return;
+    const t = window.setTimeout(() => setTrackSlideDir(null), 400);
+    return () => window.clearTimeout(t);
+  }, [currentSong?.id, trackSlideDir]);
 
   const expressivePalette = useMemo(
     () => buildExpressiveNowPlayingPalette(artPalette, primaryHex),
     [artPalette, primaryHex]
   );
 
-  if (!currentSong) return null;
+  if (!currentSong || !rendered) return null;
 
-  if (showLyrics) {
-    return <LyricsScreen onBack={() => setShowLyrics(false)} />;
-  }
+  const openLyricsSheet = (originEl?: HTMLElement | null) => {
+    if (originEl && typeof originEl.getBoundingClientRect === 'function') {
+      const r = originEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setLyricsOriginRect({
+          top: r.top,
+          left: r.left,
+          width: r.width,
+          height: r.height,
+        });
+      } else {
+        setLyricsOriginRect(null);
+      }
+    } else {
+      setLyricsOriginRect(null);
+    }
+    setShowLyrics(true);
+  };
 
   const isExpressivePlus = prefs.nowPlayingLook === NowPlayingLook.EXPRESSIVE_PLUS;
   const isExpressive = prefs.nowPlayingLook === NowPlayingLook.EXPRESSIVE;
+
+  const SWIPE_COMMIT_PX = 64;
+  const FLICK_MIN_PX = 36;
+  const FLICK_MAX_MS = 250;
+
+  const prevSong =
+    queue.length > 0
+      ? queue[currentIndex > 0 ? currentIndex - 1 : queue.length - 1]
+      : null;
+  const nextSong =
+    queue.length > 0 && !shuffleEnabled
+      ? queue[(currentIndex + 1) % queue.length]
+      : null;
+
+  const swipeProgress = Math.min(1, Math.abs(swipeTrackX) / SWIPE_COMMIT_PX);
+  const swipeReady = Math.abs(swipeTrackX) >= SWIPE_COMMIT_PX;
+  const showPrevSwipeHint = swipeTrackX > 18;
+  const showNextSwipeHint = swipeTrackX < -18;
+  const prevSwipeLabel = positionMs > 3000 ? 'Restart track' : prevSong ? prevSong.title : 'Previous';
+  const nextSwipeLabel = shuffleEnabled ? 'Shuffle next' : nextSong ? nextSong.title : 'Next';
+
+  const triggerSkipNext = () => {
+    setTrackSlideDir('next');
+    skipNext();
+  };
+
+  const triggerSkipPrevious = () => {
+    setTrackSlideDir('prev');
+    skipPrevious();
+  };
+
+  const resetTrackSwipe = (el?: HTMLElement | null, pointerId?: number) => {
+    if (el && typeof pointerId === 'number') {
+      try {
+        if (el.hasPointerCapture(pointerId)) {
+          el.releasePointerCapture(pointerId);
+        }
+      } catch {
+        // ignore if already released
+      }
+    }
+    trackSwipeStartRef.current = null;
+    setIsSwipingTrack(false);
+    setSwipeTrackX(0);
+  };
 
   const blocks = orderedNowPlayingBlocks(prefs.controlsPlacement, prefs.lyricsPlacement);
   const alignmentJustify =
@@ -218,7 +339,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
         key="prev"
         type="button"
         aria-label="Previous track"
-        onClick={skipPrevious}
+        onClick={triggerSkipPrevious}
         style={{ backgroundColor: secBg, color: secFg, opacity: prefs.controlsAlpha }}
         className="w-14 h-14 rounded-full flex items-center justify-center hover:brightness-115 active:scale-95 transition-all cursor-pointer"
       >
@@ -231,7 +352,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
         key="next"
         type="button"
         aria-label="Next track"
-        onClick={skipNext}
+        onClick={triggerSkipNext}
         style={{ backgroundColor: secBg, color: secFg, opacity: prefs.controlsAlpha }}
         className="w-14 h-14 rounded-full flex items-center justify-center hover:brightness-115 active:scale-95 transition-all cursor-pointer"
       >
@@ -246,7 +367,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
         aria-label={isPlaying ? 'Pause' : 'Play'}
         onClick={togglePlayPause}
         style={{ backgroundColor: playBg, color: playFg, opacity: prefs.controlsAlpha }}
-        className="h-14 px-8 rounded-full font-extrabold text-[14px] tracking-wider flex items-center gap-2 hover:brightness-105 active:scale-95 transition-all shadow-lg cursor-pointer"
+        className="h-14 px-8 rounded-full font-playfair italic font-extrabold text-[15px] tracking-wider flex items-center gap-2 hover:brightness-105 active:scale-95 transition-all shadow-lg cursor-pointer"
       >
         {isPlaying ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}
         <span>{isPlaying ? 'PAUSE' : 'PLAY'}</span>
@@ -389,58 +510,162 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
     ? expressivePalette.seekInactive
     : 'rgba(255,255,255,0.24)';
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col text-white overflow-y-auto select-none transition-transform duration-150"
-      style={{ ...bgStyle, transform: `translateY(${sheetDragY}px)` }}
-    >
-      {/* Background bleed artwork for Expressive+ */}
-      {isExpressivePlus && (
-        <div className="absolute inset-x-0 top-0 h-[58vh] pointer-events-none overflow-hidden">
-          {currentSong.artUri ? (
-            <img
-              src={currentSong.artUri}
-              alt={currentSong.title}
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div
-              className="w-full h-full"
-              style={{
-                background: 'linear-gradient(180deg, #E0D1D2 0%, #D2C1C3 60%, #000000 100%)',
-              }}
-            />
-          )}
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.12) 32%, rgba(0,0,0,0.72) 76%, #000000 100%)',
-            }}
-          />
-        </div>
-      )}
+  const isSheetOpen = animPhase === 'open';
+  const dragScale = isDraggingSheet ? Math.max(0.92, 1 - sheetDragY * 0.0004) : 1;
 
-      {/* Top Bar */}
-      <header
-        className="relative z-20 w-full max-w-2xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between shrink-0"
-        onPointerDown={(e) => {
-          sheetSwipeStartY.current = e.clientY;
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
+  const enteringClipPath = nowPlayingOriginRect
+    ? `inset(${Math.max(0, Math.round(nowPlayingOriginRect.top))}px ${Math.max(
+        0,
+        Math.round(vw - (nowPlayingOriginRect.left + nowPlayingOriginRect.width))
+      )}px ${Math.max(
+        0,
+        Math.round(vh - (nowPlayingOriginRect.top + nowPlayingOriginRect.height))
+      )}px ${Math.max(0, Math.round(nowPlayingOriginRect.left))}px round 24px)`
+    : undefined;
+
+  const sheetClipPath =
+    animPhase === 'entering' && enteringClipPath
+      ? enteringClipPath
+      : animPhase === 'open'
+      ? 'inset(0px 0px 0px 0px round 0px)'
+      : undefined;
+
+  const sheetTransform =
+    animPhase === 'entering'
+      ? enteringClipPath
+        ? 'translate3d(0, 0, 0) scale(0.985)'
+        : 'translate3d(0, 100%, 0) scale(0.94)'
+      : animPhase === 'closing'
+      ? 'translate3d(0, 100%, 0) scale(0.95)'
+      : `translate3d(0, ${sheetDragY}px, 0) scale(${dragScale})`;
+  const sheetRadiusPx =
+    animPhase !== 'open' ? 28 : Math.min(34, Math.round(sheetDragY * 0.25));
+  const backdropOpacity =
+    animPhase !== 'open' ? 0 : Math.max(0, 1 - sheetDragY / 360);
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-hidden select-none">
+      {/* Dimmed Backdrop behind expanding/collapsing sheet */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-black/65 backdrop-blur-md pointer-events-none"
+        style={{
+          opacity: backdropOpacity,
+          transition: isDraggingSheet ? 'none' : 'opacity 360ms ease',
         }}
-        onPointerMove={(e) => {
-          if (sheetSwipeStartY.current === null) return;
-          const dy = e.clientY - sheetSwipeStartY.current;
-          if (dy > 0) setSheetDragY(Math.min(180, dy));
-        }}
-        onPointerUp={(e) => {
-          if (sheetSwipeStartY.current === null) return;
-          const dy = e.clientY - sheetSwipeStartY.current;
-          sheetSwipeStartY.current = null;
-          setSheetDragY(0);
-          if (dy > 110) onCollapse();
+      />
+
+      <div
+        className="relative w-full h-full flex flex-col text-white overflow-y-auto origin-bottom"
+        style={{
+          ...bgStyle,
+          clipPath: sheetClipPath,
+          transform:
+            showLyrics && animPhase === 'open'
+              ? 'translate3d(0, 0, 0) scale(0.955)'
+              : sheetTransform,
+          borderTopLeftRadius: `${sheetRadiusPx}px`,
+          borderTopRightRadius: `${sheetRadiusPx}px`,
+          opacity:
+            animPhase === 'entering' && enteringClipPath
+              ? 0.88
+              : animPhase === 'closing'
+              ? 0.85
+              : showLyrics
+              ? 0.5
+              : 1,
+          transition: isDraggingSheet
+            ? 'none'
+            : animPhase === 'closing'
+            ? 'transform 360ms cubic-bezier(0.32, 0.72, 0, 1), border-radius 360ms ease, opacity 320ms ease'
+            : 'clip-path 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 520ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
         }}
       >
+        {/* Background bleed artwork for Expressive+ */}
+        {isExpressivePlus && (
+          <div className="absolute inset-x-0 top-0 h-[58vh] pointer-events-none overflow-hidden">
+            <div
+              key={currentSong.id}
+              className={`w-full h-full ${
+                trackSlideDir === 'next'
+                  ? 'animate-track-swap-next'
+                  : trackSlideDir === 'prev'
+                  ? 'animate-track-swap-prev'
+                  : ''
+              }`}
+              style={{
+                transform: `translate3d(${swipeTrackX * 0.45}px, 0, 0) scale(${
+                  1 + Math.min(0.05, Math.abs(swipeTrackX) * 0.0003)
+                })`,
+                opacity: Math.max(0.5, 1 - swipeProgress * 0.35),
+                transition: isSwipingTrack
+                  ? 'none'
+                  : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
+              }}
+            >
+              {currentSong.artUri ? (
+                <img
+                  src={currentSong.artUri}
+                  alt={currentSong.title}
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div
+                  className="w-full h-full"
+                  style={{
+                    background: 'linear-gradient(180deg, #E0D1D2 0%, #D2C1C3 60%, #000000 100%)',
+                  }}
+                />
+              )}
+            </div>
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.12) 32%, rgba(0,0,0,0.72) 76%, #000000 100%)',
+              }}
+            />
+          </div>
+        )}
+
+        {/* Top Bar (with drag-to-collapse handle) */}
+        <header
+          className="relative z-20 w-full max-w-2xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between shrink-0 touch-none"
+          style={{
+            opacity: isSheetOpen ? 1 : 0,
+            transform: isSheetOpen ? 'translateY(0)' : 'translateY(-10px)',
+            transition: 'opacity 320ms ease 80ms, transform 420ms cubic-bezier(0.22, 1, 0.36, 1) 60ms',
+          }}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            sheetSwipeStartY.current = e.clientY;
+            setIsDraggingSheet(true);
+          }}
+          onPointerMove={(e) => {
+            if (sheetSwipeStartY.current === null) return;
+            const dy = e.clientY - sheetSwipeStartY.current;
+            if (dy > 0) setSheetDragY(Math.min(260, dy));
+          }}
+          onPointerUp={(e) => {
+            if (sheetSwipeStartY.current === null) return;
+            const dy = e.clientY - sheetSwipeStartY.current;
+            sheetSwipeStartY.current = null;
+            setIsDraggingSheet(false);
+            if (dy > 110) {
+              onCollapse();
+            } else {
+              setSheetDragY(0);
+            }
+          }}
+          onPointerCancel={() => {
+            sheetSwipeStartY.current = null;
+            setIsDraggingSheet(false);
+            setSheetDragY(0);
+          }}
+        >
         <button
           type="button"
           onClick={onCollapse}
@@ -451,7 +676,11 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
         </button>
 
         {!isExpressivePlus ? (
-          <span className="text-[14px] font-bold tracking-wide text-white/90">
+          <span
+            className={`text-[14px] font-bold tracking-wide text-white/90 ${
+              isExpressive ? 'font-playfair italic text-[16px]' : ''
+            }`}
+          >
             Now Playing
           </span>
         ) : (
@@ -461,9 +690,9 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
         <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setShowLyrics(true)}
+            onClick={(e) => openLyricsSheet(e.currentTarget)}
             aria-label="Open Lyrics"
-            className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/45 flex items-center justify-center cursor-pointer"
+            className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/45 active:scale-90 transition-all flex items-center justify-center cursor-pointer"
           >
             <FileText size={18} />
           </button>
@@ -587,33 +816,154 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="relative z-10 flex-1 w-full max-w-xl mx-auto px-5 pb-6 flex flex-col justify-between gap-4">
+      {/* Main Content (supports horizontal slide gesture to change track across all looks) */}
+      <main
+        className="relative z-10 flex-1 w-full max-w-xl mx-auto px-5 pb-6 flex flex-col justify-between gap-4 touch-pan-y"
+        onPointerDown={(e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          if (showLyrics || showQueueModal || showCustomizeModal || showMoreMenu || showEditDialog) {
+            return;
+          }
+          const target = e.target as HTMLElement;
+          if (target.closest('button, input, a, [role="slider"], [data-no-swipe="true"]')) {
+            return;
+          }
+          trackSwipeStartRef.current = {
+            x: e.clientX,
+            y: e.clientY,
+            time: performance.now(),
+            pointerId: e.pointerId,
+            axis: null,
+          };
+        }}
+        onPointerMove={(e) => {
+          const start = trackSwipeStartRef.current;
+          if (!start) return;
+          const dx = e.clientX - start.x;
+          const dy = e.clientY - start.y;
+
+          if (!start.axis) {
+            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+              start.axis = 'x';
+              setIsSwipingTrack(true);
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId);
+              } catch {
+                // ignore unsupported pointer capture
+              }
+            } else if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+              start.axis = 'y';
+              return;
+            }
+          }
+
+          if (start.axis === 'x') {
+            setSwipeTrackX(Math.max(-145, Math.min(145, dx)));
+          }
+        }}
+        onPointerUp={(e) => {
+          const start = trackSwipeStartRef.current;
+          if (!start) return;
+          const dx = e.clientX - start.x;
+          const elapsed = performance.now() - start.time;
+          const axis = start.axis;
+          resetTrackSwipe(e.currentTarget, start.pointerId);
+
+          if (axis !== 'x') return;
+
+          const isNextSwipe =
+            dx <= -SWIPE_COMMIT_PX || (dx <= -FLICK_MIN_PX && elapsed <= FLICK_MAX_MS);
+          const isPrevSwipe =
+            dx >= SWIPE_COMMIT_PX || (dx >= FLICK_MIN_PX && elapsed <= FLICK_MAX_MS);
+
+          if (isNextSwipe) {
+            triggerSkipNext();
+          } else if (isPrevSwipe) {
+            triggerSkipPrevious();
+          }
+        }}
+        onPointerCancel={(e) => {
+          const start = trackSwipeStartRef.current;
+          resetTrackSwipe(e.currentTarget, start?.pointerId);
+        }}
+      >
         {/* Artwork Area */}
-        {isExpressivePlus ? (
-          <div className="min-h-[34vh]" />
-        ) : (
-          <div
-            className="flex-1 flex items-center justify-center py-2"
-            onPointerDown={(e) => {
-              artSwipeStartX.current = e.clientX;
-            }}
-            onPointerUp={(e) => {
-              if (artSwipeStartX.current === null) return;
-              const dx = e.clientX - artSwipeStartX.current;
-              artSwipeStartX.current = null;
-              if (dx < -60) skipNext();
-              else if (dx > 60) skipPrevious();
-            }}
-          >
+        <div className="relative flex-1 flex items-center justify-center py-2">
+          {/* Directional swipe preview pill (Previous) */}
+          {showPrevSwipeHint && (
             <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 z-30"
+              style={{
+                opacity: Math.min(1, swipeProgress * 1.15),
+                transform: `translate3d(${Math.min(18, swipeTrackX * 0.2)}px, -50%, 0)`,
+              }}
+            >
+              <div
+                className={`flex items-center gap-2 rounded-full px-3.5 py-2 text-[12px] font-bold shadow-xl backdrop-blur-md border transition-transform duration-150 ${
+                  swipeReady
+                    ? 'bg-white text-black border-white scale-105'
+                    : 'bg-black/60 text-white border-white/20'
+                }`}
+              >
+                <SkipBack size={14} fill="currentColor" />
+                <span className="max-w-[140px] truncate">{prevSwipeLabel}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Directional swipe preview pill (Next) */}
+          {showNextSwipeHint && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 z-30"
+              style={{
+                opacity: Math.min(1, swipeProgress * 1.15),
+                transform: `translate3d(${Math.max(-18, swipeTrackX * 0.2)}px, -50%, 0)`,
+              }}
+            >
+              <div
+                className={`flex items-center gap-2 rounded-full px-3.5 py-2 text-[12px] font-bold shadow-xl backdrop-blur-md border transition-transform duration-150 ${
+                  swipeReady
+                    ? 'bg-white text-black border-white scale-105'
+                    : 'bg-black/60 text-white border-white/20'
+                }`}
+              >
+                <span className="max-w-[140px] truncate">{nextSwipeLabel}</span>
+                <SkipForward size={14} fill="currentColor" />
+              </div>
+            </div>
+          )}
+
+          {isExpressivePlus ? (
+            <div className="min-h-[34vh] w-full" />
+          ) : (
+            <div
+              key={currentSong.id}
               style={{
                 width: `${artSizePx}px`,
                 height: `${artSizePx}px`,
                 maxWidth: '82vw',
                 maxHeight: '82vw',
+                opacity: isSheetOpen ? Math.max(0.45, 1 - swipeProgress * 0.4) : 0.25,
+                transform: isSheetOpen
+                  ? `translate3d(${swipeTrackX}px, 0, 0) rotate(${swipeTrackX * 0.03}deg) scale(${
+                      1 - swipeProgress * 0.04
+                    })`
+                  : 'translate3d(0, 34px, 0) scale(0.76)',
+                transition: isSwipingTrack
+                  ? 'none'
+                  : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease, width 300ms ease, height 300ms ease',
               }}
-              className="transition-all duration-300"
+              className={
+                isSheetOpen
+                  ? trackSlideDir === 'next'
+                    ? 'animate-track-swap-next'
+                    : trackSlideDir === 'prev'
+                    ? 'animate-track-swap-prev'
+                    : 'animate-track-swap'
+                  : ''
+              }
             >
               <AlbumArtwork
                 artUri={currentSong.artUri}
@@ -630,17 +980,41 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
                 className="shadow-2xl transition-all duration-300"
               />
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Title & Artist */}
-        <div className="space-y-4">
-          <div className="flex items-start justify-between gap-3">
+        <div
+          className="space-y-4"
+          style={{
+            opacity: isSheetOpen ? 1 : 0,
+            transform: isSheetOpen ? 'translate3d(0, 0, 0)' : 'translate3d(0, 26px, 0)',
+            transition:
+              'transform 500ms cubic-bezier(0.22, 1, 0.36, 1) 110ms, opacity 360ms ease 90ms',
+          }}
+        >
+          <div
+            key={currentSong.id}
+            className={`flex items-start justify-between gap-3 ${
+              trackSlideDir === 'next'
+                ? 'animate-track-swap-next'
+                : trackSlideDir === 'prev'
+                ? 'animate-track-swap-prev'
+                : 'animate-track-swap'
+            }`}
+            style={{
+              transform: `translate3d(${swipeTrackX * 0.42}px, 0, 0)`,
+              opacity: Math.max(0.45, 1 - swipeProgress * 0.4),
+              transition: isSwipingTrack
+                ? 'none'
+                : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
+            }}
+          >
             <div className="min-w-0 flex-1">
               <h1
                 className={`truncate leading-tight ${
                   isExpressive
-                    ? 'font-playfair italic text-[28px] sm:text-[32px]'
+                    ? 'font-playfair italic font-semibold text-[29px] sm:text-[33px]'
                     : 'text-[23px] sm:text-[26px] font-extrabold tracking-tight'
                 }`}
                 style={{
@@ -650,7 +1024,9 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
                 {currentSong.title}
               </h1>
               <p
-                className="text-[14px] truncate mt-1"
+                className={`text-[14px] truncate mt-1 ${
+                  isExpressive ? 'font-playfair italic text-[15px]' : ''
+                }`}
                 style={{
                   color: isExpressive ? expressivePalette.subtitleColor : 'rgba(255,255,255,0.78)',
                 }}
@@ -675,9 +1051,9 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowLyrics(true)}
+                  onClick={(e) => openLyricsSheet(e.currentTarget)}
                   aria-label="Open Lyrics"
-                  className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
+                  className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 active:scale-90 transition-all flex items-center justify-center cursor-pointer"
                 >
                   <FileText size={18} />
                 </button>
@@ -722,7 +1098,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
                   positionMs={positionMs}
                   alignment={prefs.lyricsAlignment}
                   accentColor={seekActiveColor}
-                  onOpenLyrics={() => setShowLyrics(true)}
+                  onOpenLyrics={(el) => openLyricsSheet(el)}
                 />
               );
             })}
@@ -996,6 +1372,14 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({ onCollapse
           }}
         />
       )}
+      </div>
+
+      {/* Animated Lyrics Sheet layered cleanly over Now Playing */}
+      <LyricsScreen
+        isOpen={showLyrics && shouldOpen}
+        originRect={lyricsOriginRect}
+        onBack={() => setShowLyrics(false)}
+      />
     </div>
   );
 };

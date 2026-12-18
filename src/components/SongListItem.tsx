@@ -43,6 +43,7 @@ export const SongListItem: React.FC<SongListItemProps> = ({
     addSongToPlaylist,
     createPlaylist,
     editTrackMetadata,
+    captureLaunchOrigin,
   } = useEchoX();
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -50,6 +51,7 @@ export const SongListItem: React.FC<SongListItemProps> = ({
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
+  const rowRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -65,23 +67,30 @@ export const SongListItem: React.FC<SongListItemProps> = ({
   return (
     <>
       <div
-        className="group relative w-full rounded-[20px] px-3 py-2.5 flex items-center gap-3 transition-all duration-150 select-none"
+        ref={rowRef}
         style={{
           backgroundColor: isCurrent ? 'var(--ex-secondary-container)' : 'var(--ex-song-card-bg)',
+          transition:
+            'transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1), background-color 200ms ease, filter 180ms ease',
         }}
+        className="group relative w-full rounded-[20px] px-3 py-2.5 flex items-center gap-3 select-none hover:brightness-105 hover:scale-[1.007] active:scale-[0.975]"
       >
         <button
           type="button"
-          onClick={onPlay}
+          onClick={() => {
+            captureLaunchOrigin(rowRef.current);
+            onPlay();
+          }}
           className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
         >
-          <div className="relative shrink-0">
+          <div className="relative shrink-0 overflow-hidden rounded-[14px]">
             <AlbumArtwork
               artUri={song.artUri}
               title={song.title}
               sizeClassName="w-12 h-12"
               roundedClassName="rounded-[14px]"
               iconSize={20}
+              className="transition-transform duration-300 group-hover:scale-105"
             />
             {isCurrent && (
               <div className="absolute inset-0 rounded-[14px] bg-black/45 flex items-center justify-center">

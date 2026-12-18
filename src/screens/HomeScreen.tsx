@@ -8,6 +8,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCw,
   Search,
   Settings,
   Shuffle,
@@ -19,6 +20,7 @@ import { useEchoX } from '../context/EchoXContext';
 import { SmartCollectionType, SongEntity, formatDuration } from '../types/music';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { EmptyLibraryState } from '../components/EmptyLibraryState';
+import { ExpressiveLoadingIndicator } from '../components/ExpressiveLoadingIndicator';
 import { SongListItem } from '../components/SongListItem';
 
 const HOME_QUOTES = [
@@ -45,11 +47,17 @@ function getGreeting(): string {
 interface HomeScreenProps {
   onOpenSettings: () => void;
   onOpenSmartCollection: (type: SmartCollectionType) => void;
+  onReload?: () => void;
+  isReloading?: boolean;
+  reloadNonce?: number;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenSettings,
   onOpenSmartCollection,
+  onReload,
+  isReloading = false,
+  reloadNonce = 0,
 }) => {
   const {
     songs,
@@ -93,6 +101,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [importMenuOpen]);
 
+  useEffect(() => {
+    if (reloadNonce === 0) return;
+    setQuoteIdx((i) => (i + 1) % HOME_QUOTES.length);
+    setImportMenuOpen(false);
+  }, [reloadNonce]);
+
   const greeting = useMemo(() => getGreeting(), []);
   const latestCarousel = useMemo(() => recentSongs.slice(0, 10), [recentSongs]);
   const displayedSongs = useMemo(
@@ -121,9 +135,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {onReload && (
+            <button
+              type="button"
+              onClick={onReload}
+              disabled={isReloading}
+              aria-label="Reload Home"
+              title="Reload page"
+              style={{
+                backgroundColor: 'var(--ex-surface-high)',
+                color: 'var(--ex-on-surface)',
+              }}
+              className="w-11 h-11 rounded-full flex items-center justify-center shadow-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-90"
+            >
+              {isReloading ? (
+                <ExpressiveLoadingIndicator
+                  variant="uncontained"
+                  size={22}
+                  color="var(--ex-primary)"
+                  label="Reloading Home"
+                />
+              ) : (
+                <RotateCw size={18} />
+              )}
+            </button>
+          )}
           <div
-            className="w-[74px] h-[56px] rounded-[18px] overflow-hidden border shadow-sm shrink-0"
+            className="w-[74px] h-[56px] rounded-[18px] overflow-hidden border shadow-sm shrink-0 hidden xs:block sm:block"
             style={{
               backgroundColor: 'var(--ex-surface-high)',
               borderColor: 'var(--ex-outline-variant)',
@@ -144,9 +183,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               backgroundColor: 'var(--ex-settings-bg)',
               color: 'var(--ex-settings-icon)',
             }}
-            className="w-12 h-12 rounded-full flex items-center justify-center shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
           >
-            <Settings size={21} />
+            <Settings size={20} />
           </button>
         </div>
       </header>
@@ -274,7 +313,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
-          onClick={() => shuffleAll(allSongs)}
+          onClick={(e) => shuffleAll(allSongs, e.currentTarget)}
           style={{
             backgroundColor: 'var(--ex-shuffle-card)',
             color: 'var(--ex-shuffle-content)',
@@ -374,8 +413,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <button
                       key={song.id}
                       type="button"
-                      onClick={() => playSong(song, latestCarousel)}
-                      className="relative w-[170px] h-[186px] shrink-0 snap-start rounded-[24px] overflow-hidden text-left group cursor-pointer shadow-md"
+                      onClick={(e) => playSong(song, latestCarousel, e.currentTarget)}
+                      className="relative w-[170px] h-[186px] shrink-0 snap-start rounded-[24px] overflow-hidden text-left group cursor-pointer shadow-md hover:-translate-y-1 hover:shadow-xl active:scale-[0.96] transition-all duration-300"
                     >
                       <AlbumArtwork
                         artUri={song.artUri}
@@ -383,6 +422,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         sizeClassName="w-full h-full"
                         roundedClassName="rounded-[24px]"
                         iconSize={36}
+                        className="transition-transform duration-500 group-hover:scale-105"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
                       {isCurrent && (

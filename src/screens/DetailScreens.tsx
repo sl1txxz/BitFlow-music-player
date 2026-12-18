@@ -72,7 +72,7 @@ export const AlbumDetailScreen: React.FC<{
         <div className="flex items-center gap-1.5 max-w-md">
           <button
             type="button"
-            onClick={() => shuffleAll(albumSongs)}
+            onClick={(e) => shuffleAll(albumSongs, e.currentTarget)}
             style={{
               backgroundColor: 'var(--ex-primary-container)',
               color: 'var(--ex-on-primary-container)',
@@ -84,7 +84,7 @@ export const AlbumDetailScreen: React.FC<{
           </button>
           <button
             type="button"
-            onClick={() => playAll(albumSongs)}
+            onClick={(e) => playAll(albumSongs, e.currentTarget)}
             style={{
               backgroundColor: 'var(--ex-secondary-container)',
               color: 'var(--ex-on-secondary-container)',
@@ -180,7 +180,7 @@ export const ArtistDetailScreen: React.FC<{
         <div className="flex items-center gap-1.5 max-w-md">
           <button
             type="button"
-            onClick={() => shuffleAll(artistSongs)}
+            onClick={(e) => shuffleAll(artistSongs, e.currentTarget)}
             style={{
               backgroundColor: 'var(--ex-primary-container)',
               color: 'var(--ex-on-primary-container)',
@@ -192,7 +192,7 @@ export const ArtistDetailScreen: React.FC<{
           </button>
           <button
             type="button"
-            onClick={() => playAll(artistSongs)}
+            onClick={(e) => playAll(artistSongs, e.currentTarget)}
             style={{
               backgroundColor: 'var(--ex-secondary-container)',
               color: 'var(--ex-on-secondary-container)',
@@ -327,7 +327,7 @@ export const CollectionSongsDetailScreen: React.FC<{
         <div className="flex items-center gap-1.5 max-w-md">
           <button
             type="button"
-            onClick={() => shuffleAll(list)}
+            onClick={(e) => shuffleAll(list, e.currentTarget)}
             style={{
               backgroundColor: 'var(--ex-primary-container)',
               color: 'var(--ex-on-primary-container)',
@@ -339,7 +339,7 @@ export const CollectionSongsDetailScreen: React.FC<{
           </button>
           <button
             type="button"
-            onClick={() => playAll(list)}
+            onClick={(e) => playAll(list, e.currentTarget)}
             style={{
               backgroundColor: 'var(--ex-secondary-container)',
               color: 'var(--ex-on-secondary-container)',

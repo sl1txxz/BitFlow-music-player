@@ -7,6 +7,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCw,
   Search,
   Settings,
   Shuffle,
@@ -19,6 +20,7 @@ import { SmartCollectionType } from '../types/music';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { EmptyLibraryState } from '../components/EmptyLibraryState';
 import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnectedButtonGroup';
+import { ExpressiveLoadingIndicator } from '../components/ExpressiveLoadingIndicator';
 import { PlaylistNameDialog, SortOrderDropdownMenu } from '../components/Dialogs';
 import { SongListItem } from '../components/SongListItem';
 
@@ -30,6 +32,9 @@ interface LibraryScreenProps {
   onOpenArtist: (artistName: string) => void;
   onOpenSmartCollection: (type: SmartCollectionType) => void;
   onOpenPlaylist: (playlistId: number) => void;
+  onReload?: () => void;
+  isReloading?: boolean;
+  reloadNonce?: number;
 }
 
 export const LibraryScreen: React.FC<LibraryScreenProps> = ({
@@ -38,6 +43,9 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onOpenArtist,
   onOpenSmartCollection,
   onOpenPlaylist,
+  onReload,
+  isReloading = false,
+  reloadNonce = 0,
 }) => {
   const {
     songs,
@@ -77,6 +85,11 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [sortMenuOpen]);
 
+  useEffect(() => {
+    if (reloadNonce === 0) return;
+    setSortMenuOpen(false);
+  }, [reloadNonce]);
+
   return (
     <div
       className="w-full min-h-full"
@@ -98,11 +111,37 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onReload && (
+              <button
+                type="button"
+                onClick={onReload}
+                disabled={isReloading}
+                aria-label="Reload Library"
+                title="Reload page"
+                style={{
+                  backgroundColor: 'var(--ex-surface-high)',
+                  color: 'var(--ex-on-surface)',
+                }}
+                className="w-11 h-11 rounded-full flex items-center justify-center hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-90"
+              >
+                {isReloading ? (
+                  <ExpressiveLoadingIndicator
+                    variant="uncontained"
+                    size={22}
+                    color="var(--ex-primary)"
+                    label="Reloading Library"
+                  />
+                ) : (
+                  <RotateCw size={18} />
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void requestOrOpenFolderSync()}
               disabled={isSyncing}
               aria-label="Sync music library"
+              title="Sync music folder"
               style={{
                 backgroundColor: 'var(--ex-surface-high)',
                 color: 'var(--ex-on-surface)',
@@ -178,7 +217,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   <div className="flex-1 flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => shuffleAll(songs)}
+                      onClick={(e) => shuffleAll(songs, e.currentTarget)}
                       style={{
                         backgroundColor: 'var(--ex-primary-container)',
                         color: 'var(--ex-on-primary-container)',
@@ -190,7 +229,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => playAll(songs)}
+                      onClick={(e) => playAll(songs, e.currentTarget)}
                       style={{
                         backgroundColor: 'var(--ex-secondary-container)',
                         color: 'var(--ex-on-secondary-container)',

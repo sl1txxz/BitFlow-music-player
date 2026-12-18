@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { Disc3, Search, User, X } from 'lucide-react';
+import { Disc3, RotateCw, Search, User, X } from 'lucide-react';
 import { useEchoX } from '../context/EchoXContext';
 import { AlbumGroup, ArtistGroup } from '../types/music';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnectedButtonGroup';
+import { ExpressiveLoadingIndicator } from '../components/ExpressiveLoadingIndicator';
 import { SongListItem } from '../components/SongListItem';
 
 type SearchScope = 'ALL' | 'SONGS' | 'ALBUMS' | 'ARTISTS';
@@ -11,11 +12,17 @@ type SearchScope = 'ALL' | 'SONGS' | 'ALBUMS' | 'ARTISTS';
 interface SearchScreenProps {
   onOpenAlbum: (albumKey: string) => void;
   onOpenArtist: (artistName: string) => void;
+  onReload?: () => void;
+  isReloading?: boolean;
+  reloadNonce?: number;
 }
 
 export const SearchScreen: React.FC<SearchScreenProps> = ({
   onOpenAlbum,
   onOpenArtist,
+  onReload,
+  isReloading = false,
+  reloadNonce = 0,
 }) => {
   const {
     allSongs,
@@ -60,10 +67,40 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   const quickPicks = useMemo(() => recentSongs.slice(0, 10), [recentSongs]);
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-8 space-y-5">
-      <h1 className="text-[28px] font-extrabold tracking-tight" style={{ color: 'var(--ex-on-surface)' }}>
-        Search
-      </h1>
+    <div
+      key={`search-${reloadNonce}`}
+      className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-8 space-y-5 animate-[fadeIn_0.25s_ease-out]"
+    >
+      <header className="flex items-center justify-between gap-3">
+        <h1 className="text-[28px] font-extrabold tracking-tight" style={{ color: 'var(--ex-on-surface)' }}>
+          Search
+        </h1>
+        {onReload && (
+          <button
+            type="button"
+            onClick={onReload}
+            disabled={isReloading}
+            aria-label="Reload Search"
+            title="Reload page"
+            style={{
+              backgroundColor: 'var(--ex-surface-high)',
+              color: 'var(--ex-on-surface)',
+            }}
+            className="w-11 h-11 rounded-full flex items-center justify-center hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-90"
+          >
+            {isReloading ? (
+              <ExpressiveLoadingIndicator
+                variant="uncontained"
+                size={22}
+                color="var(--ex-primary)"
+                label="Reloading Search"
+              />
+            ) : (
+              <RotateCw size={18} />
+            )}
+          </button>
+        )}
+      </header>
 
       <div
         className="w-full h-12 rounded-[24px] px-4 flex items-center gap-2.5 border"

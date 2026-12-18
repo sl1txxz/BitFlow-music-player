@@ -228,7 +228,7 @@ interface CurrentLyricPreviewStripProps {
   positionMs: number;
   alignment: NowPlayingControlsAlignment;
   accentColor: string;
-  onOpenLyrics: () => void;
+  onOpenLyrics: (originEl?: HTMLElement | null) => void;
 }
 
 export const CurrentLyricPreviewStrip: React.FC<CurrentLyricPreviewStripProps> = ({
@@ -268,8 +268,8 @@ export const CurrentLyricPreviewStrip: React.FC<CurrentLyricPreviewStripProps> =
   return (
     <button
       type="button"
-      onClick={onOpenLyrics}
-      className={`w-full px-3.5 py-2 rounded-2xl bg-black/20 hover:bg-black/30 transition-colors flex items-center gap-2 cursor-pointer ${textAlignClass}`}
+      onClick={(e) => onOpenLyrics(e.currentTarget)}
+      className={`w-full px-3.5 py-2 rounded-2xl bg-black/20 hover:bg-black/30 active:scale-[0.985] transition-all flex items-center gap-2 cursor-pointer ${textAlignClass}`}
     >
       <span
         className="text-[13px] font-semibold leading-snug line-clamp-1"

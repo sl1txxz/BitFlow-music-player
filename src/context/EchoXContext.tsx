@@ -68,6 +68,13 @@ import {
   UserPreferences,
 } from '../types/music';
 
+export interface LaunchOriginRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 interface EchoXContextValue {
   // Library state
   songs: SongEntity[];
@@ -107,9 +114,9 @@ interface EchoXContextValue {
 
   // Playback
   playbackState: PlaybackUiState;
-  playSong: (song: SongEntity, queue?: SongEntity[]) => void;
-  playAll: (songs: SongEntity[]) => void;
-  shuffleAll: (songs: SongEntity[]) => void;
+  playSong: (song: SongEntity, queue?: SongEntity[], originEl?: HTMLElement | null) => void;
+  playAll: (songs: SongEntity[], originEl?: HTMLElement | null) => void;
+  shuffleAll: (songs: SongEntity[], originEl?: HTMLElement | null) => void;
   playNext: (song: SongEntity) => void;
   addToQueue: (song: SongEntity) => void;
   togglePlayPause: () => void;
@@ -158,11 +165,19 @@ interface EchoXContextValue {
   importFolderFilesList: (files: FileList | File[]) => Promise<void>;
   syncDeviceMusic: () => Promise<void>;
   requestOrOpenFolderSync: () => Promise<void>;
+  reloadPageData: () => Promise<void>;
   requestFilePicker: () => void;
   requestFolderPicker: () => void;
   exportSettingsBackup: () => void;
   importSettingsBackup: (file: File) => Promise<void>;
   setFileInputTrigger: (triggers: { openFiles: () => void; openFolder: () => void }) => void;
+
+  // Now Playing presentation state
+  nowPlayingExpanded: boolean;
+  nowPlayingOriginRect: LaunchOriginRect | null;
+  captureLaunchOrigin: (el: HTMLElement | null) => void;
+  openNowPlaying: (originEl?: HTMLElement | null) => void;
+  closeNowPlaying: () => void;
 
   // Toast/Snackbar notification
   toastMessage: string | null;
@@ -171,6 +186,13 @@ interface EchoXContextValue {
 }
 
 const EchoXContext = createContext<EchoXContextValue | null>(null);
+
+function toLaunchOriginRect(el: HTMLElement | null | undefined): LaunchOriginRect | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
 
 export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [allSongs, setAllSongs] = useState<SongEntity[]>([]);
@@ -181,7 +203,10 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncResult, setLastSyncResult] = useState<SyncResult | null>(null);
   const [cachedLyricsCount, setCachedLyricsCount] = useState(0);
+  const [nowPlayingExpanded, setNowPlayingExpanded] = useState(false);
+  const [nowPlayingOriginRect, setNowPlayingOriginRect] = useState<LaunchOriginRect | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const pendingOriginRef = useRef<LaunchOriginRect | null>(null);
 
   const [activePalette, setActivePalette] = useState<AlbumArtPalette | null>(null);
   const [themeTokens, setThemeTokens] = useState<{ isDark: boolean; primaryHex: string }>({
@@ -536,27 +561,58 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   // Playback actions
+  const captureLaunchOrigin = useCallback((el: HTMLElement | null) => {
+    pendingOriginRef.current = toLaunchOriginRect(el);
+  }, []);
+
+  const consumeOrigin = useCallback((originEl?: HTMLElement | null): LaunchOriginRect | null => {
+    const direct = toLaunchOriginRect(originEl);
+    if (direct) {
+      pendingOriginRef.current = null;
+      return direct;
+    }
+    const pending = pendingOriginRef.current;
+    pendingOriginRef.current = null;
+    return pending;
+  }, []);
+
+  const openNowPlaying = useCallback(
+    (originEl?: HTMLElement | null) => {
+      setNowPlayingOriginRect(consumeOrigin(originEl));
+      setNowPlayingExpanded(true);
+    },
+    [consumeOrigin]
+  );
+
+  const closeNowPlaying = useCallback(() => {
+    setNowPlayingExpanded(false);
+  }, []);
+
   const playSong = useCallback(
-    (song: SongEntity, queue?: SongEntity[]) => {
+    (song: SongEntity, queue?: SongEntity[], originEl?: HTMLElement | null) => {
       const list = queue && queue.length > 0 ? queue : filteredSongs.length > 0 ? filteredSongs : [song];
       const idx = Math.max(0, list.findIndex((s) => s.id === song.id));
+      setNowPlayingOriginRect(consumeOrigin(originEl));
+      setNowPlayingExpanded(true);
       void loadAndPlayQueueIndex(list, idx, true);
     },
-    [filteredSongs, loadAndPlayQueueIndex]
+    [consumeOrigin, filteredSongs, loadAndPlayQueueIndex]
   );
 
   const playAll = useCallback(
-    (songsList: SongEntity[]) => {
+    (songsList: SongEntity[], originEl?: HTMLElement | null) => {
       if (songsList.length === 0) return;
       updatePrefs((p) => ({ ...p, shuffleEnabled: false }));
       setPlaybackState((prev) => ({ ...prev, shuffleEnabled: false }));
+      setNowPlayingOriginRect(consumeOrigin(originEl));
+      setNowPlayingExpanded(true);
       void loadAndPlayQueueIndex(songsList, 0, true);
     },
-    [loadAndPlayQueueIndex, updatePrefs]
+    [consumeOrigin, loadAndPlayQueueIndex, updatePrefs]
   );
 
   const shuffleAll = useCallback(
-    (songsList: SongEntity[]) => {
+    (songsList: SongEntity[], originEl?: HTMLElement | null) => {
       if (songsList.length === 0) return;
       const shuffled = [...songsList];
       for (let i = shuffled.length - 1; i > 0; i--) {
@@ -565,9 +621,11 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       updatePrefs((p) => ({ ...p, shuffleEnabled: true }));
       setPlaybackState((prev) => ({ ...prev, shuffleEnabled: true }));
+      setNowPlayingOriginRect(consumeOrigin(originEl));
+      setNowPlayingExpanded(true);
       void loadAndPlayQueueIndex(shuffled, 0, true);
     },
-    [loadAndPlayQueueIndex, updatePrefs]
+    [consumeOrigin, loadAndPlayQueueIndex, updatePrefs]
   );
 
   const playNext = useCallback(
@@ -1121,6 +1179,18 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     await syncDeviceMusic();
   }, [syncDeviceMusic]);
 
+  const reloadPageData = useCallback(async () => {
+    await refreshFromDb();
+    if (dirHandleRef.current && !isSyncing) {
+      try {
+        const collected = await collectFilesFromDirectoryHandle(dirHandleRef.current);
+        await processImportedEntries(collected, false);
+      } catch {
+        // Ignore directory permission revocation during background reload
+      }
+    }
+  }, [isSyncing, processImportedEntries, refreshFromDb]);
+
   const requestFilePicker = useCallback(() => {
     fileTriggersRef.current.openFiles();
   }, []);
@@ -1294,11 +1364,18 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     importFolderFilesList,
     syncDeviceMusic,
     requestOrOpenFolderSync,
+    reloadPageData,
     requestFilePicker,
     requestFolderPicker,
     exportSettingsBackup,
     importSettingsBackup,
     setFileInputTrigger,
+
+    nowPlayingExpanded,
+    nowPlayingOriginRect,
+    captureLaunchOrigin,
+    openNowPlaying,
+    closeNowPlaying,
 
     toastMessage,
     showToast,
