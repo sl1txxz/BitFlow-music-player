@@ -1,14 +1,17 @@
 import React from 'react';
 import { FolderPlus, FileAudio, Music2, RefreshCw } from 'lucide-react';
 import { useEchoX } from '../context/EchoXContext';
+import { isNativeAndroid } from '../services/nativeMusic';
 
 export const EmptyLibraryState: React.FC = () => {
   const {
     isSyncing,
+    hasAudioPermission,
     requestOrOpenFolderSync,
     requestFolderPicker,
     requestFilePicker,
   } = useEchoX();
+  const nativeAndroid = isNativeAndroid();
 
   return (
     <div
@@ -39,7 +42,9 @@ export const EmptyLibraryState: React.FC = () => {
           className="text-[13px] leading-relaxed"
           style={{ color: 'var(--ex-on-surface-variant)' }}
         >
-          Sync your device audio library or import music folders and files directly. You can also drag and drop audio tracks anywhere here.
+          {nativeAndroid
+            ? 'Grant audio permission to scan all songs stored on your Android device directly via MediaStore, or import individual folders and files.'
+            : 'Sync your device audio library or import music folders and files directly. You can also drag and drop audio tracks anywhere here.'}
         </p>
       </div>
 
@@ -55,7 +60,13 @@ export const EmptyLibraryState: React.FC = () => {
           className="w-full h-11 rounded-[22px] font-semibold text-[14px] flex items-center justify-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-60 whitespace-nowrap cursor-pointer"
         >
           <RefreshCw size={17} className={isSyncing ? 'animate-spin' : ''} />
-          <span>{isSyncing ? 'Syncing...' : 'Sync Music'}</span>
+          <span>
+            {isSyncing
+              ? 'Scanning...'
+              : nativeAndroid && !hasAudioPermission
+                ? 'Grant Audio Access'
+                : 'Scan Device Music'}
+          </span>
         </button>
 
         <div className="grid grid-cols-2 gap-2">

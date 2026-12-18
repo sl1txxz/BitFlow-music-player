@@ -1,3 +1,4 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { LyricsContent, LyricsSource, SyncedLyricLine, SyncedLyricWord } from '../types/music';
 import {
   clearAllLyricsInDb,
@@ -360,6 +361,34 @@ interface ErrorTracker {
 }
 
 async function fetchUrl(url: string, tracker: ErrorTracker): Promise<string | null> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const nativeRes = await CapacitorHttp.get({
+        url,
+        headers: {
+          'User-Agent': 'EchoXMusicPlayer/1.0 (Android)',
+          Accept: 'application/json,text/html,text/plain,*/*',
+        },
+        connectTimeout: 9500,
+        readTimeout: 9500,
+        responseType: 'text',
+      });
+      if (nativeRes.status >= 200 && nativeRes.status < 300) {
+        tracker.sawAnySuccessfulHttpResponse = true;
+        if (typeof nativeRes.data === 'string') return nativeRes.data;
+        if (nativeRes.data != null) return JSON.stringify(nativeRes.data);
+        return null;
+      }
+      if (nativeRes.status >= 400 && nativeRes.status < 500 && nativeRes.status !== 429) {
+        tracker.sawAnySuccessfulHttpResponse = true;
+      }
+      return null;
+    } catch {
+      tracker.sawNetworkError = true;
+      return null;
+    }
+  }
+
   try {
     const proxyRes = await fetch(`/api/lyrics/proxy?url=${encodeURIComponent(url)}`);
     if (proxyRes.ok) {

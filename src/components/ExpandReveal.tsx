@@ -14,6 +14,10 @@ const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : use
 // Track open dismissable surfaces so Escape only closes the topmost layer.
 const activeDismissStack: symbol[] = [];
 
+export function hasActiveDismissSurface(): boolean {
+  return activeDismissStack.length > 0;
+}
+
 export function useExpandLifecycle(
   isOpen: boolean,
   openMs: number,

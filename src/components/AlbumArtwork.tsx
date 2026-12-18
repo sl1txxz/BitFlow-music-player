@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Music } from 'lucide-react';
+import { isNativeAndroid, loadNativeAlbumArt } from '../services/nativeMusic';
+import { parseAlbumIdFromContentUri } from '../utils/nativeMusic';
 
 interface AlbumArtworkProps {
   artUri: string | null | undefined;
@@ -21,7 +23,35 @@ export const AlbumArtwork: React.FC<AlbumArtworkProps> = ({
   style,
 }) => {
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  const showImage = Boolean(artUri) && failedUri !== artUri;
+  const [resolvedUri, setResolvedUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailedUri(null);
+    setResolvedUri(null);
+
+    if (!artUri || !artUri.startsWith('content://') || !isNativeAndroid()) {
+      return;
+    }
+
+    const albumId = parseAlbumIdFromContentUri(artUri);
+    if (!albumId) return;
+
+    let cancelled = false;
+    void loadNativeAlbumArt(albumId, null, 320).then((dataUrl) => {
+      if (!cancelled && dataUrl) {
+        setResolvedUri(dataUrl);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [artUri]);
+
+  const effectiveUri = artUri?.startsWith('content://') && isNativeAndroid()
+    ? resolvedUri
+    : artUri;
+  const showImage = Boolean(effectiveUri) && failedUri !== effectiveUri;
 
   return (
     <div
@@ -30,11 +60,11 @@ export const AlbumArtwork: React.FC<AlbumArtworkProps> = ({
     >
       {showImage ? (
         <img
-          src={artUri ?? undefined}
+          src={effectiveUri ?? undefined}
           alt={title}
           referrerPolicy="no-referrer"
           loading="lazy"
-          onError={() => setFailedUri(artUri ?? null)}
+          onError={() => setFailedUri(effectiveUri ?? null)}
           className="w-full h-full object-cover select-none"
           draggable={false}
         />

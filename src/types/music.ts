@@ -157,6 +157,10 @@ export interface SongEntity {
   isFavorite: boolean;
   playCount: number;
   lastPlayedMs: number;
+  filePath?: string | null;
+  contentUri?: string | null;
+  source?: 'mediastore' | 'import';
+  mediaStoreId?: number | null;
 }
 
 export interface PlaylistSummary {

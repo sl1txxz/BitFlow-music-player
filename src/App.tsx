@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { UploadCloud, X } from 'lucide-react';
 import { EchoXProvider, useEchoX } from './context/EchoXContext';
+import { isNativeAndroid } from './services/nativeMusic';
 import { SmartCollectionType } from './types/music';
 import {
   DesktopNavigationRail,
@@ -19,7 +21,7 @@ import { MiniPlayerBar } from './screens/MiniPlayerBar';
 import { NowPlayingOverlay } from './screens/NowPlayingOverlay';
 import { EchoXSettingsSheet } from './screens/EchoXSettingsSheet';
 import { ExpressiveLoadingIndicator } from './components/ExpressiveLoadingIndicator';
-import { ExpandSurface } from './components/ExpandReveal';
+import { ExpandSurface, hasActiveDismissSurface } from './components/ExpandReveal';
 import {
   EXPAND_MOTION_SPECS,
   OriginRect,
@@ -157,6 +159,36 @@ const EchoXShell: React.FC = () => {
     setNavVisible(true);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, []);
+
+  // Android hardware back button closes topmost open surface before minimizing
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void CapacitorApp.addListener('backButton', () => {
+      if (hasActiveDismissSurface()) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        return;
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return;
+      }
+      if (nowPlayingExpanded) {
+        closeNowPlaying();
+        return;
+      }
+      if (currentRoute.kind !== 'tab') {
+        popRoute();
+        return;
+      }
+      void CapacitorApp.minimizeApp();
+    }).then((listener) => {
+      handle = listener;
+    });
+    return () => {
+      if (handle) void handle.remove();
+    };
+  }, [closeNowPlaying, currentRoute.kind, nowPlayingExpanded, popRoute, settingsOpen]);
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;

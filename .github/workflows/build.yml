@@ -1,4 +1,4 @@
-name: Build & Verify
+name: Build Android APK
 
 on:
   push:
@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: Typecheck, Test & Build
+  build-apk:
+    name: Build EchoX Debug APK
     runs-on: ubuntu-latest
 
     steps:
@@ -27,6 +27,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install dependencies
         run: |
@@ -40,14 +49,24 @@ jobs:
         run: npm run lint
 
       - name: Run unit tests
-        run: npx --yes tsx --test src/utils/*.test.ts
+        run: npm test
 
-      - name: Build web app
+      - name: Build web bundle
         run: npm run build
 
-      - name: Upload build artifact
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build debug APK with Gradle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dist
-          path: dist
-          retention-days: 14
+          name: echox-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

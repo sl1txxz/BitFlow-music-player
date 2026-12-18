@@ -7,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   addSongToPlaylistInDb,
   createPlaylistInDb,
@@ -45,6 +46,15 @@ import {
   applyThemeToDocument,
   extractAlbumArtPalette,
 } from '../services/themePalette';
+import {
+  checkDeviceAudioPermission,
+  isNativeAndroid,
+  loadNativeAlbumArt,
+  requestDeviceAudioPermission,
+  resolveNativeSongPlaybackUrl,
+  scanDeviceMediaStore,
+} from '../services/nativeMusic';
+import { mergeMediaStoreSongs, parseAlbumIdFromContentUri } from '../utils/nativeMusic';
 import {
   albumGroupKey,
   AlbumGroup,
@@ -201,6 +211,7 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [prefs, setPrefs] = useState<UserPreferences>(() => loadUserPreferences());
   const [searchQuery, setSearchQuery] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
+  const [nativeAudioGranted, setNativeAudioGranted] = useState(false);
   const [lastSyncResult, setLastSyncResult] = useState<SyncResult | null>(null);
   const [cachedLyricsCount, setCachedLyricsCount] = useState(0);
   const [nowPlayingExpanded, setNowPlayingExpanded] = useState(false);
@@ -292,8 +303,21 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     let cancelled = false;
     const artUri = playbackState.currentSong?.artUri;
     if (prefs.albumArtTheme && artUri) {
-      extractAlbumArtPalette(artUri).then((pal) => {
-        if (!cancelled) setActivePalette(pal);
+      const resolveArt = async () => {
+        if (artUri.startsWith('content://') && isNativeAndroid()) {
+          const albumId = parseAlbumIdFromContentUri(artUri);
+          return albumId ? loadNativeAlbumArt(albumId, null, 192) : null;
+        }
+        return artUri;
+      };
+      void resolveArt().then((usableUri) => {
+        if (cancelled || !usableUri) {
+          if (!cancelled) setActivePalette(null);
+          return;
+        }
+        void extractAlbumArtPalette(usableUri).then((pal) => {
+          if (!cancelled) setActivePalette(pal);
+        });
       });
     } else {
       setActivePalette(null);
@@ -303,7 +327,7 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     };
   }, [prefs.albumArtTheme, playbackState.currentSong?.artUri]);
 
-  // Apply theme CSS variables and dark/light class
+  // Apply theme CSS variables and dark/light class + Android StatusBar sync
   useEffect(() => {
     const applied = applyThemeToDocument(
       prefs.themeMode,
@@ -323,6 +347,16 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return () => mq.removeEventListener?.('change', handler);
     }
   }, [prefs.themeMode, prefs.albumArtTheme, activePalette]);
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    void StatusBar.setStyle({
+      style: themeTokens.isDark ? Style.Dark : Style.Light,
+    }).catch(() => {});
+    void StatusBar.setBackgroundColor({
+      color: themeTokens.isDark ? '#160D0C' : '#FFF8F6',
+    }).catch(() => {});
+  }, [themeTokens.isDark]);
 
   // Apply audio playback speed & pitch
   const applyRateToAudio = useCallback((audio: HTMLAudioElement, speed: number, pitch: number) => {
@@ -372,15 +406,19 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isPlaying: false,
       }));
 
-      const blob = await getAudioBlobBySongId(song.id);
-      if (!blob) {
-        showToast(`Audio file unavailable for "${song.title}". Re-import to play.`);
-        return;
+      const nativeUrl = resolveNativeSongPlaybackUrl(song);
+      if (nativeUrl) {
+        audio.src = nativeUrl;
+      } else {
+        const blob = await getAudioBlobBySongId(song.id);
+        if (!blob) {
+          showToast(`Audio file unavailable for "${song.title}". Re-sync or re-import to play.`);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        activeObjectUrlRef.current = url;
+        audio.src = url;
       }
-
-      const url = URL.createObjectURL(blob);
-      activeObjectUrlRef.current = url;
-      audio.src = url;
       applyRateToAudio(audio, prefsRef.current.playbackSpeed, prefsRef.current.playbackPitch);
 
       if (autoplay) {
@@ -702,6 +740,66 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     audio.currentTime = clampedMs / 1000;
     setPlaybackState((prev) => ({ ...prev, positionMs: clampedMs }));
   }, []);
+
+  // Sync MediaSession metadata and lock-screen / notification controls
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const song = playbackState.currentSong;
+
+    if (!song) {
+      ms.metadata = null;
+      ms.playbackState = 'none';
+      return;
+    }
+
+    let cancelled = false;
+    const setMeta = (artworkSrc: string | null) => {
+      if (cancelled || typeof MediaMetadata === 'undefined') return;
+      ms.metadata = new MediaMetadata({
+        title: song.title,
+        artist: song.artist,
+        album: song.album,
+        artwork: artworkSrc ? [{ src: artworkSrc }] : [],
+      });
+    };
+
+    if (song.artUri?.startsWith('content://') && isNativeAndroid()) {
+      setMeta(null);
+      const albumId = parseAlbumIdFromContentUri(song.artUri);
+      if (albumId) {
+        void loadNativeAlbumArt(albumId, song.mediaStoreId ?? null, 320).then((dataUrl) => {
+          if (dataUrl) setMeta(dataUrl);
+        });
+      }
+    } else {
+      setMeta(song.artUri ?? null);
+    }
+
+    ms.playbackState = playbackState.isPlaying ? 'playing' : 'paused';
+
+    try {
+      ms.setActionHandler('play', () => {
+        if (audioRef.current?.paused) void audioRef.current.play();
+      });
+      ms.setActionHandler('pause', () => {
+        audioRef.current?.pause();
+      });
+      ms.setActionHandler('nexttrack', () => skipNext());
+      ms.setActionHandler('previoustrack', () => skipPrevious());
+      ms.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number') {
+          seekTo(details.seekTime * 1000);
+        }
+      });
+    } catch {
+      // Unsupported MediaSession action on older WebViews
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [playbackState.currentSong, playbackState.isPlaying, seekTo, skipNext, skipPrevious]);
 
   const skipToQueueIndex = useCallback(
     (index: number) => {
@@ -1142,8 +1240,79 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [processImportedEntries]
   );
 
+  const runNativeMediaStoreScan = useCallback(
+    async (requestIfNeeded: boolean, silent = false) => {
+      if (!isNativeAndroid()) return false;
+
+      let granted = await checkDeviceAudioPermission();
+      if (!granted && requestIfNeeded) {
+        granted = await requestDeviceAudioPermission();
+      }
+      setNativeAudioGranted(granted);
+
+      if (!granted) {
+        if (!silent) {
+          showToast('Audio permission is required to scan music on this device.');
+        }
+        return false;
+      }
+
+      setIsSyncing(true);
+      try {
+        const rows = await scanDeviceMediaStore();
+        const existingSongs = await getAllSongsFromDb();
+        const merge = mergeMediaStoreSongs(existingSongs, rows);
+
+        await upsertSongsAndAudio(merge.songsToUpsert, [], merge.removedIds);
+
+        const syncedAtMs = Date.now();
+        const totalSongs = existingSongs.filter((s) => s.source !== 'mediastore').length + merge.songsToUpsert.length;
+        const result: SyncResult = {
+          addedCount: merge.addedCount,
+          updatedCount: merge.updatedCount,
+          removedCount: merge.removedCount,
+          totalCount: totalSongs,
+          syncedAtMs,
+        };
+        setLastSyncResult(result);
+        updatePrefs((p) => ({ ...p, lastSyncMs: syncedAtMs }));
+        await refreshFromDb();
+        if (!silent) {
+          showToast(formatSyncSummary(result));
+        }
+        return true;
+      } catch (err) {
+        if (!silent) {
+          showToast(`Device scan failed: ${err instanceof Error ? err.message : 'Unknown error'}`);
+        }
+        return false;
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [refreshFromDb, showToast, updatePrefs]
+  );
+
+  // Auto-check audio permission and scan MediaStore on Android startup
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    void (async () => {
+      const granted = await checkDeviceAudioPermission();
+      setNativeAudioGranted(granted);
+      if (granted) {
+        await runNativeMediaStoreScan(false, true);
+      }
+    })();
+  }, [runNativeMediaStoreScan]);
+
   const syncDeviceMusic = useCallback(async () => {
     if (isSyncing) return;
+
+    if (isNativeAndroid()) {
+      await runNativeMediaStoreScan(true, false);
+      return;
+    }
+
     if (dirHandleRef.current) {
       setIsSyncing(true);
       try {
@@ -1173,13 +1342,17 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     }
     fileTriggersRef.current.openFolder();
-  }, [isSyncing, processImportedEntries]);
+  }, [isSyncing, processImportedEntries, runNativeMediaStoreScan]);
 
   const requestOrOpenFolderSync = useCallback(async () => {
     await syncDeviceMusic();
   }, [syncDeviceMusic]);
 
   const reloadPageData = useCallback(async () => {
+    if (isNativeAndroid() && !isSyncing) {
+      const scanned = await runNativeMediaStoreScan(false, true);
+      if (scanned) return;
+    }
     await refreshFromDb();
     if (dirHandleRef.current && !isSyncing) {
       try {
@@ -1189,7 +1362,7 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         // Ignore directory permission revocation during background reload
       }
     }
-  }, [isSyncing, processImportedEntries, refreshFromDb]);
+  }, [isSyncing, processImportedEntries, refreshFromDb, runNativeMediaStoreScan]);
 
   const requestFilePicker = useCallback(() => {
     fileTriggersRef.current.openFiles();
@@ -1283,7 +1456,9 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     searchQuery,
     setSearchQuery,
     isSyncing,
-    hasAudioPermission: allSongs.length > 0 || dirHandleRef.current !== null,
+    hasAudioPermission: isNativeAndroid()
+      ? nativeAudioGranted
+      : allSongs.length > 0 || dirHandleRef.current !== null,
     lastSyncResult,
 
     prefs,
