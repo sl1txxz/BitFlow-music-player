@@ -1,0 +1,1733 @@
+package com.example
+
+import android.content.Context
+import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.SongEntity
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import com.example.data.lyrics.LyricsContent
+import com.example.data.lyrics.LyricsSource
+import com.example.data.lyrics.SyncedLyricLine
+import com.example.data.lyrics.parseLrc
+import com.example.data.model.AlbumGroup
+import com.example.data.model.ArtistGroup
+import com.example.data.model.RepeatMode
+import com.example.data.model.SortOrder
+import com.example.data.preferences.NowPlayingButtonOrder
+import com.example.data.preferences.NowPlayingControlsAlignment
+import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.SettingsBackupCodec
+import com.example.data.preferences.UserPreferences
+import com.example.data.sync.DeviceMusicScanner
+import com.example.player.PlaybackProgress
+import com.example.player.PlaybackService
+import com.example.player.PlaybackUiState
+import com.example.ui.LyricsUiState
+import com.example.ui.MusicLibraryUiState
+import com.example.ui.SonoraBottomNavigationBar
+import com.example.ui.SonoraRoutes
+import com.example.ui.screens.EchoXSettingsSheet
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.LyricsScreen
+import com.example.ui.screens.MiniPlayerBar
+import com.example.ui.screens.NowPlayingOverlay
+import com.example.ui.screens.NowPlayingSeekSection
+import com.example.ui.screens.SearchScreen
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.example.ui.theme.AlbumArtPalette
+import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.ExpressivePlusTypography
+import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
+import com.example.ui.theme.GoogleSansRoundedFontFamily
+import com.example.ui.theme.GoogleSansRoundedThinFontFamily
+import com.example.ui.theme.LocalPlaybackProgress
+import com.example.ui.theme.NowPlayingLook
+import com.example.ui.theme.SonoraTheme
+import com.example.ui.theme.SonoraTypography
+import com.example.ui.theme.isSystemReducedMotion
+import com.example.widget.EchoXWidgetRenderer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private fun sampleSong(
+        id: Long = 1L,
+        title: String = "The Emptiness Machine",
+        artist: String = "Linkin Park",
+        album: String = "From Zero",
+        favorite: Boolean = false,
+        playCount: Int = 0
+    ) = SongEntity(
+        id = id,
+        uri = "content://media/external/audio/media/$id",
+        title = title,
+        artist = artist,
+        album = album,
+        albumId = 10L,
+        albumArtist = artist,
+        composer = "Linkin Park",
+        year = 2024,
+        trackNumber = 1,
+        durationMs = 190_000L,
+        dateAddedSec = 1000L,
+        dateModifiedSec = 2000L,
+        sizeBytes = 4_000_000L,
+        mimeType = "audio/mpeg",
+        displayName = "$title.mp3",
+        folderName = "Music",
+        sourceType = DeviceMusicScanner.SOURCE_MEDIA_STORE,
+        artUri = null,
+        isFavorite = favorite,
+        playCount = playCount
+    )
+
+    @Test
+    fun `app name matches EchoX`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("EchoX", appName)
+    }
+
+    @Test
+    fun `floating scrollable pill bottom navigation morphs active label and switches tabs`() {
+        var selectedRoute by mutableStateOf(SonoraRoutes.ROUTE_HOME)
+        var barVisible by mutableStateOf(true)
+
+        composeRule.setContent {
+            SonoraTheme {
+                SonoraBottomNavigationBar(
+                    currentRoute = selectedRoute,
+                    onNavigate = { selectedRoute = it },
+                    visible = barVisible
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("floating_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("floating_bottom_nav_scroller").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_search").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_lyrics").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_chats").assertDoesNotExist()
+
+        // Active Home tab shows label; inactive tabs show icon only
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.onNodeWithText("Search").assertDoesNotExist()
+        composeRule.onNodeWithText("Library").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("nav_search").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SonoraRoutes.ROUTE_SEARCH, selectedRoute)
+        composeRule.onNodeWithText("Search").assertIsDisplayed()
+        composeRule.onNodeWithText("Home").assertDoesNotExist()
+        composeRule.onNodeWithText("Library").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("nav_library").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SonoraRoutes.ROUTE_LIBRARY, selectedRoute)
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithText("Home").assertDoesNotExist()
+        composeRule.onNodeWithText("Search").assertDoesNotExist()
+
+        // Auto-hide visibility hides and restores the floating pill
+        barVisible = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_bottom_nav").assertDoesNotExist()
+
+        barVisible = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_bottom_nav").assertIsDisplayed()
+    }
+
+    @Test
+    fun `home screen displays ECHOX header, stat cards, and recent tracks`() {
+        val sample = sampleSong(favorite = true, playCount = 3)
+        var settingsOpened = false
+        var shuffledAll = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        recentSongs = listOf(sample),
+                        favoriteSongs = listOf(sample),
+                        mostPlayedSongs = listOf(sample),
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = { settingsOpened = true },
+                    onShuffleAll = { shuffledAll = true },
+                    onOpenSmartCollection = {},
+                    onSongClick = { _, _ -> },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_greeting").assertIsDisplayed()
+        composeRule.onNodeWithText("ECHOX").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_header_gif").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_quotes_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_rotating_quote").assertIsDisplayed()
+
+        val echoxBounds = composeRule.onNodeWithText("ECHOX").fetchSemanticsNode().boundsInRoot
+        val gifBounds = composeRule.onNodeWithTag("home_header_gif").fetchSemanticsNode().boundsInRoot
+        val quoteBounds = composeRule.onNodeWithTag("home_quotes_banner").fetchSemanticsNode().boundsInRoot
+        assertTrue("Quotes banner should appear under ECHOX header", quoteBounds.top >= echoxBounds.bottom)
+        assertTrue("Home header GIF should appear above quotes banner", gifBounds.bottom <= quoteBounds.top + 4f)
+        assertTrue("Home header GIF should appear to the right of ECHOX", gifBounds.left >= echoxBounds.right)
+
+        composeRule.onNodeWithTag("home_shuffle_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_recent_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_favorites_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_most_played_card").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("home_shuffle_card").performClick()
+        assertTrue(shuffledAll)
+
+        composeRule.onNodeWithTag("home_settings_button").performClick()
+        assertTrue(settingsOpened)
+    }
+
+    @Test
+    fun `home screen displays M3 expressive loading indicator when refreshing`() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        isSyncing = true,
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onShuffleAll = {},
+                    onOpenSmartCollection = {},
+                    onSongClick = { _, _ -> },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNodeWithTag("expressive_loading_indicator").assertIsDisplayed()
+    }
+
+    @Test
+    fun `library screen displays connected tabs, albums, artists, and sort order menu`() {
+        var selectedSort = SortOrder.DATE_MODIFIED
+        val sample = sampleSong(title = "Breaking the Habit", artist = "Linkin Park", album = "Meteora")
+        val album = AlbumGroup(
+            albumKey = "id_10",
+            albumId = 10L,
+            title = "Meteora",
+            artist = "Linkin Park",
+            year = 2003,
+            artUri = null,
+            songCount = 1,
+            totalDurationMs = 190_000L
+        )
+        val artist = ArtistGroup(
+            artistName = "Linkin Park",
+            songCount = 1,
+            albumCount = 1,
+            artUri = null
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                LibraryScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        albums = listOf(album),
+                        artists = listOf(artist),
+                        sortOrder = selectedSort,
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSelectSortOrder = { selectedSort = it },
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onSongClick = { _, _ -> },
+                    onShuffleAll = {},
+                    onPlayAll = {},
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {},
+                    onOpenAlbum = {},
+                    onOpenArtist = {},
+                    onOpenSmartCollection = {},
+                    onOpenPlaylist = {},
+                    onCreatePlaylist = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_songs").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_albums").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_artist").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_tab_playlists").assertIsDisplayed()
+        composeRule.onNodeWithText("Breaking the Habit").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("songs_sort_menu_button").performClick()
+        composeRule.onNodeWithTag("sort_option_artist").performScrollTo().performClick()
+        assertEquals(SortOrder.ARTIST, selectedSort)
+
+        composeRule.onNodeWithTag("library_tab_albums").performClick()
+        composeRule.onNodeWithText("Meteora").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("library_tab_artist").performClick()
+        composeRule.onNodeWithText("Linkin Park").assertIsDisplayed()
+    }
+
+    @Test
+    fun `search screen filters matching songs and albums`() {
+        val sample = sampleSong(title = "Faint", artist = "Linkin Park", album = "Meteora")
+        val album = AlbumGroup(
+            albumKey = "id_10",
+            albumId = 10L,
+            title = "Meteora",
+            artist = "Linkin Park",
+            year = 2003,
+            artUri = null,
+            songCount = 1,
+            totalDurationMs = 190_000L
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                SearchScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        albums = listOf(album),
+                        searchQuery = "Meteora"
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSongClick = { _, _ -> },
+                    onAlbumClick = {},
+                    onArtistClick = {},
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("search_album_id_10").assertIsDisplayed()
+        composeRule.onNodeWithText("Faint").assertIsDisplayed()
+    }
+
+    @Test
+    fun `now playing screen hides speed and pitch sliders behind three-dots and integrates lyrics inside player`() {
+        val song = sampleSong()
+        var prepareLyricsCalled = false
+        var toggledPlayPause = false
+        val synced = listOf(
+            SyncedLyricLine(10_000L, "Your blades are sharpened with precision"),
+            SyncedLyricLine(25_000L, "Flashing your favorite point of view")
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 15_000L,
+                        durationMs = 190_000L,
+                        playbackSpeed = 1.0f,
+                        playbackPitch = 1.0f
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        queryTitle = song.title,
+                        queryArtist = song.artist,
+                        lyricsContent = LyricsContent(
+                            trackKey = "the emptiness machine::linkin park",
+                            title = song.title,
+                            artist = song.artist,
+                            plainLyrics = "Let you cut me open",
+                            syncedLines = synced,
+                            sourceName = "LRCLIB"
+                        )
+                    ),
+                    onCollapse = {},
+                    onPrepareLyrics = { prepareLyricsCalled = true },
+                    onTogglePlayPause = { toggledPlayPause = true },
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Now Playing").assertIsDisplayed()
+        composeRule.onNodeWithText("The Emptiness Machine").assertIsDisplayed()
+        composeRule.onNodeWithText("Linkin Park").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_play_pause").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_next").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_bottom_dock").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_shuffle").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_repeat").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_favorite").assertIsDisplayed()
+
+        val titleBounds = composeRule.onNodeWithText("The Emptiness Machine")
+            .fetchSemanticsNode().boundsInRoot
+        val playBounds = composeRule.onNodeWithTag("now_playing_play_pause")
+            .fetchSemanticsNode().boundsInRoot
+        val seekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar")
+            .fetchSemanticsNode().boundsInRoot
+        val dockBounds = composeRule.onNodeWithTag("now_playing_bottom_dock")
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue("Seek bar should be below title", seekBounds.top > titleBounds.bottom)
+        assertTrue("Transport buttons should be below seek bar", playBounds.top >= seekBounds.bottom)
+        assertTrue("Bottom dock should be pinned below transport buttons", dockBounds.top >= playBounds.bottom)
+
+        composeRule.onNodeWithTag("now_playing_speed_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_pitch_slider").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.onNodeWithTag("now_playing_edit_track_info").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_speed_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_pitch_slider").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("reset_speed_pitch_button").performClick()
+        composeRule.onNodeWithTag("now_playing_lyrics_button").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(prepareLyricsCalled)
+        composeRule.onNodeWithTag("lyrics_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_mode_synced").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_mode_static").assertIsDisplayed()
+        composeRule.onNodeWithText("Your blades are sharpened with precision").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
+        assertTrue(toggledPlayPause)
+
+        composeRule.onNodeWithTag("lyrics_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun `gif mascot palette is default while dynamic wallpaper color and album art theme toggles remain available`() {
+        assertFalse(UserPreferences().dynamicColor)
+        assertFalse(MusicLibraryUiState().dynamicColor)
+        assertFalse(UserPreferences().albumArtTheme)
+        assertEquals(NowPlayingLook.DEFAULT, UserPreferences().nowPlayingLook)
+        assertEquals(NowPlayingLook.DEFAULT, MusicLibraryUiState().nowPlayingLook)
+
+        var defaultPrimaryRed = 0f
+        composeRule.setContent {
+            SonoraTheme(dynamicColor = false, albumArtTheme = false) {
+                defaultPrimaryRed = androidx.compose.material3.MaterialTheme.colorScheme.primary.red
+            }
+        }
+        composeRule.waitForIdle()
+        assertTrue("Default GIF theme primary should be crimson-coral dominant (high red channel)", defaultPrimaryRed > 0.85f)
+    }
+
+    @Test
+    fun `settings sheet exposes dynamic color, album art theme toggle, and now playing look selector`() {
+        var dynamicColorEnabled = false
+        var albumThemeEnabled = false
+        var selectedLook = NowPlayingLook.DEFAULT
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        dynamicColor = dynamicColorEnabled,
+                        albumArtTheme = albumThemeEnabled,
+                        nowPlayingLook = selectedLook
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = { dynamicColorEnabled = it },
+                    onAlbumArtThemeChange = { albumThemeEnabled = it },
+                    onNowPlayingLookChange = { selectedLook = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {},
+                    onPinHomeWidget = { albumThemeEnabled = !albumThemeEnabled }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_dynamic_color_switch").assertIsDisplayed().performClick()
+        assertTrue(dynamicColorEnabled)
+
+        composeRule.onNodeWithTag("settings_album_art_theme_switch").assertIsDisplayed().performClick()
+        assertTrue(albumThemeEnabled)
+
+        composeRule.onNodeWithTag("settings_np_look_default").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_np_look_expressive").assertIsDisplayed().performClick()
+        assertEquals(NowPlayingLook.EXPRESSIVE, selectedLook)
+
+        composeRule.onNodeWithTag("settings_pin_widget_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `expressive now playing look shows big square artwork, current lyric preview under seek bar, and keeps controls`() {
+        val song1 = sampleSong(id = 1L, title = "Serafina", artist = "Bambii")
+        val song2 = sampleSong(id = 2L, title = "Papercut", artist = "Linkin Park")
+        val currentSong = androidx.compose.runtime.mutableStateOf(song1)
+        val positionMs = androidx.compose.runtime.mutableLongStateOf(15_000L)
+        var selectedLook = NowPlayingLook.EXPRESSIVE
+        var toggledPlay = false
+        val synced = listOf(
+            SyncedLyricLine(10_000L, "First glowing line"),
+            SyncedLyricLine(30_000L, "Second chorus line")
+        )
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = currentSong.value,
+                        queue = listOf(song1, song2),
+                        currentIndex = if (currentSong.value.id == 1L) 0 else 1,
+                        isPlaying = false,
+                        positionMs = positionMs.longValue,
+                        durationMs = 200_000L
+                    ),
+                    favoriteSong = true,
+                    lyricsState = LyricsUiState(
+                        queryTitle = currentSong.value.title,
+                        queryArtist = currentSong.value.artist,
+                        lyricsContent = LyricsContent(
+                            trackKey = "serafina::bambii",
+                            title = currentSong.value.title,
+                            artist = currentSong.value.artist,
+                            plainLyrics = "First glowing line\nSecond chorus line",
+                            syncedLines = synced,
+                            sourceName = "LRCLIB"
+                        )
+                    ),
+                    nowPlayingLook = selectedLook,
+                    onNowPlayingLookChange = { selectedLook = it },
+                    onCollapse = {},
+                    onTogglePlayPause = { toggledPlay = true },
+                    onSkipNext = { currentSong.value = song2 },
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        val artBounds = composeRule.onNodeWithTag("expressive_square_artwork")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(artBounds.width, artBounds.height, 2f)
+
+        composeRule.onNodeWithTag("expressive_title").assertIsDisplayed()
+        composeRule.onNodeWithText("PLAY").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_play_pause").performClick()
+        assertTrue(toggledPlay)
+
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        val seekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar")
+            .fetchSemanticsNode().boundsInRoot
+        val previewBounds = composeRule.onNodeWithTag("expressive_lyrics_preview")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyrics preview should appear below seek bar", previewBounds.top >= seekBounds.bottom)
+        composeRule.onNodeWithText("First glowing line").assertIsDisplayed()
+
+        // Advance playback position to next synced line -> only current line updates
+        positionMs.longValue = 35_000L
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.onNodeWithText("Second chorus line").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_next").performClick()
+        repeat(4) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.onNodeWithText("Papercut").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("now_playing_bottom_dock").assertIsDisplayed()
+
+        // Tapping the preview opens the full integrated lyrics panel
+        composeRule.onNodeWithTag("expressive_lyrics_preview").performClick()
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("lyrics_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_back_button").performClick()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.mainClock.advanceTimeBy(150L)
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("np_menu_look_default").assertIsDisplayed().performClick()
+        assertEquals(NowPlayingLook.DEFAULT, selectedLook)
+    }
+
+    @Test
+    fun `lyrics screen displays synced and static pills, floating playback dock, and multi-source fetch`() {
+        var selectedSource = LyricsSource.AUTO
+        var fetched = false
+        var toggledPlayPause = false
+        val song = sampleSong()
+
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = 15_000L,
+                        durationMs = 190_000L
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "the emptiness machine::linkin park",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = "Let you cut me open",
+                        syncedLines = listOf(
+                            SyncedLyricLine(10_000L, "Your blades are sharpened with precision"),
+                            SyncedLyricLine(25_000L, "Flashing your favorite point of view")
+                        ),
+                        sourceName = "LRCLIB"
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = selectedSource,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = { toggledPlayPause = true },
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = { selectedSource = it },
+                    onFetchLyrics = { fetched = true },
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("lyrics_mode_synced").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_mode_static").assertIsDisplayed()
+        composeRule.onNodeWithText("Your blades are sharpened with precision").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_play_pause_button").performClick()
+        assertTrue(toggledPlayPause)
+
+        composeRule.onNodeWithTag("lyrics_mode_static").performClick()
+        composeRule.onNodeWithText("Let you cut me open").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("lyrics_search_toggle_button").performClick()
+        val sourceRow = composeRule.onAllNodes(
+            androidx.compose.ui.test.hasScrollToKeyAction() and
+                androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.HorizontalScrollAxisRange)
+        )[0]
+        sourceRow.performScrollToKey(LyricsSource.NETEASE.name)
+        composeRule.onNodeWithTag("lyrics_source_netease").assertIsDisplayed()
+        sourceRow.performScrollToKey(LyricsSource.LYRICS_OVH.name)
+        composeRule.onNodeWithTag("lyrics_source_lyrics_ovh").performClick()
+        assertEquals(LyricsSource.LYRICS_OVH, selectedSource)
+        composeRule.onNodeWithTag("lyrics_fetch_button").performClick()
+        assertTrue(fetched)
+    }
+
+    @Test
+    fun `playback service session context safely handles absent car connection provider`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val wrappedContext = PlaybackService.buildMediaSessionContext(context)
+        assertTrue(wrappedContext === wrappedContext.applicationContext)
+
+        val fallbackProvider = PlaybackService.CarConnectionFallbackProvider(context.contentResolver)
+        val cursor = fallbackProvider.query(
+            "content://androidx.car.app.connection".toUri(),
+            arrayOf("CarConnectionState"),
+            null,
+            null,
+            null
+        )
+        assertNotNull(cursor)
+        cursor?.use {
+            assertEquals(0, it.count)
+            assertTrue(it.getColumnIndex("CarConnectionState") >= 0)
+        }
+
+        val controller = Robolectric.buildService(PlaybackService::class.java).create()
+        assertNotNull(controller.get())
+        controller.destroy()
+    }
+
+    @Test
+    fun `widget renderer generates album-art-tinted and fallback card bitmaps`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val fallbackColors = EchoXWidgetRenderer.resolveColors(null)
+        val artPalette = AlbumArtPalette(
+            seed = androidx.compose.ui.graphics.Color(0xFF1E88E5),
+            vibrant = androidx.compose.ui.graphics.Color(0xFF00ACC1),
+            darkSurface = androidx.compose.ui.graphics.Color(0xFF092229),
+            accent = androidx.compose.ui.graphics.Color(0xFFFFB300)
+        )
+        val artColors = EchoXWidgetRenderer.resolveColors(artPalette)
+        assertNotEquals(fallbackColors.containerBg, artColors.containerBg)
+        assertNotEquals(fallbackColors.leftCardBg, artColors.leftCardBg)
+
+        val bitmaps = EchoXWidgetRenderer.render(
+            context = context,
+            title = "Tak Bisa Ke Lain Hati",
+            artist = "KLa Project",
+            isPlaying = true,
+            palette = artPalette
+        )
+        assertTrue(bitmaps.background.width > 0)
+        assertTrue(bitmaps.leftCard.width > bitmaps.playPauseCard.width)
+        assertTrue(bitmaps.playPauseCard.width > bitmaps.nextCard.width)
+    }
+
+    @Test
+    fun `expressive motion springs use restrained mini-bounce for spatial motion and non-bouncy effects`() {
+        val spatialDamping = ExpressiveMotion.spatialSpring<Float>().dampingRatio
+        val bouncyDamping = ExpressiveMotion.bouncySpatialSpring<Float>().dampingRatio
+        val expandSpec = ExpressiveMotion.expressiveExpandSpring<Float>(reducedMotion = false) as SpringSpec<Float>
+        val spatialFastSpec = ExpressiveMotion.spatialFast<Float>(reducedMotion = false) as SpringSpec<Float>
+        assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $spatialDamping", spatialDamping in 0.75f..0.88f)
+        assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $bouncyDamping", bouncyDamping in 0.75f..0.88f)
+        assertTrue("Expected subtle expand damping in 0.75..0.88, was ${expandSpec.dampingRatio}", expandSpec.dampingRatio in 0.75f..0.88f)
+        assertTrue("Expected subtle spatialFast damping in 0.70..0.88, was ${spatialFastSpec.dampingRatio}", spatialFastSpec.dampingRatio in 0.70f..0.88f)
+        assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.fastEffectsSpring<Float>().dampingRatio, 0.001f)
+    }
+
+    @Test
+    fun `quick settings command buttons expose like, randomizer, and playback loop states`() {
+        val defaultButtons = PlaybackService.buildQuickSettingsCommandButtons(
+            isFavorite = false,
+            shuffleEnabled = false,
+            repeatMode = Player.REPEAT_MODE_OFF
+        )
+        assertEquals(3, defaultButtons.size)
+        assertEquals(CommandButton.ICON_HEART_UNFILLED, defaultButtons[0].icon)
+        assertEquals(PlaybackService.ACTION_TOGGLE_FAVORITE, defaultButtons[0].sessionCommand?.customAction)
+        assertEquals(CommandButton.ICON_SHUFFLE_OFF, defaultButtons[1].icon)
+        assertEquals(PlaybackService.ACTION_TOGGLE_SHUFFLE, defaultButtons[1].sessionCommand?.customAction)
+        assertEquals(CommandButton.ICON_REPEAT_OFF, defaultButtons[2].icon)
+        assertEquals(PlaybackService.ACTION_CYCLE_REPEAT, defaultButtons[2].sessionCommand?.customAction)
+
+        val activeButtons = PlaybackService.buildQuickSettingsCommandButtons(
+            isFavorite = true,
+            shuffleEnabled = true,
+            repeatMode = Player.REPEAT_MODE_ONE
+        )
+        assertEquals(CommandButton.ICON_HEART_FILLED, activeButtons[0].icon)
+        assertEquals(CommandButton.ICON_SHUFFLE_ON, activeButtons[1].icon)
+        assertEquals(CommandButton.ICON_REPEAT_ONE, activeButtons[2].icon)
+
+        assertEquals(Player.REPEAT_MODE_ALL, PlaybackService.nextMedia3RepeatMode(Player.REPEAT_MODE_OFF))
+        assertEquals(Player.REPEAT_MODE_ONE, PlaybackService.nextMedia3RepeatMode(Player.REPEAT_MODE_ALL))
+        assertEquals(Player.REPEAT_MODE_OFF, PlaybackService.nextMedia3RepeatMode(Player.REPEAT_MODE_ONE))
+    }
+
+    @Test
+    fun `settings backup codec round-trips all preferences and rejects malformed json`() {
+        val original = UserPreferences(
+            sortOrder = SortOrder.ARTIST,
+            shuffleEnabled = true,
+            repeatMode = RepeatMode.ONE,
+            playbackSpeed = 1.25f,
+            playbackPitch = 0.90f,
+            themeMode = AppThemeMode.LIGHT,
+            dynamicColor = false,
+            albumArtTheme = true,
+            nowPlayingLook = NowPlayingLook.EXPRESSIVE_PLUS,
+            preferredLyricsSource = LyricsSource.LRCLIB,
+            autoFetchLyrics = false,
+            albumArtScale = 0.70f,
+            controlsPlacement = NowPlayingControlsPlacement.ABOVE_SEEK_BAR,
+            controlsAlignment = NowPlayingControlsAlignment.RIGHT,
+            buttonOrder = NowPlayingButtonOrder.PLAY_PREV_NEXT,
+            controlsAlpha = 0.45f,
+            lyricsPlacement = NowPlayingLyricsPlacement.BELOW_CONTROLS,
+            lyricsAlignment = NowPlayingControlsAlignment.CENTER
+        )
+
+        val json = SettingsBackupCodec.exportToJson(original)
+        val decoded = SettingsBackupCodec.importFromJson(json)
+        assertTrue(decoded.isSuccess)
+        val restored = decoded.getOrThrow()
+        assertEquals(original.sortOrder, restored.sortOrder)
+        assertEquals(original.shuffleEnabled, restored.shuffleEnabled)
+        assertEquals(original.repeatMode, restored.repeatMode)
+        assertEquals(original.playbackSpeed, restored.playbackSpeed, 0.001f)
+        assertEquals(original.playbackPitch, restored.playbackPitch, 0.001f)
+        assertEquals(original.themeMode, restored.themeMode)
+        assertEquals(original.dynamicColor, restored.dynamicColor)
+        assertEquals(original.albumArtTheme, restored.albumArtTheme)
+        assertEquals(original.nowPlayingLook, restored.nowPlayingLook)
+        assertEquals(original.preferredLyricsSource, restored.preferredLyricsSource)
+        assertEquals(original.autoFetchLyrics, restored.autoFetchLyrics)
+        assertEquals(original.albumArtScale, restored.albumArtScale, 0.001f)
+        assertEquals(original.controlsPlacement, restored.controlsPlacement)
+        assertEquals(original.controlsAlignment, restored.controlsAlignment)
+        assertEquals(original.buttonOrder, restored.buttonOrder)
+        assertEquals(original.controlsAlpha, restored.controlsAlpha, 0.001f)
+        assertEquals(original.lyricsPlacement, restored.lyricsPlacement)
+        assertEquals(original.lyricsAlignment, restored.lyricsAlignment)
+
+        val invalid = SettingsBackupCodec.importFromJson("{not_a_valid_backup}")
+        assertTrue(invalid.isFailure)
+    }
+
+    @Test
+    fun `now playing supports resizable album art and customizable button position, alignment, and transparency in both looks`() {
+        val song = sampleSong(title = "Serafina", artist = "Bambii")
+        val artScale = androidx.compose.runtime.mutableFloatStateOf(1.0f)
+        val look = androidx.compose.runtime.mutableStateOf(NowPlayingLook.DEFAULT)
+        val placement = androidx.compose.runtime.mutableStateOf(NowPlayingControlsPlacement.BELOW_SEEK_BAR)
+        val alignment = androidx.compose.runtime.mutableStateOf(NowPlayingControlsAlignment.CENTER)
+        val order = androidx.compose.runtime.mutableStateOf(NowPlayingButtonOrder.PREV_PLAY_NEXT)
+        val alpha = androidx.compose.runtime.mutableFloatStateOf(1.0f)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 10_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = false,
+                    nowPlayingLook = look.value,
+                    onNowPlayingLookChange = { look.value = it },
+                    albumArtScale = artScale.floatValue,
+                    onAlbumArtScaleChange = { artScale.floatValue = it },
+                    controlsPlacement = placement.value,
+                    onControlsPlacementChange = { placement.value = it },
+                    controlsAlignment = alignment.value,
+                    onControlsAlignmentChange = { alignment.value = it },
+                    buttonOrder = order.value,
+                    onButtonOrderChange = { order.value = it },
+                    controlsAlpha = alpha.floatValue,
+                    onControlsAlphaChange = { alpha.floatValue = it },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        val initialDefaultArtWidth = composeRule.onNodeWithTag("default_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        artScale.floatValue = 0.60f
+        repeat(15) { composeRule.mainClock.advanceTimeBy(40L) }
+        val shrunkDefaultArtWidth = composeRule.onNodeWithTag("default_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Default album art should shrink when scaled down", shrunkDefaultArtWidth < initialDefaultArtWidth)
+
+        // Move controls above seek bar and reorder in Default look
+        placement.value = NowPlayingControlsPlacement.ABOVE_SEEK_BAR
+        order.value = NowPlayingButtonOrder.PLAY_PREV_NEXT
+        alpha.floatValue = 0.35f
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        val seekBoundsDefault = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val playBoundsDefault = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        val prevBoundsDefault = composeRule.onNodeWithTag("now_playing_previous").fetchSemanticsNode().boundsInRoot
+        assertTrue("Default transport should move above seek bar", playBoundsDefault.bottom <= seekBoundsDefault.top + 4f)
+        assertTrue("PLAY_PREV_NEXT should place Play before Previous", playBoundsDefault.left < prevBoundsDefault.left)
+
+        // Switch to Expressive look and verify resize + placement + order
+        look.value = NowPlayingLook.EXPRESSIVE
+        artScale.floatValue = 1.0f
+        repeat(15) { composeRule.mainClock.advanceTimeBy(40L) }
+        val initialExpArtWidth = composeRule.onNodeWithTag("expressive_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        artScale.floatValue = 0.60f
+        repeat(15) { composeRule.mainClock.advanceTimeBy(40L) }
+        val shrunkExpArtWidth = composeRule.onNodeWithTag("expressive_square_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue("Expressive album art should shrink when scaled down", shrunkExpArtWidth < initialExpArtWidth)
+
+        val seekBoundsExp = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val playBoundsExp = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        assertTrue("Expressive transport should appear above seek bar", playBoundsExp.bottom <= seekBoundsExp.top + 4f)
+
+        // Open Customize Art & Controls sheet from three-dots menu
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_art_size_slider").assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings sheet exposes layout customization and backup restore actions`() {
+        var backupClicked = false
+        var restoreClicked = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {},
+                    onBackupSettings = { backupClicked = true },
+                    onRestoreSettings = { restoreClicked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_backup_button").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(backupClicked)
+        composeRule.onNodeWithTag("settings_restore_button").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(restoreClicked)
+    }
+
+    @Test
+    fun `home tab renders Material 3 carousel for recent tracks and triggers playback on tap`() {
+        val song1 = sampleSong(id = 101L, title = "Heavy Is the Crown", artist = "Linkin Park")
+        val song2 = sampleSong(id = 102L, title = "Two Faced", artist = "Linkin Park")
+        val song3 = sampleSong(id = 103L, title = "Over Each Other", artist = "Linkin Park")
+        var clickedSongId = -1L
+
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(song1, song2, song3),
+                        allSongs = listOf(song1, song2, song3),
+                        allSongsCount = 3,
+                        recentSongs = listOf(song1, song2, song3),
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(currentSong = song1, isPlaying = true),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onShuffleAll = {},
+                    onOpenSmartCollection = {},
+                    onSongClick = { song, _ -> clickedSongId = song.id },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_screen").performScrollToKey("home_recent_carousel")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_recent_carousel").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_carousel_item_101").assertIsDisplayed().performClick()
+        assertEquals(101L, clickedSongId)
+    }
+
+    @Test
+    fun `home entrance animations are non-blocking and respect system reduced motion`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val originalScale = Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        )
+        try {
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+            assertTrue(isSystemReducedMotion(context))
+
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            assertFalse(isSystemReducedMotion(context))
+        } finally {
+            Settings.Global.putFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                originalScale
+            )
+        }
+
+        val sample = sampleSong(id = 7L, title = "Good Things Go", artist = "Linkin Park")
+        var shuffledAll = false
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        songs = listOf(sample),
+                        allSongs = listOf(sample),
+                        allSongsCount = 1,
+                        recentSongs = listOf(sample),
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onShuffleAll = { shuffledAll = true },
+                    onOpenSmartCollection = {},
+                    onSongClick = { _, _ -> },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {}
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("home_shuffle_card").performClick()
+        assertTrue("Home entrance should never block taps", shuffledAll)
+    }
+
+    @Test
+    fun `expressive plus now playing look renders full-bleed layout with squiggly seek bar, lyric preview, and 5-button transport`() {
+        val song = sampleSong(title = "My Jealousy", artist = "EchoX Artist")
+        val lyricContent = LyricsContent(
+            trackKey = "my jealousy::echox artist",
+            title = "My Jealousy",
+            artist = "EchoX Artist",
+            plainLyrics = "First glowing lyric line",
+            syncedLines = listOf(SyncedLyricLine(0L, "First glowing lyric line")),
+            sourceName = "LRCLIB"
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 1_000L,
+                        durationMs = 112_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        lyricsContent = lyricContent,
+                        queryTitle = song.title
+                    ),
+                    nowPlayingLook = NowPlayingLook.EXPRESSIVE_PLUS,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("expressive_plus_artwork").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_plus_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_collapse").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_lyrics_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_queue_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_more_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_favorite").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_plus_inline_lyrics").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_plus_lyrics_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_shuffle").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_previous").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_play_pause").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_next").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_repeat").assertIsDisplayed()
+
+        // Default position places lyric preview under seek bar and above transport buttons
+        val seekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val lyricsBounds = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        val playBounds = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyric preview should sit below seek bar", lyricsBounds.top >= seekBounds.bottom)
+        assertTrue("Lyric preview should sit above transport row", lyricsBounds.bottom <= playBounds.top)
+    }
+
+    @Test
+    fun `customizing lyrics preview position moves preview above seek bar or below buttons in Customize Art & Buttons sheet`() {
+        val song = sampleSong(title = "Serafina", artist = "Bambii")
+        val lyricContent = LyricsContent(
+            trackKey = "serafina::bambii",
+            title = "Serafina",
+            artist = "Bambii",
+            plainLyrics = "Synced expressive line",
+            syncedLines = listOf(SyncedLyricLine(0L, "Synced expressive line")),
+            sourceName = "LRCLIB"
+        )
+        val look = mutableStateOf(NowPlayingLook.EXPRESSIVE_PLUS)
+        val lyricsPlacement = mutableStateOf(NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
+        val lyricsAlignment = mutableStateOf(NowPlayingControlsAlignment.LEFT)
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 2_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        lyricsContent = lyricContent,
+                        queryTitle = song.title
+                    ),
+                    nowPlayingLook = look.value,
+                    onNowPlayingLookChange = { look.value = it },
+                    lyricsPlacement = lyricsPlacement.value,
+                    onLyricsPlacementChange = { lyricsPlacement.value = it },
+                    lyricsAlignment = lyricsAlignment.value,
+                    onLyricsAlignmentChange = { lyricsAlignment.value = it },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open Customize Art & Buttons sheet and choose Above Seek
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Customize Art & Buttons").assertIsDisplayed()
+        composeRule.onNodeWithTag("np_menu_lyrics_placement_above_seek_bar").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        val seekAbove = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val lyricAbove = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyric preview should move above seek bar", lyricAbove.bottom <= seekAbove.top + 4f)
+
+        // Choose Below Buttons and verify it moves below transport controls
+        composeRule.onNodeWithTag("np_menu_lyrics_placement_below_controls").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val playBottom = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        val lyricBottom = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Lyric preview should move below transport buttons", lyricBottom.top >= playBottom.bottom - 4f)
+
+        // Switch to Expressive look and verify the customized placement carries over cleanly
+        look.value = NowPlayingLook.EXPRESSIVE
+        composeRule.waitForIdle()
+        val expPlay = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
+        val expLyric = composeRule.onNodeWithTag("expressive_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Expressive lyric preview should obey Below Buttons position", expLyric.top >= expPlay.bottom - 4f)
+    }
+
+    @Test
+    fun `application package id is renamed to com echoexpressive music app`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("com.echoexpressive.music.app", context.packageName)
+        assertEquals("com.echoexpressive.music.app", BuildConfig.APPLICATION_ID)
+    }
+
+    @Test
+    fun `now playing favorite button likes and then unlikes song on second tap`() {
+        val app = ApplicationProvider.getApplicationContext<SonoraApplication>()
+        val dao = app.database.musicDao()
+        val repo = app.musicRepository
+        val staleInitialSong = sampleSong(id = 909L, title = "Heartbeat", artist = "EchoX", favorite = false)
+        runBlocking {
+            dao.upsertSong(staleInitialSong)
+        }
+
+        val look = mutableStateOf(NowPlayingLook.EXPRESSIVE)
+
+        composeRule.setContent {
+            val favoriteSongs by repo.favoriteSongs.collectAsState(initial = emptyList())
+            val isFavorite = favoriteSongs.any { it.id == staleInitialSong.id }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = staleInitialSong,
+                        queue = listOf(staleInitialSong),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 1_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = isFavorite,
+                    lyricsState = LyricsUiState(queryTitle = staleInitialSong.title),
+                    nowPlayingLook = look.value,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    // Pass the original un-updated SongEntity snapshot on every tap, matching PlaybackState
+                    onToggleFavorite = { clickedSong ->
+                        scope.launch {
+                            val nextFavorite = repo.toggleFavorite(clickedSong.id) ?: !clickedSong.isFavorite
+                            app.playbackController.updateSongFavorite(clickedSong.id, nextFavorite)
+                        }
+                    },
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially unliked
+        composeRule.onNodeWithContentDescription("Favorite").assertIsDisplayed()
+
+        // Tap 1: like
+        composeRule.onNodeWithTag("now_playing_favorite").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == true }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Remove favorite").assertIsDisplayed()
+
+        // Tap 2 from the same button (and in Expressive+ look too): unlike
+        look.value = NowPlayingLook.EXPRESSIVE_PLUS
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Remove favorite").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_favorite").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == false }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Favorite").assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Test
+    fun `mini player expands cleanly into now playing overlay and reverses back on collapse`() {
+        val song = sampleSong(id = 777L, title = "Starlight", artist = "Muse")
+        val expanded = mutableStateOf(false)
+
+        composeRule.setContent {
+            SonoraTheme {
+                SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AnimatedVisibility(
+                            visible = !expanded.value,
+                            enter = fadeIn(ExpressiveMotion.snappyTween(180)),
+                            exit = fadeOut(ExpressiveMotion.snappyTween(140))
+                        ) {
+                            MiniPlayerBar(
+                                playbackState = PlaybackUiState(
+                                    currentSong = song,
+                                    queue = listOf(song),
+                                    currentIndex = 0,
+                                    isPlaying = true,
+                                    positionMs = 10_000L,
+                                    durationMs = 200_000L
+                                ),
+                                onExpand = { expanded.value = true },
+                                onTogglePlayPause = {},
+                                onSkipNext = {},
+                                sharedTransitionScope = this@SharedTransitionLayout,
+                                animatedVisibilityScope = this@AnimatedVisibility
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = expanded.value,
+                            enter = fadeIn(ExpressiveMotion.snappyTween(180)),
+                            exit = fadeOut(ExpressiveMotion.snappyTween(150))
+                        ) {
+                            NowPlayingOverlay(
+                                isExpanded = expanded.value,
+                                sharedTransitionScope = this@SharedTransitionLayout,
+                                animatedVisibilityScope = this@AnimatedVisibility,
+                                playbackState = PlaybackUiState(
+                                    currentSong = song,
+                                    queue = listOf(song),
+                                    currentIndex = 0,
+                                    isPlaying = true,
+                                    positionMs = 10_000L,
+                                    durationMs = 200_000L
+                                ),
+                                favoriteSong = false,
+                                nowPlayingLook = NowPlayingLook.EXPRESSIVE,
+                                onCollapse = { expanded.value = false },
+                                onTogglePlayPause = {},
+                                onSkipNext = {},
+                                onSkipPrevious = {},
+                                onSeekTo = {},
+                                onToggleShuffle = {},
+                                onCycleRepeat = {},
+                                onToggleFavorite = {},
+                                onSpeedChange = {},
+                                onPitchChange = {},
+                                onResetAudioParams = {},
+                                onSelectQueueIndex = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("expressive_square_artwork").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("now_playing_collapse").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun `google sans rounded font applies across app typography and uses bold for active lyric and thin for past and upcoming lyrics`() {
+        assertEquals(GoogleSansRoundedFontFamily, SonoraTypography.bodyLarge.fontFamily)
+        assertEquals(GoogleSansRoundedFontFamily, SonoraTypography.headlineMedium.fontFamily)
+        assertEquals(GoogleSansRoundedFontFamily, ExpressivePlusTypography.bodyLarge.fontFamily)
+
+        val song = sampleSong(id = 888L, title = "Rounded Rhythm", artist = "EchoX")
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = 15_000L,
+                        durationMs = 190_000L
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "rounded rhythm::echox",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = "Past lyric line\nCurrent lyric line\nUpcoming lyric line",
+                        syncedLines = listOf(
+                            SyncedLyricLine(5_000L, "Past lyric line"),
+                            SyncedLyricLine(14_000L, "Current lyric line"),
+                            SyncedLyricLine(25_000L, "Upcoming lyric line")
+                        ),
+                        sourceName = "LRCLIB"
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun layoutStyleForTag(tag: String): androidx.compose.ui.text.TextStyle {
+            val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
+            val results = mutableListOf<TextLayoutResult>()
+            val action = node.config[SemanticsActions.GetTextLayoutResult].action
+            assertTrue(action?.invoke(results) == true && results.isNotEmpty())
+            return results.first().layoutInput.style
+        }
+
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+        val pastStyle = layoutStyleForTag("lyrics_inactive_line_0")
+        val activeStyle = layoutStyleForTag("lyrics_active_line")
+        val upcomingStyle = layoutStyleForTag("lyrics_inactive_line_2")
+
+        assertEquals(GoogleSansRoundedThinFontFamily, pastStyle.fontFamily)
+        assertEquals(FontWeight.Thin, pastStyle.fontWeight)
+
+        assertEquals(GoogleSansRoundedBoldFontFamily, activeStyle.fontFamily)
+        assertEquals(FontWeight.Bold, activeStyle.fontWeight)
+
+        assertEquals(GoogleSansRoundedThinFontFamily, upcomingStyle.fontFamily)
+        assertEquals(FontWeight.Thin, upcomingStyle.fontWeight)
+    }
+
+    @Test
+    fun `enhanced lrc parses word by word timestamps cleanly and shows word synced badge without altering plain text`() {
+        val rawEnhancedLrc = "[00:10.00]<00:10.10>Hola <00:10.60>mundo <00:11.20>expressive"
+        val parsed = parseLrc(rawEnhancedLrc)
+        assertEquals(1, parsed.size)
+        val line = parsed.first()
+        assertEquals("Hola mundo expressive", line.text)
+        assertEquals(3, line.words.size)
+        assertEquals(10_100L, line.words[0].timeMs)
+        assertEquals("Hola ", line.words[0].text)
+        assertEquals(10_600L, line.words[1].timeMs)
+        assertEquals("mundo ", line.words[1].text)
+        assertEquals(11_200L, line.words[2].timeMs)
+        assertEquals("expressive", line.words[2].text)
+
+        val standardLrc = parseLrc("[00:10.00]Standard line without inline words")
+        assertTrue(standardLrc.first().words.isEmpty())
+
+        val song = sampleSong(id = 901L, title = "Word Sync Track", artist = "EchoX")
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = 10_800L,
+                        durationMs = 180_000L
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "word sync track::echox",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = "Hola mundo expressive",
+                        syncedLines = parsed,
+                        sourceName = "LRCLIB"
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_word_synced_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+    }
+
+    @Test
+    fun `md3e bouncy page and pill spring specs have playful underdamped physics and respect reduced motion`() {
+        val pageSpring = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = false) as SpringSpec<Float>
+        val pillSpring = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = false) as SpringSpec<Float>
+        assertTrue(pageSpring.dampingRatio in 0.58f..0.75f)
+        assertTrue(pillSpring.dampingRatio in 0.58f..0.75f)
+
+        val reducedPage = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = true)
+        val reducedPill = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = true)
+        assertFalse(reducedPage is SpringSpec<Float>)
+        assertFalse(reducedPill is SpringSpec<Float>)
+    }
+
+    @Test
+    fun `mini player bar supports horizontal swipe left and right to skip tracks while preserving tap to expand`() {
+        val song = sampleSong(id = 910L, title = "Midnight City", artist = "M83")
+        var skipNextCount = 0
+        var skipPreviousCount = 0
+        var expandCount = 0
+
+        composeRule.setContent {
+            SonoraTheme {
+                MiniPlayerBar(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 20_000L,
+                        durationMs = 240_000L
+                    ),
+                    onExpand = { expandCount++ },
+                    onTogglePlayPause = {},
+                    onSkipNext = { skipNextCount++ },
+                    onSkipPrevious = { skipPreviousCount++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mini_player_bar").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(1, skipNextCount)
+        assertEquals(0, skipPreviousCount)
+        assertEquals(0, expandCount)
+
+        composeRule.onNodeWithTag("mini_player_bar").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals(1, skipNextCount)
+        assertEquals(1, skipPreviousCount)
+        assertEquals(0, expandCount)
+
+        composeRule.onNodeWithTag("mini_player_bar").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, expandCount)
+    }
+
+    @Test
+    fun `now playing artwork supports horizontal swipe left and right to skip tracks in default, expressive, and expressive plus looks`() {
+        val song = sampleSong(id = 920L, title = "Resonance", artist = "HOME")
+        val look = mutableStateOf(NowPlayingLook.DEFAULT)
+        var skipNextCount = 0
+        var skipPreviousCount = 0
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 12_000L,
+                        durationMs = 210_000L
+                    ),
+                    favoriteSong = false,
+                    nowPlayingLook = look.value,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = { skipNextCount++ },
+                    onSkipPrevious = { skipPreviousCount++ },
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val lookTags = listOf(
+            NowPlayingLook.DEFAULT to "default_square_artwork",
+            NowPlayingLook.EXPRESSIVE to "expressive_square_artwork",
+            NowPlayingLook.EXPRESSIVE_PLUS to "expressive_plus_artwork"
+        )
+
+        lookTags.forEachIndexed { index, (targetLook, artworkTag) ->
+            look.value = targetLook
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput { swipeLeft() }
+            composeRule.waitForIdle()
+            assertEquals("Expected swipeLeft to skip next for $targetLook", index + 1, skipNextCount)
+
+            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput { swipeRight() }
+            composeRule.waitForIdle()
+            assertEquals("Expected swipeRight to skip previous for $targetLook", index + 1, skipPreviousCount)
+        }
+    }
+
+    @Test
+    fun `local playback progress flow updates seek section independently of playback ui state`() {
+        val progressFlow = MutableStateFlow(PlaybackProgress(positionMs = 15_000L, durationMs = 180_000L))
+        val staticPlaybackState = PlaybackUiState(
+            currentSong = sampleSong(id = 950L, title = "Smooth Frame", artist = "EchoX"),
+            isPlaying = false,
+            positionMs = 0L,
+            durationMs = 180_000L
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                CompositionLocalProvider(LocalPlaybackProgress provides progressFlow) {
+                    NowPlayingSeekSection(
+                        playbackState = staticPlaybackState,
+                        activeColor = Color.White,
+                        inactiveColor = Color.Gray,
+                        timeTextColor = Color.White,
+                        timeTextStyle = MaterialTheme.typography.labelMedium,
+                        onSeekTo = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("0:15").assertIsDisplayed()
+        composeRule.onNodeWithText("3:00").assertIsDisplayed()
+
+        progressFlow.value = PlaybackProgress(positionMs = 72_000L, durationMs = 180_000L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("1:12").assertIsDisplayed()
+    }
+}

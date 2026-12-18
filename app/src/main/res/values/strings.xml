@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EchoX</string>
+    <string name="now_playing">Now Playing</string>
+    <string name="up_next">Up Next</string>
+    <string name="widget_echox_name">EchoX Player</string>
+    <string name="widget_echox_description">EchoX album-tinted now playing widget with quick playback controls.</string>
+</resources>
