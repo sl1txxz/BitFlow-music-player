@@ -123,6 +123,27 @@ object ExpressiveMotion {
         stiffness = Spring.StiffnessMedium
     )
 
+    fun <T> spatialFast(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMedium
+        )
+
+    fun effectsFast(reducedMotion: Boolean = false): FiniteAnimationSpec<Color> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        )
+
+    fun effectsFloatFast(reducedMotion: Boolean = false): FiniteAnimationSpec<Float> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        )
+
     fun <T> miniBounceSpring(
         reducedMotion: Boolean = false,
         stiffness: Float = Spring.StiffnessMedium,

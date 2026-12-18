@@ -104,6 +104,9 @@ import com.example.player.PlaybackUiState
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
+import com.example.ui.theme.GoogleSansRoundedFontFamily
+import com.example.ui.theme.GoogleSansRoundedThinFontFamily
 import com.example.ui.theme.LyricsBackCircleBg
 import com.example.ui.theme.LyricsFloatingDockBg
 import com.example.ui.theme.LyricsPlaySquircleIcon
@@ -679,7 +682,7 @@ fun LyricsScreen(
                             itemsIndexed(lyricsContent.syncedLines) { idx, line ->
                                 val isActive = idx == activeLineIndex
                                 val lineColor by animateColorAsState(
-                                    targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.44f),
+                                    targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.56f),
                                     animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion),
                                     label = "lyricLineColor"
                                 )
@@ -704,15 +707,18 @@ fun LyricsScreen(
                                             onSeekToMs(line.timeMs)
                                         }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        .let { mod ->
-                                            if (isActive) mod.testTag("lyrics_active_line") else mod
-                                        }
+                                        .testTag(if (isActive) "lyrics_active_line" else "lyrics_inactive_line_$idx")
                                 ) {
                                     Text(
                                         text = line.text,
+                                        fontFamily = if (isActive) {
+                                            GoogleSansRoundedBoldFontFamily
+                                        } else {
+                                            GoogleSansRoundedThinFontFamily
+                                        },
                                         fontSize = 22.sp,
                                         lineHeight = 30.sp,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
+                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Thin,
                                         color = lineColor,
                                         modifier = Modifier.graphicsLayer {
                                             scaleX = lineScale
@@ -731,9 +737,10 @@ fun LyricsScreen(
                             itemsIndexed(linesToShow) { _, line ->
                                 Text(
                                     text = line,
+                                    fontFamily = GoogleSansRoundedFontFamily,
                                     fontSize = 21.sp,
                                     lineHeight = 29.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontWeight = FontWeight.Normal,
                                     color = Color.White.copy(alpha = 0.9f),
                                     modifier = Modifier
                                         .fillMaxWidth()

@@ -15,6 +15,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -61,8 +65,13 @@ import com.example.ui.screens.SearchScreen
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.ExpressivePlusTypography
+import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
+import com.example.ui.theme.GoogleSansRoundedFontFamily
+import com.example.ui.theme.GoogleSansRoundedThinFontFamily
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
+import com.example.ui.theme.SonoraTypography
 import com.example.ui.theme.isSystemReducedMotion
 import com.example.widget.EchoXWidgetRenderer
 import org.junit.Assert.assertEquals
@@ -125,12 +134,14 @@ class ExampleRobolectricTest {
     @Test
     fun `floating scrollable pill bottom navigation morphs active label and switches tabs`() {
         var selectedRoute by mutableStateOf(SonoraRoutes.ROUTE_HOME)
+        var barVisible by mutableStateOf(true)
 
         composeRule.setContent {
             SonoraTheme {
                 SonoraBottomNavigationBar(
                     currentRoute = selectedRoute,
-                    onNavigate = { selectedRoute = it }
+                    onNavigate = { selectedRoute = it },
+                    visible = barVisible
                 )
             }
         }
@@ -162,6 +173,15 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithText("Library").assertIsDisplayed()
         composeRule.onNodeWithText("Home").assertDoesNotExist()
         composeRule.onNodeWithText("Search").assertDoesNotExist()
+
+        // Auto-hide visibility hides and restores the floating pill
+        barVisible = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_bottom_nav").assertDoesNotExist()
+
+        barVisible = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_bottom_nav").assertIsDisplayed()
     }
 
     @Test
@@ -760,9 +780,11 @@ class ExampleRobolectricTest {
         val spatialDamping = ExpressiveMotion.spatialSpring<Float>().dampingRatio
         val bouncyDamping = ExpressiveMotion.bouncySpatialSpring<Float>().dampingRatio
         val expandSpec = ExpressiveMotion.expressiveExpandSpring<Float>(reducedMotion = false) as SpringSpec<Float>
+        val spatialFastSpec = ExpressiveMotion.spatialFast<Float>(reducedMotion = false) as SpringSpec<Float>
         assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $spatialDamping", spatialDamping in 0.75f..0.88f)
         assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $bouncyDamping", bouncyDamping in 0.75f..0.88f)
         assertTrue("Expected subtle expand damping in 0.75..0.88, was ${expandSpec.dampingRatio}", expandSpec.dampingRatio in 0.75f..0.88f)
+        assertTrue("Expected subtle spatialFast damping in 0.70..0.88, was ${spatialFastSpec.dampingRatio}", spatialFastSpec.dampingRatio in 0.70f..0.88f)
         assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.fastEffectsSpring<Float>().dampingRatio, 0.001f)
     }
 
@@ -1393,5 +1415,76 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("now_playing_collapse").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun `google sans rounded font applies across app typography and uses bold for active lyric and thin for past and upcoming lyrics`() {
+        assertEquals(GoogleSansRoundedFontFamily, SonoraTypography.bodyLarge.fontFamily)
+        assertEquals(GoogleSansRoundedFontFamily, SonoraTypography.headlineMedium.fontFamily)
+        assertEquals(GoogleSansRoundedFontFamily, ExpressivePlusTypography.bodyLarge.fontFamily)
+
+        val song = sampleSong(id = 888L, title = "Rounded Rhythm", artist = "EchoX")
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = 15_000L,
+                        durationMs = 190_000L
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "rounded rhythm::echox",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = "Past lyric line\nCurrent lyric line\nUpcoming lyric line",
+                        syncedLines = listOf(
+                            SyncedLyricLine(5_000L, "Past lyric line"),
+                            SyncedLyricLine(14_000L, "Current lyric line"),
+                            SyncedLyricLine(25_000L, "Upcoming lyric line")
+                        ),
+                        sourceName = "LRCLIB"
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun layoutStyleForTag(tag: String): androidx.compose.ui.text.TextStyle {
+            val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
+            val results = mutableListOf<TextLayoutResult>()
+            val action = node.config[SemanticsActions.GetTextLayoutResult].action
+            assertTrue(action?.invoke(results) == true && results.isNotEmpty())
+            return results.first().layoutInput.style
+        }
+
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+        val pastStyle = layoutStyleForTag("lyrics_inactive_line_0")
+        val activeStyle = layoutStyleForTag("lyrics_active_line")
+        val upcomingStyle = layoutStyleForTag("lyrics_inactive_line_2")
+
+        assertEquals(GoogleSansRoundedThinFontFamily, pastStyle.fontFamily)
+        assertEquals(FontWeight.Thin, pastStyle.fontWeight)
+
+        assertEquals(GoogleSansRoundedBoldFontFamily, activeStyle.fontFamily)
+        assertEquals(FontWeight.Bold, activeStyle.fontWeight)
+
+        assertEquals(GoogleSansRoundedThinFontFamily, upcomingStyle.fontFamily)
+        assertEquals(FontWeight.Thin, upcomingStyle.fontWeight)
     }
 }

@@ -149,6 +149,7 @@ import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
 import com.example.ui.theme.MiniPlayerDefaultBerry
 import com.example.ui.theme.NowPlayingBerryBase
 import com.example.ui.theme.NowPlayingBerryDeep
@@ -2810,7 +2811,10 @@ internal fun CurrentLyricPreviewStrip(
                     style = if (currentLine.isNullOrBlank()) {
                         MaterialTheme.typography.bodyMedium
                     } else {
-                        MaterialTheme.typography.bodyMediumEmphasized
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = GoogleSansRoundedBoldFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
                     },
                     color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
                     textAlign = textAlign,

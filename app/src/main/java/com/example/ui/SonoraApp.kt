@@ -6,51 +6,33 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -66,37 +48,32 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.NowPlayingBerryDeep
 import com.example.ui.theme.rememberReducedMotion
 import com.example.widget.EchoXWidgetProvider
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -109,6 +86,7 @@ import com.example.data.local.SongEntity
 import com.example.data.sync.DeviceMusicScanner
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.EditTrackMetadataDialog
+import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CollectionSongsDetailScreen
@@ -271,6 +249,39 @@ fun SonoraApp(viewModel: MusicViewModel) {
         }
 
         val reducedMotion = rememberReducedMotion()
+        var isBottomNavVisible by remember { mutableStateOf(true) }
+        val currentAutoHide by rememberUpdatedState(true)
+        LaunchedEffect(currentRoute) {
+            isBottomNavVisible = true
+        }
+        val nestedScrollConnection = remember {
+            var scrollDeltaAccumulator = 0f
+            val thresholdPx = 24f
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (!currentAutoHide) {
+                        if (!isBottomNavVisible) isBottomNavVisible = true
+                        return Offset.Zero
+                    }
+                    if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                        if ((available.y < 0f && scrollDeltaAccumulator > 0f) ||
+                            (available.y > 0f && scrollDeltaAccumulator < 0f)
+                        ) {
+                            scrollDeltaAccumulator = 0f
+                        }
+                        scrollDeltaAccumulator += available.y
+                        if (scrollDeltaAccumulator < -thresholdPx && isBottomNavVisible) {
+                            isBottomNavVisible = false
+                            scrollDeltaAccumulator = 0f
+                        } else if (scrollDeltaAccumulator > thresholdPx && !isBottomNavVisible) {
+                            isBottomNavVisible = true
+                            scrollDeltaAccumulator = 0f
+                        }
+                    }
+                    return Offset.Zero
+                }
+            }
+        }
 
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -354,7 +365,12 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         }
                     }
 
-                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .nestedScroll(nestedScrollConnection)
+                    ) {
 
                         NavHost(
                             navController = navController,
@@ -651,10 +667,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .navigationBarsPadding()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .navigationBarsPadding(),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 AnimatedVisibility(
                                     visible = hasMiniPlayer,
@@ -673,7 +687,12 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                             animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)
                                         )
                                 ) {
-                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .padding(bottom = if (isBottomNavVisible) 0.dp else 12.dp)
+                                    ) {
                                         androidx.compose.animation.AnimatedVisibility(
                                             visible = !nowPlayingExpanded,
                                             enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)),
@@ -693,7 +712,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
 
                                 SonoraBottomNavigationBar(
                                     currentRoute = currentRoute,
-                                    onNavigate = navigateTopLevel
+                                    onNavigate = navigateTopLevel,
+                                    visible = isBottomNavVisible,
+                                    applyNavigationBarsPadding = false
                                 )
                             }
                         } else {
@@ -869,208 +890,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
 internal fun SonoraBottomNavigationBar(
     currentRoute: String?,
     onNavigate: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    visible: Boolean = true,
+    applyNavigationBarsPadding: Boolean = true
 ) {
-    val reducedMotion = rememberReducedMotion()
-    val scrollState = rememberScrollState()
-    val density = LocalDensity.current
-
-    val selectedIndex = topLevelDestinations.indexOfFirst {
-        isTopLevelSelected(currentRoute, it.route)
-    }.coerceAtLeast(0)
-
-    val itemBounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
-    val targetBounds = itemBounds[selectedIndex]
-    var hasMeasuredOnce by remember { mutableStateOf(false) }
-
-    LaunchedEffect(targetBounds != null) {
-        if (targetBounds != null && !hasMeasuredOnce) {
-            hasMeasuredOnce = true
-        }
-    }
-
-    val indicatorSpec = if (!hasMeasuredOnce || reducedMotion) {
-        snap<Float>()
-    } else {
-        spring(
-            dampingRatio = 0.78f,
-            stiffness = 460f
-        )
-    }
-
-    val indicatorOffsetX by animateFloatAsState(
-        targetValue = targetBounds?.first ?: 0f,
-        animationSpec = indicatorSpec,
-        label = "floatingNavIndicatorX"
+    FloatingPillNavBar(
+        tabs = topLevelDestinations,
+        currentRoute = currentRoute,
+        visible = visible,
+        onSelectRoute = onNavigate,
+        modifier = modifier,
+        applyNavigationBarsPadding = applyNavigationBarsPadding
     )
-    val indicatorWidthPx by animateFloatAsState(
-        targetValue = targetBounds?.second ?: 0f,
-        animationSpec = indicatorSpec,
-        label = "floatingNavIndicatorW"
-    )
-
-    LaunchedEffect(selectedIndex, targetBounds) {
-        if (targetBounds != null && scrollState.maxValue > 0) {
-            val targetCenter = targetBounds.first + targetBounds.second / 2f
-            val viewportWidth = scrollState.viewportSize.toFloat()
-            if (viewportWidth > 0f) {
-                val desiredScroll = (targetCenter - viewportWidth / 2f)
-                    .roundToInt()
-                    .coerceIn(0, scrollState.maxValue)
-                if (reducedMotion) scrollState.scrollTo(desiredScroll)
-                else scrollState.animateScrollTo(desiredScroll)
-            }
-        }
-    }
-
-    val capsuleBg = MaterialTheme.colorScheme.surfaceContainerHigh
-    val activePillColor = MaterialTheme.colorScheme.secondaryContainer
-    val activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-    val inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-
-    Surface(
-        shape = CircleShape,
-        color = capsuleBg,
-        shadowElevation = 12.dp,
-        tonalElevation = 4.dp,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = modifier
-            .height(64.dp)
-            .testTag("floating_bottom_nav")
-    ) {
-        Box(
-            modifier = Modifier
-                .horizontalScroll(scrollState)
-                .padding(6.dp)
-                .testTag("floating_bottom_nav_scroller"),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            if (targetBounds != null && indicatorWidthPx > 0f) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(indicatorOffsetX.roundToInt(), 0) }
-                        .width(with(density) { indicatorWidthPx.toDp() })
-                        .height(52.dp)
-                        .clip(CircleShape)
-                        .background(activePillColor)
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                topLevelDestinations.forEachIndexed { index, dest ->
-                    val selected = index == selectedIndex
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val pressed by interactionSource.collectIsPressedAsState()
-                    val pressScale by animateFloatAsState(
-                        targetValue = if (pressed) 0.94f else 1f,
-                        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
-                        label = "floatingNavItemScale"
-                    )
-                    val iconBounce = remember { Animatable(1f) }
-                    LaunchedEffect(selected) {
-                        if (selected && !reducedMotion) {
-                            iconBounce.snapTo(0.88f)
-                            iconBounce.animateTo(
-                                targetValue = 1f,
-                                animationSpec = ExpressiveMotion.miniBounceSpring(
-                                    reducedMotion = false,
-                                    stiffness = 560f,
-                                    dampingRatio = 0.68f
-                                )
-                            )
-                        } else {
-                            iconBounce.snapTo(1f)
-                        }
-                    }
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) activeContentColor else inactiveContentColor,
-                        animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion),
-                        label = "floatingNavItemColor"
-                    )
-                    val horizontalPad by animateDpAsState(
-                        targetValue = if (selected) 20.dp else 18.dp,
-                        animationSpec = ExpressiveMotion.miniBounceSpring(
-                            reducedMotion = reducedMotion,
-                            stiffness = 520f,
-                            dampingRatio = 0.82f
-                        ),
-                        label = "floatingNavItemPad"
-                    )
-
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .height(52.dp)
-                            .onGloballyPositioned { coords ->
-                                itemBounds[index] = coords.positionInParent().x to coords.size.width.toFloat()
-                            }
-                            .graphicsLayer {
-                                scaleX = pressScale
-                                scaleY = pressScale
-                            }
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = androidx.compose.material3.ripple(),
-                                onClick = { onNavigate(dest.route) }
-                            )
-                            .minimumInteractiveComponentSize()
-                            .padding(horizontal = horizontalPad)
-                            .testTag(dest.testTag)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconBounce.value
-                                        scaleY = iconBounce.value
-                                    }
-                            )
-                            AnimatedVisibility(
-                                visible = selected,
-                                enter = expandHorizontally(
-                                    expandFrom = Alignment.Start,
-                                    animationSpec = ExpressiveMotion.miniBounceSpring(
-                                        reducedMotion = reducedMotion,
-                                        stiffness = 520f,
-                                        dampingRatio = 0.82f
-                                    )
-                                ) + fadeIn(
-                                    ExpressiveMotion.snappyTween(190, delayMs = 40, reducedMotion = reducedMotion)
-                                ),
-                                exit = shrinkHorizontally(
-                                    shrinkTowards = Alignment.Start,
-                                    animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)
-                                ) + fadeOut(
-                                    ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion)
-                                )
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = dest.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = contentColor,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 private fun tabOrderForRoute(route: String?): Int? {
@@ -1082,7 +913,7 @@ private fun tabOrderForRoute(route: String?): Int? {
     }
 }
 
-private fun isTopLevelSelected(currentRoute: String?, destRoute: String): Boolean {
+internal fun isTopLevelSelected(currentRoute: String?, destRoute: String): Boolean {
     return when (destRoute) {
         SonoraRoutes.ROUTE_HOME -> currentRoute == SonoraRoutes.ROUTE_HOME
         SonoraRoutes.ROUTE_SEARCH -> currentRoute == SonoraRoutes.ROUTE_SEARCH
