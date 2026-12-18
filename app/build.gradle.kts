@@ -1,7 +1,19 @@
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+val rootKeystore = rootProject.file("debug.keystore")
+val rootKeystoreBase64 = rootProject.file("debug.keystore.base64")
+if (!rootKeystore.exists() && rootKeystoreBase64.exists()) {
+    try {
+        val decoded = Base64.getDecoder().decode(rootKeystoreBase64.readText().trim())
+        rootKeystore.writeBytes(decoded)
+    } catch (_: Exception) {
+    }
 }
 
 android {
