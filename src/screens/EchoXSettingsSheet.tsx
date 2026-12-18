@@ -28,11 +28,20 @@ import {
 } from '../types/music';
 import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnectedButtonGroup';
 
+import { ExpandSurface } from '../components/ExpandReveal';
+import { OriginRect } from '../utils/expandTransition';
+
 interface EchoXSettingsSheetProps {
+  isOpen: boolean;
+  originRect?: OriginRect | null;
   onClose: () => void;
 }
 
-export const EchoXSettingsSheet: React.FC<EchoXSettingsSheetProps> = ({ onClose }) => {
+export const EchoXSettingsSheet: React.FC<EchoXSettingsSheetProps> = ({
+  isOpen,
+  originRect = null,
+  onClose,
+}) => {
   const {
     prefs,
     cachedLyricsCount,
@@ -61,19 +70,22 @@ export const EchoXSettingsSheet: React.FC<EchoXSettingsSheetProps> = ({ onClose 
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm p-0 sm:p-4"
-      onClick={onClose}
+    <ExpandSurface
+      isOpen={isOpen}
+      originRect={originRect}
+      kind="sheet"
+      onDismiss={onClose}
+      backdropClassName="bg-black/65 backdrop-blur-sm"
+      containerClassName="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      panelClassName="w-full max-w-xl max-h-[88vh] rounded-t-[30px] sm:rounded-[30px] border shadow-2xl flex flex-col overflow-hidden"
+      panelStyle={{
+        backgroundColor: 'var(--ex-surface-container)',
+        borderColor: 'var(--ex-outline-variant)',
+        color: 'var(--ex-on-surface)',
+      }}
+      ariaLabel="EchoX Settings"
+      testId="settings-sheet"
     >
-      <div
-        className="w-full max-w-xl max-h-[88vh] rounded-t-[30px] sm:rounded-[30px] border shadow-2xl flex flex-col overflow-hidden"
-        style={{
-          backgroundColor: 'var(--ex-surface-container)',
-          borderColor: 'var(--ex-outline-variant)',
-          color: 'var(--ex-on-surface)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div
           className="px-5 py-4 border-b flex items-center justify-between shrink-0"
@@ -476,7 +488,6 @@ export const EchoXSettingsSheet: React.FC<EchoXSettingsSheetProps> = ({ onClose 
             />
           </section>
         </div>
-      </div>
-    </div>
+    </ExpandSurface>
   );
 };

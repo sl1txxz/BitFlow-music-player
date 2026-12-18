@@ -17,6 +17,8 @@ import {
   EditTrackMetadataDialog,
   SongDetailsDialog,
 } from './Dialogs';
+import { ExpandPopover } from './ExpandReveal';
+import { OriginRect, captureOriginRect } from '../utils/expandTransition';
 
 interface SongListItemProps {
   song: SongEntity;
@@ -50,6 +52,7 @@ export const SongListItem: React.FC<SongListItemProps> = ({
   const [showPlaylistDialog, setShowPlaylistDialog] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showInfoDialog, setShowInfoDialog] = useState(false);
+  const [dialogOriginRect, setDialogOriginRect] = useState<OriginRect | null>(null);
   const menuWrapRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
 
@@ -151,133 +154,140 @@ export const SongListItem: React.FC<SongListItemProps> = ({
             <MoreVertical size={16} />
           </button>
 
-          {menuOpen && (
-            <div
-              className="absolute right-0 top-9 z-40 w-56 rounded-[20px] p-1.5 border shadow-2xl text-[13px]"
-              style={{
-                backgroundColor: 'var(--ex-surface-container)',
-                borderColor: 'var(--ex-outline-variant)',
-                color: 'var(--ex-on-surface)',
+          <ExpandPopover
+            isOpen={menuOpen}
+            originClassName="origin-top-right"
+            className="absolute right-0 top-9 z-40 w-56 rounded-[20px] p-1.5 border shadow-2xl text-[13px]"
+            style={{
+              backgroundColor: 'var(--ex-surface-container)',
+              borderColor: 'var(--ex-outline-variant)',
+              color: 'var(--ex-on-surface)',
+            }}
+            testId="song-more-menu"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                playNext(song);
               }}
+              className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
             >
+              <Play size={15} />
+              <span>Play next</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                addToQueue(song);
+              }}
+              className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
+            >
+              <ListEnd size={15} />
+              <span>Add to queue</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                toggleFavorite(song);
+              }}
+              className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
+            >
+              <Heart
+                size={15}
+                className={song.isFavorite ? 'text-[var(--ex-primary)]' : ''}
+                fill={song.isFavorite ? 'currentColor' : 'none'}
+              />
+              <span>{song.isFavorite ? 'Remove favorite' : 'Add to favorites'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                setDialogOriginRect(captureOriginRect(e.currentTarget));
+                setMenuOpen(false);
+                setShowPlaylistDialog(true);
+              }}
+              className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
+            >
+              <ListPlus size={15} />
+              <span>Add to playlist</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                setDialogOriginRect(captureOriginRect(e.currentTarget));
+                setMenuOpen(false);
+                setShowEditDialog(true);
+              }}
+              className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
+            >
+              <Tags size={15} />
+              <span>Search / Edit Track Info</span>
+            </button>
+            {extraMenuActionLabel && onExtraMenuAction && (
               <button
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  playNext(song);
+                  onExtraMenuAction();
                 }}
-                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left text-[var(--ex-primary)] cursor-pointer"
               >
-                <Play size={15} />
-                <span>Play next</span>
+                <Trash2 size={15} />
+                <span>{extraMenuActionLabel}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  addToQueue(song);
-                }}
-                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
-              >
-                <ListEnd size={15} />
-                <span>Add to queue</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  toggleFavorite(song);
-                }}
-                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
-              >
-                <Heart
-                  size={15}
-                  className={song.isFavorite ? 'text-[var(--ex-primary)]' : ''}
-                  fill={song.isFavorite ? 'currentColor' : 'none'}
-                />
-                <span>{song.isFavorite ? 'Remove favorite' : 'Add to favorites'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setShowPlaylistDialog(true);
-                }}
-                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
-              >
-                <ListPlus size={15} />
-                <span>Add to playlist</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setShowEditDialog(true);
-                }}
-                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
-              >
-                <Tags size={15} />
-                <span>Search / Edit Track Info</span>
-              </button>
-              {extraMenuActionLabel && onExtraMenuAction && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onExtraMenuAction();
-                  }}
-                  className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left text-[var(--ex-primary)] cursor-pointer"
-                >
-                  <Trash2 size={15} />
-                  <span>{extraMenuActionLabel}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setShowInfoDialog(true);
-                }}
-                className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
-              >
-                <Info size={15} />
-                <span>Track info</span>
-              </button>
-            </div>
-          )}
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                setDialogOriginRect(captureOriginRect(e.currentTarget));
+                setMenuOpen(false);
+                setShowInfoDialog(true);
+              }}
+              className="w-full px-3 py-2 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
+            >
+              <Info size={15} />
+              <span>Track info</span>
+            </button>
+          </ExpandPopover>
         </div>
       </div>
 
-      {showPlaylistDialog && (
-        <AddToPlaylistDialog
-          song={song}
-          playlists={playlists}
-          onDismiss={() => setShowPlaylistDialog(false)}
-          onSelectPlaylist={(pl) => {
-            void addSongToPlaylist(pl.id, pl.name, song);
-            setShowPlaylistDialog(false);
-          }}
-          onCreateAndAdd={(name) => {
-            void createPlaylist(name, song.id);
-            setShowPlaylistDialog(false);
-          }}
-        />
-      )}
+      <AddToPlaylistDialog
+        isOpen={showPlaylistDialog}
+        originRect={dialogOriginRect}
+        song={song}
+        playlists={playlists}
+        onDismiss={() => setShowPlaylistDialog(false)}
+        onSelectPlaylist={(pl) => {
+          void addSongToPlaylist(pl.id, pl.name, song);
+          setShowPlaylistDialog(false);
+        }}
+        onCreateAndAdd={(name) => {
+          void createPlaylist(name, song.id);
+          setShowPlaylistDialog(false);
+        }}
+      />
 
-      {showEditDialog && (
-        <EditTrackMetadataDialog
-          song={song}
-          onDismiss={() => setShowEditDialog(false)}
-          onSave={(title, artist, album, refetch) => {
-            editTrackMetadata(song.id, title, artist, album, refetch);
-            setShowEditDialog(false);
-          }}
-        />
-      )}
+      <EditTrackMetadataDialog
+        isOpen={showEditDialog}
+        originRect={dialogOriginRect}
+        song={song}
+        onDismiss={() => setShowEditDialog(false)}
+        onSave={(title, artist, album, refetch) => {
+          editTrackMetadata(song.id, title, artist, album, refetch);
+          setShowEditDialog(false);
+        }}
+      />
 
-      {showInfoDialog && (
-        <SongDetailsDialog song={song} onDismiss={() => setShowInfoDialog(false)} />
-      )}
+      <SongDetailsDialog
+        isOpen={showInfoDialog}
+        originRect={dialogOriginRect}
+        song={song}
+        onDismiss={() => setShowInfoDialog(false)}
+      />
     </>
   );
 };

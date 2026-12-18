@@ -8,14 +8,20 @@ import {
   formatDuration,
 } from '../types/music';
 import { AlbumArtwork } from './AlbumArtwork';
+import { ExpandPopover, ExpandSurface } from './ExpandReveal';
+import { OriginRect } from '../utils/expandTransition';
 
 interface EditTrackMetadataDialogProps {
+  isOpen?: boolean;
+  originRect?: OriginRect | null;
   song: SongEntity;
   onDismiss: () => void;
   onSave: (title: string, artist: string, album: string, refetchLyrics: boolean) => void;
 }
 
 export const EditTrackMetadataDialog: React.FC<EditTrackMetadataDialogProps> = ({
+  isOpen = true,
+  originRect = null,
   song,
   onDismiss,
   onSave,
@@ -25,20 +31,30 @@ export const EditTrackMetadataDialog: React.FC<EditTrackMetadataDialogProps> = (
   const [album, setAlbum] = useState(song.album);
   const [refetchLyrics, setRefetchLyrics] = useState(true);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setTitle(song.title);
+    setArtist(song.artist);
+    setAlbum(song.album);
+    setRefetchLyrics(true);
+  }, [isOpen, song.album, song.artist, song.title]);
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-      onClick={onDismiss}
+    <ExpandSurface
+      isOpen={isOpen}
+      originRect={originRect}
+      kind="dialog"
+      onDismiss={onDismiss}
+      backdropClassName="bg-black/60 backdrop-blur-sm"
+      containerClassName="fixed inset-0 flex items-center justify-center p-4"
+      panelClassName="w-full max-w-md rounded-[28px] p-5 border shadow-2xl space-y-4"
+      panelStyle={{
+        backgroundColor: 'var(--ex-surface-container)',
+        borderColor: 'var(--ex-outline-variant)',
+        color: 'var(--ex-on-surface)',
+      }}
+      ariaLabel="Search or Edit Track Info"
     >
-      <div
-        className="w-full max-w-md rounded-[28px] p-5 border shadow-2xl space-y-4"
-        style={{
-          backgroundColor: 'var(--ex-surface-container)',
-          borderColor: 'var(--ex-outline-variant)',
-          color: 'var(--ex-on-surface)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <Tags size={20} style={{ color: 'var(--ex-primary)' }} />
@@ -139,12 +155,13 @@ export const EditTrackMetadataDialog: React.FC<EditTrackMetadataDialogProps> = (
             Save & Search
           </button>
         </div>
-      </div>
-    </div>
+    </ExpandSurface>
   );
 };
 
 interface AddToPlaylistDialogProps {
+  isOpen?: boolean;
+  originRect?: OriginRect | null;
   song: SongEntity;
   playlists: PlaylistSummary[];
   onDismiss: () => void;
@@ -153,6 +170,8 @@ interface AddToPlaylistDialogProps {
 }
 
 export const AddToPlaylistDialog: React.FC<AddToPlaylistDialogProps> = ({
+  isOpen = true,
+  originRect = null,
   song,
   playlists,
   onDismiss,
@@ -161,20 +180,26 @@ export const AddToPlaylistDialog: React.FC<AddToPlaylistDialogProps> = ({
 }) => {
   const [newName, setNewName] = useState('');
 
+  useEffect(() => {
+    if (isOpen) setNewName('');
+  }, [isOpen]);
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-      onClick={onDismiss}
+    <ExpandSurface
+      isOpen={isOpen}
+      originRect={originRect}
+      kind="dialog"
+      onDismiss={onDismiss}
+      backdropClassName="bg-black/60 backdrop-blur-sm"
+      containerClassName="fixed inset-0 flex items-center justify-center p-4"
+      panelClassName="w-full max-w-md rounded-[28px] p-5 border shadow-2xl space-y-4"
+      panelStyle={{
+        backgroundColor: 'var(--ex-surface-container)',
+        borderColor: 'var(--ex-outline-variant)',
+        color: 'var(--ex-on-surface)',
+      }}
+      ariaLabel="Add to Playlist"
     >
-      <div
-        className="w-full max-w-md rounded-[28px] p-5 border shadow-2xl space-y-4"
-        style={{
-          backgroundColor: 'var(--ex-surface-container)',
-          borderColor: 'var(--ex-outline-variant)',
-          color: 'var(--ex-on-surface)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <ListPlus size={20} style={{ color: 'var(--ex-primary)' }} />
@@ -256,12 +281,13 @@ export const AddToPlaylistDialog: React.FC<AddToPlaylistDialogProps> = ({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </ExpandSurface>
   );
 };
 
 interface PlaylistNameDialogProps {
+  isOpen?: boolean;
+  originRect?: OriginRect | null;
   title: string;
   initialName?: string;
   confirmLabel?: string;
@@ -270,6 +296,8 @@ interface PlaylistNameDialogProps {
 }
 
 export const PlaylistNameDialog: React.FC<PlaylistNameDialogProps> = ({
+  isOpen = true,
+  originRect = null,
   title,
   initialName = '',
   confirmLabel = 'Save',
@@ -279,23 +307,26 @@ export const PlaylistNameDialog: React.FC<PlaylistNameDialogProps> = ({
   const [name, setName] = useState(initialName);
 
   useEffect(() => {
-    setName(initialName);
-  }, [initialName]);
+    if (isOpen) setName(initialName);
+  }, [initialName, isOpen]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-      onClick={onDismiss}
+    <ExpandSurface
+      isOpen={isOpen}
+      originRect={originRect}
+      kind="dialog"
+      onDismiss={onDismiss}
+      backdropClassName="bg-black/60 backdrop-blur-sm"
+      containerClassName="fixed inset-0 flex items-center justify-center p-4"
+      panelClassName="w-full max-w-sm rounded-[28px] p-5 border shadow-2xl space-y-4"
+      panelStyle={{
+        backgroundColor: 'var(--ex-surface-container)',
+        borderColor: 'var(--ex-outline-variant)',
+        color: 'var(--ex-on-surface)',
+      }}
+      ariaLabel={title}
+      testId="playlist-name-dialog"
     >
-      <div
-        className="w-full max-w-sm rounded-[28px] p-5 border shadow-2xl space-y-4"
-        style={{
-          backgroundColor: 'var(--ex-surface-container)',
-          borderColor: 'var(--ex-outline-variant)',
-          color: 'var(--ex-on-surface)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <h2 className="text-[18px] font-bold tracking-tight">{title}</h2>
         <input
           type="text"
@@ -333,17 +364,23 @@ export const PlaylistNameDialog: React.FC<PlaylistNameDialogProps> = ({
             {confirmLabel}
           </button>
         </div>
-      </div>
-    </div>
+    </ExpandSurface>
   );
 };
 
 interface SongDetailsDialogProps {
+  isOpen?: boolean;
+  originRect?: OriginRect | null;
   song: SongEntity;
   onDismiss: () => void;
 }
 
-export const SongDetailsDialog: React.FC<SongDetailsDialogProps> = ({ song, onDismiss }) => {
+export const SongDetailsDialog: React.FC<SongDetailsDialogProps> = ({
+  isOpen = true,
+  originRect = null,
+  song,
+  onDismiss,
+}) => {
   const sizeMb = (song.sizeBytes / (1024 * 1024)).toFixed(2);
   const rows: Array<[string, string]> = [
     ['Title', song.title],
@@ -359,19 +396,21 @@ export const SongDetailsDialog: React.FC<SongDetailsDialogProps> = ({ song, onDi
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
-      onClick={onDismiss}
+    <ExpandSurface
+      isOpen={isOpen}
+      originRect={originRect}
+      kind="dialog"
+      onDismiss={onDismiss}
+      backdropClassName="bg-black/60 backdrop-blur-sm"
+      containerClassName="fixed inset-0 flex items-center justify-center p-4"
+      panelClassName="w-full max-w-md rounded-[28px] p-5 border shadow-2xl space-y-4"
+      panelStyle={{
+        backgroundColor: 'var(--ex-surface-container)',
+        borderColor: 'var(--ex-outline-variant)',
+        color: 'var(--ex-on-surface)',
+      }}
+      ariaLabel="Track Info"
     >
-      <div
-        className="w-full max-w-md rounded-[28px] p-5 border shadow-2xl space-y-4"
-        style={{
-          backgroundColor: 'var(--ex-surface-container)',
-          borderColor: 'var(--ex-outline-variant)',
-          color: 'var(--ex-on-surface)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <Info size={19} style={{ color: 'var(--ex-primary)' }} />
@@ -403,30 +442,34 @@ export const SongDetailsDialog: React.FC<SongDetailsDialogProps> = ({ song, onDi
             </div>
           ))}
         </div>
-      </div>
-    </div>
+    </ExpandSurface>
   );
 };
 
 interface SortOrderDropdownMenuProps {
+  isOpen?: boolean;
   currentSort: SortOrder;
   onSelect: (order: SortOrder) => void;
   onClose: () => void;
 }
 
 export const SortOrderDropdownMenu: React.FC<SortOrderDropdownMenuProps> = ({
+  isOpen = true,
   currentSort,
   onSelect,
   onClose,
 }) => {
   return (
-    <div
+    <ExpandPopover
+      isOpen={isOpen}
+      originClassName="origin-top-right"
       className="absolute right-0 top-12 z-40 w-56 rounded-[22px] p-1.5 border shadow-2xl"
       style={{
         backgroundColor: 'var(--ex-surface-container)',
         borderColor: 'var(--ex-outline-variant)',
         color: 'var(--ex-on-surface)',
       }}
+      testId="sort-order-menu"
     >
       <div
         className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider"
@@ -455,6 +498,6 @@ export const SortOrderDropdownMenu: React.FC<SortOrderDropdownMenuProps> = ({
           </button>
         );
       })}
-    </div>
+    </ExpandPopover>
   );
 };

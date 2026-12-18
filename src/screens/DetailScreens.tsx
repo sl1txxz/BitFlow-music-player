@@ -10,6 +10,7 @@ import {
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { PlaylistNameDialog } from '../components/Dialogs';
 import { SongListItem } from '../components/SongListItem';
+import { OriginRect, captureOriginRect } from '../utils/expandTransition';
 
 export const AlbumDetailScreen: React.FC<{
   albumKey: string;
@@ -241,6 +242,7 @@ export const CollectionSongsDetailScreen: React.FC<{
   } = useEchoX();
 
   const [showRename, setShowRename] = useState(false);
+  const [renameOriginRect, setRenameOriginRect] = useState<OriginRect | null>(null);
 
   const playlist = useMemo(
     () => (playlistId !== undefined ? playlists.find((p) => p.id === playlistId) : undefined),
@@ -285,7 +287,10 @@ export const CollectionSongsDetailScreen: React.FC<{
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowRename(true)}
+              onClick={(e) => {
+                setRenameOriginRect(captureOriginRect(e.currentTarget));
+                setShowRename(true);
+              }}
               style={{
                 backgroundColor: 'var(--ex-surface-high)',
                 color: 'var(--ex-on-surface)',
@@ -384,8 +389,10 @@ export const CollectionSongsDetailScreen: React.FC<{
         </div>
       )}
 
-      {playlist && showRename && (
+      {playlist && (
         <PlaylistNameDialog
+          isOpen={showRename}
+          originRect={renameOriginRect}
           title="Rename Playlist"
           initialName={playlist.name}
           confirmLabel="Rename"

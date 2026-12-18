@@ -19,13 +19,27 @@ import { MiniPlayerBar } from './screens/MiniPlayerBar';
 import { NowPlayingOverlay } from './screens/NowPlayingOverlay';
 import { EchoXSettingsSheet } from './screens/EchoXSettingsSheet';
 import { ExpressiveLoadingIndicator } from './components/ExpressiveLoadingIndicator';
+import { ExpandSurface } from './components/ExpandReveal';
+import {
+  EXPAND_MOTION_SPECS,
+  OriginRect,
+  captureOriginRect,
+} from './utils/expandTransition';
+import {
+  PULL_THRESHOLD_PX,
+  computeDampedPull,
+  computePullProgress,
+  resolvePullAxis,
+  shouldTriggerPullReload,
+} from './utils/pullToRefresh';
 
-type AppRoute =
-  | { kind: 'tab'; tab: NavTab }
-  | { kind: 'album'; albumKey: string }
-  | { kind: 'artist'; artistName: string }
-  | { kind: 'smartCollection'; type: SmartCollectionType }
-  | { kind: 'playlist'; playlistId: number };
+type DetailRoute =
+  | { kind: 'album'; albumKey: string; originRect?: OriginRect | null }
+  | { kind: 'artist'; artistName: string; originRect?: OriginRect | null }
+  | { kind: 'smartCollection'; type: SmartCollectionType; originRect?: OriginRect | null }
+  | { kind: 'playlist'; playlistId: number; originRect?: OriginRect | null };
+
+type AppRoute = { kind: 'tab'; tab: NavTab } | DetailRoute;
 
 const EchoXShell: React.FC = () => {
   const {
@@ -44,6 +58,10 @@ const EchoXShell: React.FC = () => {
   const [routeStack, setRouteStack] = useState<AppRoute[]>([{ kind: 'tab', tab: 'home' }]);
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOriginRect, setSettingsOriginRect] = useState<OriginRect | null>(null);
+  const [detailVisible, setDetailVisible] = useState(false);
+  const [closingDetail, setClosingDetail] = useState<DetailRoute | null>(null);
+  const detailCloseTimerRef = useRef<number | null>(null);
   const [navVisible, setNavVisible] = useState(true);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [isReloading, setIsReloading] = useState(false);
@@ -63,9 +81,12 @@ const EchoXShell: React.FC = () => {
   const pullStartRef = useRef<{
     x: number;
     y: number;
-    pointerId: number;
+    pointerId: number | null;
+    source: 'touch' | 'mouse';
     locked: 'pull' | 'ignore' | null;
   } | null>(null);
+  const pullDistanceRef = useRef(0);
+  const suppressClickRef = useRef(false);
   const reloadingRef = useRef(false);
 
   // Set directory selection attributes safely without TS warnings
@@ -85,19 +106,52 @@ const EchoXShell: React.FC = () => {
   }, [setFileInputTrigger]);
 
   const currentRoute = routeStack[routeStack.length - 1] ?? { kind: 'tab', tab: 'home' };
+  const currentDetail: DetailRoute | null = currentRoute.kind !== 'tab' ? currentRoute : null;
+  const renderedDetail: DetailRoute | null = currentDetail ?? closingDetail;
+
+  useEffect(() => {
+    return () => {
+      if (detailCloseTimerRef.current) window.clearTimeout(detailCloseTimerRef.current);
+    };
+  }, []);
+
+  const openSettings = useCallback((el?: HTMLElement | null) => {
+    setSettingsOriginRect(captureOriginRect(el));
+    setSettingsOpen(true);
+  }, []);
 
   const pushRoute = useCallback((next: AppRoute) => {
+    if (detailCloseTimerRef.current) {
+      window.clearTimeout(detailCloseTimerRef.current);
+      detailCloseTimerRef.current = null;
+    }
+    setClosingDetail(null);
     setRouteStack((prev) => [...prev, next]);
+    setDetailVisible(next.kind !== 'tab');
     setNavVisible(true);
-    if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, []);
 
   const popRoute = useCallback(() => {
-    setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, prev.length - 1) : prev));
+    const top = routeStack[routeStack.length - 1];
+    if (!top || top.kind === 'tab') return;
+    setClosingDetail(top);
+    setDetailVisible(false);
     setNavVisible(true);
-  }, []);
+    if (detailCloseTimerRef.current) window.clearTimeout(detailCloseTimerRef.current);
+    detailCloseTimerRef.current = window.setTimeout(() => {
+      setRouteStack((prev) => (prev.length > 1 ? prev.slice(0, prev.length - 1) : prev));
+      setClosingDetail(null);
+      detailCloseTimerRef.current = null;
+    }, EXPAND_MOTION_SPECS.page.closeMs + 20);
+  }, [routeStack]);
 
   const selectTab = useCallback((tab: NavTab) => {
+    if (detailCloseTimerRef.current) {
+      window.clearTimeout(detailCloseTimerRef.current);
+      detailCloseTimerRef.current = null;
+    }
+    setClosingDetail(null);
+    setDetailVisible(false);
     setActiveTab(tab);
     setRouteStack([{ kind: 'tab', tab }]);
     setNavVisible(true);
@@ -125,23 +179,31 @@ const EchoXShell: React.FC = () => {
       currentRoute.kind === 'tab' ? currentRoute.tab : activeTab;
     reloadingRef.current = true;
     setIsReloading(true);
+    setIsPulling(false);
     setNavVisible(true);
-    const minWait = new Promise<void>((resolve) => window.setTimeout(resolve, 780));
+    const minWait = new Promise<void>((resolve) => window.setTimeout(resolve, 820));
     try {
       await Promise.all([reloadPageData(), minWait]);
       setReloadNonces((prev) => ({ ...prev, [targetTab]: prev[targetTab] + 1 }));
     } finally {
       reloadingRef.current = false;
       setIsReloading(false);
+      pullDistanceRef.current = 0;
       setPullDistance(0);
       setIsPulling(false);
     }
   }, [activeTab, currentRoute, reloadPageData]);
 
-  const PULL_THRESHOLD_PX = 76;
   const canPullReload = currentRoute.kind === 'tab' && !nowPlayingExpanded && !settingsOpen;
 
-  const resetPullState = (el?: HTMLElement | null, pointerId?: number) => {
+  const isExcludedFromPull = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    return Boolean(
+      target.closest('input, textarea, select, [role="slider"], [data-no-pull="true"], .overflow-x-auto')
+    );
+  };
+
+  const resetPullState = useCallback((el?: HTMLElement | null, pointerId?: number | null) => {
     if (el && typeof pointerId === 'number') {
       try {
         if (el.hasPointerCapture(pointerId)) {
@@ -152,9 +214,86 @@ const EchoXShell: React.FC = () => {
       }
     }
     pullStartRef.current = null;
+    pullDistanceRef.current = 0;
     setIsPulling(false);
     setPullDistance(0);
-  };
+  }, []);
+
+  // Non-passive touch listeners so pulling down at scrollTop=0 prevents native overscroll hijack
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || !canPullReload) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (reloadingRef.current || e.touches.length !== 1) return;
+      if (scroller.scrollTop > 2) return;
+      if (isExcludedFromPull(e.target)) return;
+      const touch = e.touches[0];
+      pullStartRef.current = {
+        x: touch.clientX,
+        y: touch.clientY,
+        pointerId: null,
+        source: 'touch',
+        locked: null,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const start = pullStartRef.current;
+      if (!start || start.source !== 'touch' || reloadingRef.current) return;
+      if (e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+
+      if (!start.locked) {
+        const nextAxis = resolvePullAxis(dx, dy, scroller.scrollTop);
+        if (!nextAxis) return;
+        start.locked = nextAxis;
+        if (nextAxis === 'pull') {
+          window.getSelection?.()?.removeAllRanges();
+          setIsPulling(true);
+        }
+      }
+
+      if (start.locked === 'pull') {
+        if (e.cancelable) e.preventDefault();
+        const damped = computeDampedPull(dy);
+        pullDistanceRef.current = damped;
+        setPullDistance(damped);
+      }
+    };
+
+    const finishTouch = () => {
+      const start = pullStartRef.current;
+      if (!start || start.source !== 'touch') return;
+      const lockedPull = start.locked === 'pull';
+      const dist = pullDistanceRef.current;
+      const shouldReload = lockedPull && shouldTriggerPullReload(dist);
+      if (lockedPull && dist > 10) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+      }
+      resetPullState(scroller, null);
+      if (shouldReload) {
+        void triggerPageReload();
+      }
+    };
+
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: false });
+    scroller.addEventListener('touchend', finishTouch, { passive: true });
+    scroller.addEventListener('touchcancel', finishTouch, { passive: true });
+
+    return () => {
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+      scroller.removeEventListener('touchend', finishTouch);
+      scroller.removeEventListener('touchcancel', finishTouch);
+    };
+  }, [canPullReload, resetPullState, triggerPageReload]);
 
   // Drag & drop audio import
   const handleDragEnter = (e: React.DragEvent) => {
@@ -235,29 +374,28 @@ const EchoXShell: React.FC = () => {
         {(isReloading || pullDistance > 6) && currentRoute.kind === 'tab' && (
           <div
             aria-live="polite"
+            data-testid="pull-to-refresh-indicator"
             className="pointer-events-none absolute top-0 inset-x-0 z-40 flex justify-center"
             style={{
               transform: `translate3d(0, ${
                 isReloading
                   ? 18
-                  : Math.min(54, Math.max(-44, pullDistance * 0.62 - 34))
+                  : Math.min(58, Math.max(-44, pullDistance * 0.68 - 34))
               }px, 0) scale(${
-                isReloading ? 1 : Math.min(1, 0.55 + (pullDistance / PULL_THRESHOLD_PX) * 0.45)
+                isReloading
+                  ? 1
+                  : Math.min(1, 0.55 + computePullProgress(pullDistance) * 0.45)
               })`,
-              opacity: isReloading ? 1 : Math.min(1, pullDistance / 36),
+              opacity: isReloading ? 1 : Math.min(1, pullDistance / 30),
               transition: isPulling
                 ? 'none'
-                : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
+                : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
             }}
           >
             <ExpressiveLoadingIndicator
               variant="contained"
-              size={48}
-              progress={
-                isReloading
-                  ? undefined
-                  : Math.min(1, pullDistance / PULL_THRESHOLD_PX)
-              }
+              size={50}
+              progress={isReloading ? undefined : computePullProgress(pullDistance)}
               label={`Reloading ${currentRoute.tab}`}
             />
           </div>
@@ -266,52 +404,66 @@ const EchoXShell: React.FC = () => {
         <main
           ref={scrollRef}
           onScroll={handleScroll}
+          onClickCapture={(e) => {
+            if (suppressClickRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+              suppressClickRef.current = false;
+            }
+          }}
           onPointerDown={(e) => {
-            if (!canPullReload || reloadingRef.current) return;
-            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            if (e.pointerType === 'touch') return; // Handled by non-passive touch listeners
+            if (!canPullReload || reloadingRef.current || e.button !== 0) return;
             const scroller = scrollRef.current;
             if (!scroller || scroller.scrollTop > 2) return;
-            const target = e.target as HTMLElement;
-            if (target.closest('input, textarea, select, button, [role="slider"], .overflow-x-auto')) {
-              return;
-            }
+            if (isExcludedFromPull(e.target)) return;
             pullStartRef.current = {
               x: e.clientX,
               y: e.clientY,
               pointerId: e.pointerId,
+              source: 'mouse',
               locked: null,
             };
           }}
           onPointerMove={(e) => {
             const start = pullStartRef.current;
-            if (!start || reloadingRef.current) return;
+            if (!start || start.source !== 'mouse' || reloadingRef.current) return;
             const dx = e.clientX - start.x;
             const dy = e.clientY - start.y;
 
             if (!start.locked) {
-              if (dy > 10 && dy > Math.abs(dx) * 1.25 && (scrollRef.current?.scrollTop ?? 0) <= 2) {
-                start.locked = 'pull';
+              const nextAxis = resolvePullAxis(dx, dy, scrollRef.current?.scrollTop ?? 0);
+              if (!nextAxis) return;
+              start.locked = nextAxis;
+              if (nextAxis === 'pull') {
+                window.getSelection?.()?.removeAllRanges();
                 setIsPulling(true);
                 try {
                   e.currentTarget.setPointerCapture(e.pointerId);
                 } catch {
                   // ignore
                 }
-              } else if (Math.abs(dx) > 10 || dy < -6) {
-                start.locked = 'ignore';
-                return;
               }
             }
 
             if (start.locked === 'pull') {
-              const damped = dy > 0 ? Math.min(125, dy * 0.65) : 0;
+              const damped = computeDampedPull(dy);
+              pullDistanceRef.current = damped;
               setPullDistance(damped);
             }
           }}
           onPointerUp={(e) => {
             const start = pullStartRef.current;
-            if (!start) return;
-            const shouldReload = start.locked === 'pull' && pullDistance >= PULL_THRESHOLD_PX;
+            if (!start || start.source !== 'mouse') return;
+            const lockedPull = start.locked === 'pull';
+            const dist = pullDistanceRef.current;
+            const shouldReload = lockedPull && shouldTriggerPullReload(dist);
+            if (lockedPull && dist > 10) {
+              suppressClickRef.current = true;
+              window.setTimeout(() => {
+                suppressClickRef.current = false;
+              }, 120);
+            }
             resetPullState(e.currentTarget, start.pointerId);
             if (shouldReload) {
               void triggerPageReload();
@@ -319,9 +471,12 @@ const EchoXShell: React.FC = () => {
           }}
           onPointerCancel={(e) => {
             const start = pullStartRef.current;
-            resetPullState(e.currentTarget, start?.pointerId);
+            if (!start || start.source !== 'mouse') return;
+            resetPullState(e.currentTarget, start.pointerId);
           }}
-          className={`flex-1 min-h-0 overflow-y-auto ${
+          className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain ${
+            isPulling ? 'select-none' : ''
+          } ${
             hasMiniPlayer ? 'pb-40 sm:pb-28' : 'pb-24 sm:pb-10'
           }`}
         >
@@ -330,62 +485,116 @@ const EchoXShell: React.FC = () => {
               transform:
                 isReloading || pullDistance > 0
                   ? `translate3d(0, ${
-                      isReloading ? 34 : Math.round(pullDistance * 0.35)
+                      isReloading ? 46 : Math.round(pullDistance * 0.45)
                     }px, 0)`
                   : undefined,
               transition: isPulling
                 ? 'none'
-                : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+                : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
             }}
           >
-            {currentRoute.kind === 'tab' && currentRoute.tab === 'home' && (
+            {activeTab === 'home' && (
               <HomeScreen
-                onOpenSettings={() => setSettingsOpen(true)}
-                onOpenSmartCollection={(type) =>
-                  pushRoute({ kind: 'smartCollection', type })
+                onOpenSettings={(el) => openSettings(el)}
+                onOpenSmartCollection={(type, el) =>
+                  pushRoute({
+                    kind: 'smartCollection',
+                    type,
+                    originRect: captureOriginRect(el),
+                  })
                 }
-                onReload={() => void triggerPageReload()}
-                isReloading={isReloading}
                 reloadNonce={reloadNonces.home}
               />
             )}
-            {currentRoute.kind === 'tab' && currentRoute.tab === 'search' && (
+            {activeTab === 'search' && (
               <SearchScreen
-                onOpenAlbum={(albumKey) => pushRoute({ kind: 'album', albumKey })}
-                onOpenArtist={(artistName) => pushRoute({ kind: 'artist', artistName })}
-                onReload={() => void triggerPageReload()}
-                isReloading={isReloading}
+                onOpenAlbum={(albumKey, el) =>
+                  pushRoute({
+                    kind: 'album',
+                    albumKey,
+                    originRect: captureOriginRect(el),
+                  })
+                }
+                onOpenArtist={(artistName, el) =>
+                  pushRoute({
+                    kind: 'artist',
+                    artistName,
+                    originRect: captureOriginRect(el),
+                  })
+                }
                 reloadNonce={reloadNonces.search}
               />
             )}
-            {currentRoute.kind === 'tab' && currentRoute.tab === 'library' && (
+            {activeTab === 'library' && (
               <LibraryScreen
-                onOpenSettings={() => setSettingsOpen(true)}
-                onOpenAlbum={(albumKey) => pushRoute({ kind: 'album', albumKey })}
-                onOpenArtist={(artistName) => pushRoute({ kind: 'artist', artistName })}
-                onOpenSmartCollection={(type) =>
-                  pushRoute({ kind: 'smartCollection', type })
+                onOpenSettings={(el) => openSettings(el)}
+                onOpenAlbum={(albumKey, el) =>
+                  pushRoute({
+                    kind: 'album',
+                    albumKey,
+                    originRect: captureOriginRect(el),
+                  })
                 }
-                onOpenPlaylist={(playlistId) => pushRoute({ kind: 'playlist', playlistId })}
-                onReload={() => void triggerPageReload()}
-                isReloading={isReloading}
+                onOpenArtist={(artistName, el) =>
+                  pushRoute({
+                    kind: 'artist',
+                    artistName,
+                    originRect: captureOriginRect(el),
+                  })
+                }
+                onOpenSmartCollection={(type, el) =>
+                  pushRoute({
+                    kind: 'smartCollection',
+                    type,
+                    originRect: captureOriginRect(el),
+                  })
+                }
+                onOpenPlaylist={(playlistId, el) =>
+                  pushRoute({
+                    kind: 'playlist',
+                    playlistId,
+                    originRect: captureOriginRect(el),
+                  })
+                }
                 reloadNonce={reloadNonces.library}
               />
             )}
-          {currentRoute.kind === 'album' && (
-            <AlbumDetailScreen albumKey={currentRoute.albumKey} onBack={popRoute} />
-          )}
-          {currentRoute.kind === 'artist' && (
-            <ArtistDetailScreen artistName={currentRoute.artistName} onBack={popRoute} />
-          )}
-          {currentRoute.kind === 'smartCollection' && (
-            <CollectionSongsDetailScreen smartType={currentRoute.type} onBack={popRoute} />
-          )}
-            {currentRoute.kind === 'playlist' && (
-              <CollectionSongsDetailScreen playlistId={currentRoute.playlistId} onBack={popRoute} />
-            )}
           </div>
         </main>
+
+        {/* Animated Detail Page Overlay (Album, Artist, Playlist, Smart Collections) */}
+        <ExpandSurface
+          isOpen={detailVisible && Boolean(currentDetail)}
+          originRect={renderedDetail?.originRect ?? null}
+          kind="page"
+          onDismiss={popRoute}
+          backdropClassName="bg-black/45"
+          containerClassName="fixed inset-0 sm:left-[88px] overflow-hidden"
+          panelClassName={`w-full h-full overflow-y-auto overscroll-y-contain ${
+            hasMiniPlayer ? 'pb-40 sm:pb-28' : 'pb-24 sm:pb-10'
+          }`}
+          panelStyle={{
+            backgroundColor: 'var(--ex-bg)',
+            color: 'var(--ex-on-surface)',
+          }}
+          zIndexClassName="z-20"
+          role="region"
+          ariaLabel={renderedDetail ? `${renderedDetail.kind} details` : 'Details'}
+          testId="detail-page-overlay"
+        >
+          {renderedDetail?.kind === 'album' && (
+            <AlbumDetailScreen albumKey={renderedDetail.albumKey} onBack={popRoute} />
+          )}
+          {renderedDetail?.kind === 'artist' && (
+            <ArtistDetailScreen artistName={renderedDetail.artistName} onBack={popRoute} />
+          )}
+          {renderedDetail?.kind === 'smartCollection' && (
+            <CollectionSongsDetailScreen smartType={renderedDetail.type} onBack={popRoute} />
+          )}
+          {renderedDetail?.kind === 'playlist' && (
+            <CollectionSongsDetailScreen playlistId={renderedDetail.playlistId} onBack={popRoute} />
+          )}
+        </ExpandSurface>
 
         {/* Bottom Floating Stack (MiniPlayer + Mobile Nav Pill) */}
         <div className="pointer-events-none fixed bottom-0 left-0 right-0 sm:left-[88px] z-30 px-3 pb-3 sm:pb-4 flex flex-col items-center gap-2.5">
@@ -412,7 +621,11 @@ const EchoXShell: React.FC = () => {
       />
 
       {/* Settings Sheet */}
-      {settingsOpen && <EchoXSettingsSheet onClose={() => setSettingsOpen(false)} />}
+      <EchoXSettingsSheet
+        isOpen={settingsOpen}
+        originRect={settingsOriginRect}
+        onClose={() => setSettingsOpen(false)}
+      />
 
       {/* Drag & Drop Audio Overlay */}
       {isDraggingFiles && (

@@ -8,7 +8,6 @@ import {
   Play,
   Plus,
   RefreshCw,
-  RotateCw,
   Search,
   Settings,
   Shuffle,
@@ -20,8 +19,8 @@ import { useEchoX } from '../context/EchoXContext';
 import { SmartCollectionType, SongEntity, formatDuration } from '../types/music';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { EmptyLibraryState } from '../components/EmptyLibraryState';
-import { ExpressiveLoadingIndicator } from '../components/ExpressiveLoadingIndicator';
 import { SongListItem } from '../components/SongListItem';
+import { ExpandPopover } from '../components/ExpandReveal';
 
 const HOME_QUOTES = [
   'Where words fail, music speaks.',
@@ -45,18 +44,14 @@ function getGreeting(): string {
 }
 
 interface HomeScreenProps {
-  onOpenSettings: () => void;
-  onOpenSmartCollection: (type: SmartCollectionType) => void;
-  onReload?: () => void;
-  isReloading?: boolean;
+  onOpenSettings: (el?: HTMLElement | null) => void;
+  onOpenSmartCollection: (type: SmartCollectionType, el?: HTMLElement | null) => void;
   reloadNonce?: number;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenSettings,
   onOpenSmartCollection,
-  onReload,
-  isReloading = false,
   reloadNonce = 0,
 }) => {
   const {
@@ -135,34 +130,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {onReload && (
-            <button
-              type="button"
-              onClick={onReload}
-              disabled={isReloading}
-              aria-label="Reload Home"
-              title="Reload page"
-              style={{
-                backgroundColor: 'var(--ex-surface-high)',
-                color: 'var(--ex-on-surface)',
-              }}
-              className="w-11 h-11 rounded-full flex items-center justify-center shadow-sm hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-90"
-            >
-              {isReloading ? (
-                <ExpressiveLoadingIndicator
-                  variant="uncontained"
-                  size={22}
-                  color="var(--ex-primary)"
-                  label="Reloading Home"
-                />
-              ) : (
-                <RotateCw size={18} />
-              )}
-            </button>
-          )}
+        <div className="flex items-center gap-2.5 shrink-0">
           <div
-            className="w-[74px] h-[56px] rounded-[18px] overflow-hidden border shadow-sm shrink-0 hidden xs:block sm:block"
+            className="w-[74px] h-[56px] rounded-[18px] overflow-hidden border shadow-sm shrink-0"
             style={{
               backgroundColor: 'var(--ex-surface-high)',
               borderColor: 'var(--ex-outline-variant)',
@@ -177,15 +147,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
           <button
             type="button"
-            onClick={onOpenSettings}
+            onClick={(e) => onOpenSettings(e.currentTarget)}
             aria-label="Open Settings"
             style={{
               backgroundColor: 'var(--ex-settings-bg)',
               color: 'var(--ex-settings-icon)',
             }}
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+            className="w-12 h-12 rounded-full flex items-center justify-center shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
           >
-            <Settings size={20} />
+            <Settings size={21} />
           </button>
         </div>
       </header>
@@ -273,39 +243,40 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <ChevronDown size={15} />
           </button>
 
-          {importMenuOpen && (
-            <div
-              className="absolute right-0 top-14 z-40 w-52 rounded-[20px] p-1.5 border shadow-2xl text-[13px]"
-              style={{
-                backgroundColor: 'var(--ex-surface-container)',
-                borderColor: 'var(--ex-outline-variant)',
-                color: 'var(--ex-on-surface)',
+          <ExpandPopover
+            isOpen={importMenuOpen}
+            originClassName="origin-top-right"
+            className="absolute right-0 top-14 z-40 w-52 rounded-[20px] p-1.5 border shadow-2xl text-[13px]"
+            style={{
+              backgroundColor: 'var(--ex-surface-container)',
+              borderColor: 'var(--ex-outline-variant)',
+              color: 'var(--ex-on-surface)',
+            }}
+            testId="import-menu"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setImportMenuOpen(false);
+                void requestFolderPicker();
               }}
+              className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left font-medium cursor-pointer"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  setImportMenuOpen(false);
-                  void requestFolderPicker();
-                }}
-                className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left font-medium cursor-pointer"
-              >
-                <FolderPlus size={16} />
-                <span>Import folder</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setImportMenuOpen(false);
-                  requestFilePicker();
-                }}
-                className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left font-medium cursor-pointer"
-              >
-                <FileAudio size={16} />
-                <span>Import audio files</span>
-              </button>
-            </div>
-          )}
+              <FolderPlus size={16} />
+              <span>Import folder</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setImportMenuOpen(false);
+                requestFilePicker();
+              }}
+              className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left font-medium cursor-pointer"
+            >
+              <FileAudio size={16} />
+              <span>Import audio files</span>
+            </button>
+          </ExpandPopover>
         </div>
       </div>
 
@@ -331,7 +302,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         <button
           type="button"
-          onClick={() => onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED)}
+          onClick={(e) => onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED, e.currentTarget)}
           style={{
             backgroundColor: 'var(--ex-recent-card)',
             color: 'var(--ex-recent-content)',
@@ -349,7 +320,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         <button
           type="button"
-          onClick={() => onOpenSmartCollection(SmartCollectionType.FAVORITES)}
+          onClick={(e) => onOpenSmartCollection(SmartCollectionType.FAVORITES, e.currentTarget)}
           style={{
             backgroundColor: 'var(--ex-favorites-card)',
             color: 'var(--ex-favorites-content)',
@@ -367,7 +338,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         <button
           type="button"
-          onClick={() => onOpenSmartCollection(SmartCollectionType.MOST_PLAYED)}
+          onClick={(e) => onOpenSmartCollection(SmartCollectionType.MOST_PLAYED, e.currentTarget)}
           style={{
             backgroundColor: 'var(--ex-most-played-card)',
             color: 'var(--ex-most-played-content)',
@@ -398,7 +369,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </h2>
                 <button
                   type="button"
-                  onClick={() => onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED)}
+                  onClick={(e) => onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED, e.currentTarget)}
                   className="text-[12px] font-semibold hover:underline cursor-pointer"
                   style={{ color: 'var(--ex-primary)' }}
                 >

@@ -43,6 +43,8 @@ import {
   CurrentLyricPreviewStrip,
   SquigglySeekBar,
 } from '../components/SquigglySeekBar';
+import { ExpandPopover, ExpandSurface } from '../components/ExpandReveal';
+import { OriginRect, captureOriginRect } from '../utils/expandTransition';
 import { EditTrackMetadataDialog } from '../components/Dialogs';
 import { LyricsOriginRect, LyricsScreen } from './LyricsScreen';
 
@@ -130,9 +132,12 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
   const [showLyrics, setShowLyrics] = useState(false);
   const [lyricsOriginRect, setLyricsOriginRect] = useState<LyricsOriginRect | null>(null);
   const [showQueueModal, setShowQueueModal] = useState(false);
+  const [queueOriginRect, setQueueOriginRect] = useState<OriginRect | null>(null);
   const [showCustomizeModal, setShowCustomizeModal] = useState(false);
+  const [customizeOriginRect, setCustomizeOriginRect] = useState<OriginRect | null>(null);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showEditDialog, setShowEditDialog] = useState(false);
+  const [editOriginRect, setEditOriginRect] = useState<OriginRect | null>(null);
   const [artPalette, setArtPalette] = useState<AlbumArtPalette | null>(null);
 
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
@@ -213,15 +218,17 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
     if (!rendered) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (showLyrics) setShowLyrics(false);
+        if (showEditDialog) setShowEditDialog(false);
+        else if (showLyrics) setShowLyrics(false);
         else if (showQueueModal) setShowQueueModal(false);
         else if (showCustomizeModal) setShowCustomizeModal(false);
+        else if (showMoreMenu) setShowMoreMenu(false);
         else onCollapse();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onCollapse, rendered, showCustomizeModal, showLyrics, showQueueModal]);
+  }, [onCollapse, rendered, showCustomizeModal, showEditDialog, showLyrics, showMoreMenu, showQueueModal]);
 
   useEffect(() => {
     if (!trackSlideDir) return;
@@ -698,9 +705,12 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setShowQueueModal(true)}
+            onClick={(e) => {
+              setQueueOriginRect(captureOriginRect(e.currentTarget));
+              setShowQueueModal(true);
+            }}
             aria-label="Open Queue"
-            className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/45 flex items-center justify-center cursor-pointer"
+            className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/45 active:scale-90 transition-all flex items-center justify-center cursor-pointer"
           >
             <ListMusic size={18} />
           </button>
@@ -710,22 +720,24 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
               type="button"
               onClick={() => setShowMoreMenu((v) => !v)}
               aria-label="Player and Audio settings"
-              className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/45 flex items-center justify-center cursor-pointer"
+              className="w-10 h-10 rounded-full bg-black/30 hover:bg-black/45 active:scale-90 transition-all flex items-center justify-center cursor-pointer"
             >
               <MoreVertical size={18} />
             </button>
 
-            {showMoreMenu && (
-              <div
-                className="absolute right-0 top-12 z-50 w-72 rounded-[24px] p-3.5 border border-white/15 shadow-2xl space-y-3 text-[13px]"
-                style={{
-                  backgroundColor: isExpressivePlus
-                    ? '#18181A'
-                    : isExpressive
-                    ? expressivePalette.menuBg
-                    : '#2D100F',
-                }}
-              >
+            <ExpandPopover
+              isOpen={showMoreMenu}
+              originClassName="origin-top-right"
+              className="absolute right-0 top-12 z-50 w-72 rounded-[24px] p-3.5 border border-white/15 shadow-2xl space-y-3 text-[13px]"
+              style={{
+                backgroundColor: isExpressivePlus
+                  ? '#18181A'
+                  : isExpressive
+                  ? expressivePalette.menuBg
+                  : '#2D100F',
+              }}
+              testId="now-playing-more-menu"
+            >
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-[14px]">Player & Audio</span>
                   <button
@@ -757,7 +769,8 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    setCustomizeOriginRect(captureOriginRect(e.currentTarget));
                     setShowMoreMenu(false);
                     setShowCustomizeModal(true);
                   }}
@@ -769,7 +782,8 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    setEditOriginRect(captureOriginRect(e.currentTarget));
                     setShowMoreMenu(false);
                     setShowEditDialog(true);
                   }}
@@ -810,8 +824,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
                     className="w-full accent-[#F5DF9E]"
                   />
                 </div>
-              </div>
-            )}
+            </ExpandPopover>
           </div>
         </div>
       </header>
@@ -1109,71 +1122,73 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
       </main>
 
       {/* Up Next Queue Modal */}
-      {showQueueModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
-          onClick={() => setShowQueueModal(false)}
-        >
-          <div
-            className="w-full max-w-lg max-h-[76vh] rounded-t-[28px] sm:rounded-[28px] p-5 border border-white/15 flex flex-col gap-3"
-            style={{ backgroundColor: '#24100F' }}
-            onClick={(e) => e.stopPropagation()}
+      <ExpandSurface
+        isOpen={showQueueModal}
+        originRect={queueOriginRect}
+        kind="sheet"
+        onDismiss={() => setShowQueueModal(false)}
+        backdropClassName="bg-black/70 backdrop-blur-sm"
+        containerClassName="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        panelClassName="w-full max-w-lg max-h-[76vh] rounded-t-[28px] sm:rounded-[28px] p-5 border border-white/15 flex flex-col gap-3"
+        panelStyle={{ backgroundColor: '#24100F' }}
+        ariaLabel="Up Next Queue"
+        testId="queue-sheet"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-[18px] font-bold">Up Next ({queue.length})</h3>
+          <button
+            type="button"
+            onClick={() => setShowQueueModal(false)}
+            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[18px] font-bold">Up Next ({queue.length})</h3>
-              <button
-                type="button"
-                onClick={() => setShowQueueModal(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="overflow-y-auto space-y-1.5 pr-1">
-              {queue.map((song, idx) => {
-                const active = idx === currentIndex;
-                return (
-                  <button
-                    key={`${song.id}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      skipToQueueIndex(idx);
-                      setShowQueueModal(false);
-                    }}
-                    className={`w-full p-2.5 rounded-2xl flex items-center gap-3 text-left transition-colors cursor-pointer ${
-                      active ? 'bg-[#B93F3A]' : 'bg-white/5 hover:bg-white/10'
-                    }`}
-                  >
-                    <AlbumArtwork
-                      artUri={song.artUri}
-                      title={song.title}
-                      sizeClassName="w-10 h-10"
-                      roundedClassName="rounded-xl"
-                      iconSize={16}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="text-[13px] font-bold truncate">{song.title}</div>
-                      <div className="text-[11px] text-white/75 truncate">{song.artist}</div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+            <X size={18} />
+          </button>
         </div>
-      )}
+        <div className="overflow-y-auto space-y-1.5 pr-1">
+          {queue.map((song, idx) => {
+            const active = idx === currentIndex;
+            return (
+              <button
+                key={`${song.id}-${idx}`}
+                type="button"
+                onClick={() => {
+                  skipToQueueIndex(idx);
+                  setShowQueueModal(false);
+                }}
+                className={`w-full p-2.5 rounded-2xl flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                  active ? 'bg-[#B93F3A]' : 'bg-white/5 hover:bg-white/10'
+                }`}
+              >
+                <AlbumArtwork
+                  artUri={song.artUri}
+                  title={song.title}
+                  sizeClassName="w-10 h-10"
+                  roundedClassName="rounded-xl"
+                  iconSize={16}
+                />
+                <div className="flex-1 min-w-0">
+                  <div className="text-[13px] font-bold truncate">{song.title}</div>
+                  <div className="text-[11px] text-white/75 truncate">{song.artist}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </ExpandSurface>
 
       {/* Customize Art & Buttons Modal */}
-      {showCustomizeModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
-          onClick={() => setShowCustomizeModal(false)}
-        >
-          <div
-            className="w-full max-w-lg max-h-[82vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] p-5 border border-white/15 space-y-4 text-[13px]"
-            style={{ backgroundColor: '#24100F' }}
-            onClick={(e) => e.stopPropagation()}
-          >
+      <ExpandSurface
+        isOpen={showCustomizeModal}
+        originRect={customizeOriginRect}
+        kind="sheet"
+        onDismiss={() => setShowCustomizeModal(false)}
+        backdropClassName="bg-black/70 backdrop-blur-sm"
+        containerClassName="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        panelClassName="w-full max-w-lg max-h-[82vh] overflow-y-auto rounded-t-[28px] sm:rounded-[28px] p-5 border border-white/15 space-y-4 text-[13px]"
+        panelStyle={{ backgroundColor: '#24100F' }}
+        ariaLabel="Customize Art and Buttons"
+        testId="customize-sheet"
+      >
             <div className="flex items-center justify-between">
               <h3 className="text-[18px] font-bold">Customize Art & Buttons</h3>
               <div className="flex items-center gap-2">
@@ -1358,20 +1373,18 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
                 className="w-full accent-[#F5DF9E]"
               />
             </div>
-          </div>
-        </div>
-      )}
+      </ExpandSurface>
 
-      {showEditDialog && (
-        <EditTrackMetadataDialog
-          song={currentSong}
-          onDismiss={() => setShowEditDialog(false)}
-          onSave={(title, artist, album, refetch) => {
-            editTrackMetadata(currentSong.id, title, artist, album, refetch);
-            setShowEditDialog(false);
-          }}
-        />
-      )}
+      <EditTrackMetadataDialog
+        isOpen={showEditDialog}
+        originRect={editOriginRect}
+        song={currentSong}
+        onDismiss={() => setShowEditDialog(false)}
+        onSave={(title, artist, album, refetch) => {
+          editTrackMetadata(currentSong.id, title, artist, album, refetch);
+          setShowEditDialog(false);
+        }}
+      />
       </div>
 
       {/* Animated Lyrics Sheet layered cleanly over Now Playing */}

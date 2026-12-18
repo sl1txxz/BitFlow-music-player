@@ -7,7 +7,6 @@ import {
   Play,
   Plus,
   RefreshCw,
-  RotateCw,
   Search,
   Settings,
   Shuffle,
@@ -20,20 +19,18 @@ import { SmartCollectionType } from '../types/music';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { EmptyLibraryState } from '../components/EmptyLibraryState';
 import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnectedButtonGroup';
-import { ExpressiveLoadingIndicator } from '../components/ExpressiveLoadingIndicator';
 import { PlaylistNameDialog, SortOrderDropdownMenu } from '../components/Dialogs';
 import { SongListItem } from '../components/SongListItem';
+import { OriginRect, captureOriginRect } from '../utils/expandTransition';
 
 type LibraryTab = 'SONGS' | 'ALBUMS' | 'ARTIST' | 'PLAYLISTS';
 
 interface LibraryScreenProps {
-  onOpenSettings: () => void;
-  onOpenAlbum: (albumKey: string) => void;
-  onOpenArtist: (artistName: string) => void;
-  onOpenSmartCollection: (type: SmartCollectionType) => void;
-  onOpenPlaylist: (playlistId: number) => void;
-  onReload?: () => void;
-  isReloading?: boolean;
+  onOpenSettings: (el?: HTMLElement | null) => void;
+  onOpenAlbum: (albumKey: string, el?: HTMLElement | null) => void;
+  onOpenArtist: (artistName: string, el?: HTMLElement | null) => void;
+  onOpenSmartCollection: (type: SmartCollectionType, el?: HTMLElement | null) => void;
+  onOpenPlaylist: (playlistId: number, el?: HTMLElement | null) => void;
   reloadNonce?: number;
 }
 
@@ -43,8 +40,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   onOpenArtist,
   onOpenSmartCollection,
   onOpenPlaylist,
-  onReload,
-  isReloading = false,
   reloadNonce = 0,
 }) => {
   const {
@@ -72,6 +67,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
   const [tab, setTab] = useState<LibraryTab>('SONGS');
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [showNewPlaylistDialog, setShowNewPlaylistDialog] = useState(false);
+  const [newPlaylistOriginRect, setNewPlaylistOriginRect] = useState<OriginRect | null>(null);
   const sortRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -111,31 +107,6 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {onReload && (
-              <button
-                type="button"
-                onClick={onReload}
-                disabled={isReloading}
-                aria-label="Reload Library"
-                title="Reload page"
-                style={{
-                  backgroundColor: 'var(--ex-surface-high)',
-                  color: 'var(--ex-on-surface)',
-                }}
-                className="w-11 h-11 rounded-full flex items-center justify-center hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-90"
-              >
-                {isReloading ? (
-                  <ExpressiveLoadingIndicator
-                    variant="uncontained"
-                    size={22}
-                    color="var(--ex-primary)"
-                    label="Reloading Library"
-                  />
-                ) : (
-                  <RotateCw size={18} />
-                )}
-              </button>
-            )}
             <button
               type="button"
               onClick={() => void requestOrOpenFolderSync()}
@@ -152,7 +123,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
             </button>
             <button
               type="button"
-              onClick={onOpenSettings}
+              onClick={(e) => onOpenSettings(e.currentTarget)}
               aria-label="Open Settings"
               style={{
                 backgroundColor: 'var(--ex-settings-bg)',
@@ -254,13 +225,12 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                     >
                       <ArrowUpDown size={17} />
                     </button>
-                    {sortMenuOpen && (
-                      <SortOrderDropdownMenu
-                        currentSort={prefs.sortOrder}
-                        onSelect={setSortOrder}
-                        onClose={() => setSortMenuOpen(false)}
-                      />
-                    )}
+                    <SortOrderDropdownMenu
+                      isOpen={sortMenuOpen}
+                      currentSort={prefs.sortOrder}
+                      onSelect={setSortOrder}
+                      onClose={() => setSortMenuOpen(false)}
+                    />
                   </div>
                 </div>
 
@@ -303,7 +273,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   <button
                     key={album.albumKey}
                     type="button"
-                    onClick={() => onOpenAlbum(album.albumKey)}
+                    onClick={(e) => onOpenAlbum(album.albumKey, e.currentTarget)}
                     className="rounded-[24px] p-2.5 text-left hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer space-y-2"
                     style={{ backgroundColor: 'var(--ex-surface-low)' }}
                   >
@@ -343,7 +313,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                   <button
                     key={artist.artistName}
                     type="button"
-                    onClick={() => onOpenArtist(artist.artistName)}
+                    onClick={(e) => onOpenArtist(artist.artistName, e.currentTarget)}
                     className="w-full rounded-[20px] p-3 flex items-center gap-3.5 text-left hover:brightness-110 transition-all cursor-pointer"
                     style={{ backgroundColor: 'var(--ex-song-card-bg)' }}
                   >
@@ -393,7 +363,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
               <div className="grid grid-cols-3 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => onOpenSmartCollection(SmartCollectionType.FAVORITES)}
+                  onClick={(e) => onOpenSmartCollection(SmartCollectionType.FAVORITES, e.currentTarget)}
                   style={{
                     backgroundColor: 'var(--ex-favorites-card)',
                     color: 'var(--ex-favorites-content)',
@@ -409,7 +379,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED)}
+                  onClick={(e) => onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED, e.currentTarget)}
                   style={{
                     backgroundColor: 'var(--ex-recent-card)',
                     color: 'var(--ex-recent-content)',
@@ -425,7 +395,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onOpenSmartCollection(SmartCollectionType.MOST_PLAYED)}
+                  onClick={(e) => onOpenSmartCollection(SmartCollectionType.MOST_PLAYED, e.currentTarget)}
                   style={{
                     backgroundColor: 'var(--ex-most-played-card)',
                     color: 'var(--ex-most-played-content)',
@@ -449,7 +419,10 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setShowNewPlaylistDialog(true)}
+                  onClick={(e) => {
+                    setNewPlaylistOriginRect(captureOriginRect(e.currentTarget));
+                    setShowNewPlaylistDialog(true);
+                  }}
                   style={{
                     backgroundColor: 'var(--ex-primary-container)',
                     color: 'var(--ex-on-primary-container)',
@@ -478,7 +451,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
                     <button
                       key={pl.id}
                       type="button"
-                      onClick={() => onOpenPlaylist(pl.id)}
+                      onClick={(e) => onOpenPlaylist(pl.id, e.currentTarget)}
                       className="w-full rounded-[20px] p-3 flex items-center gap-3 text-left hover:brightness-110 transition-all cursor-pointer"
                       style={{ backgroundColor: 'var(--ex-song-card-bg)' }}
                     >
@@ -506,17 +479,17 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         )}
       </div>
 
-      {showNewPlaylistDialog && (
-        <PlaylistNameDialog
-          title="New Playlist"
-          confirmLabel="Create"
-          onDismiss={() => setShowNewPlaylistDialog(false)}
-          onConfirm={(name) => {
-            void createPlaylist(name);
-            setShowNewPlaylistDialog(false);
-          }}
-        />
-      )}
+      <PlaylistNameDialog
+        isOpen={showNewPlaylistDialog}
+        originRect={newPlaylistOriginRect}
+        title="New Playlist"
+        confirmLabel="Create"
+        onDismiss={() => setShowNewPlaylistDialog(false)}
+        onConfirm={(name) => {
+          void createPlaylist(name);
+          setShowNewPlaylistDialog(false);
+        }}
+      />
     </div>
   );
 };

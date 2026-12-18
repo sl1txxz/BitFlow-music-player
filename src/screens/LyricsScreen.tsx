@@ -20,6 +20,8 @@ import { NOW_PLAYING_COLORS } from '../services/themePalette';
 import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnectedButtonGroup';
 import { SquigglySeekBar } from '../components/SquigglySeekBar';
 import { EditTrackMetadataDialog } from '../components/Dialogs';
+import { ExpandPopover, ExpandSurface } from '../components/ExpandReveal';
+import { captureOriginRect } from '../utils/expandTransition';
 
 export interface LyricsOriginRect {
   top: number;
@@ -67,13 +69,19 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
   const [showPasteDialog, setShowPasteDialog] = useState(false);
   const [pasteDraft, setPasteDraft] = useState('');
   const [showEditDialog, setShowEditDialog] = useState(false);
+  const [lyricsDialogOriginRect, setLyricsDialogOriginRect] = useState<LyricsOriginRect | null>(
+    null
+  );
 
   const [userScrolling, setUserScrolling] = useState(false);
   const [rendered, setRendered] = useState(isOpen);
-  const [animPhase, setAnimPhase] = useState<'entering' | 'open' | 'closing'>(
-    isOpen ? 'entering' : 'closing'
-  );
+  const [animPhase, setAnimPhase] = useState<'entering' | 'open' | 'closing'>('entering');
+  const [dragCloseY, setDragCloseY] = useState(0);
+  const [isDraggingClose, setIsDraggingClose] = useState(false);
   const wasOpenRef = useRef(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const headerDragStartYRef = useRef<number | null>(null);
   const scrollTimerRef = useRef<number | null>(null);
   const programmaticScrollUntilRef = useRef<number>(0);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -83,28 +91,47 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       wasOpenRef.current = true;
-      setRendered(true);
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      setDragCloseY(0);
+      setIsDraggingClose(false);
       setAnimPhase('entering');
-      let raf2 = 0;
-      const raf1 = window.requestAnimationFrame(() => {
-        raf2 = window.requestAnimationFrame(() => {
-          setAnimPhase('open');
-        });
-      });
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        window.cancelAnimationFrame(raf2);
-      };
+      setRendered(true);
     } else if (!isOpen && wasOpenRef.current) {
       wasOpenRef.current = false;
+      setIsDraggingClose(false);
       setAnimPhase('closing');
-      const timer = window.setTimeout(() => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
         setRendered(false);
         setMoreMenuOpen(false);
-      }, 340);
-      return () => window.clearTimeout(timer);
+        setDragCloseY(0);
+        closeTimerRef.current = null;
+      }, 420);
     }
   }, [isOpen]);
+
+  // Trigger opening transition strictly after the entering frame is committed to the DOM
+  useEffect(() => {
+    if (!rendered || !isOpen || animPhase !== 'entering') return;
+    const node = sheetRef.current;
+    if (node) {
+      // Force layout reflow so the browser paints the initial offscreen/scaled state first
+      void node.getBoundingClientRect();
+    }
+    const raf = window.requestAnimationFrame(() => {
+      setAnimPhase('open');
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [animPhase, isOpen, rendered]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -227,67 +254,122 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
 
   if (!rendered) return null;
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-  const originClipPath = originRect
-    ? `inset(${Math.max(0, Math.round(originRect.top))}px ${Math.max(
-        0,
-        Math.round(vw - (originRect.left + originRect.width))
-      )}px ${Math.max(
-        0,
-        Math.round(vh - (originRect.top + originRect.height))
-      )}px ${Math.max(0, Math.round(originRect.left))}px round 24px)`
-    : undefined;
-
   const isVisible = animPhase === 'open';
-  const sheetClipPath =
-    animPhase !== 'open' && originClipPath
-      ? originClipPath
-      : 'inset(0px 0px 0px 0px round 0px)';
+  const dragScale = isDraggingClose ? Math.max(0.92, 1 - dragCloseY * 0.00035) : 1;
+  const backdropOpacity = isVisible ? Math.max(0, 1 - dragCloseY / 420) : 0;
+  const sheetRadiusPx = isVisible
+    ? Math.min(34, Math.round(dragCloseY * 0.22))
+    : 32;
 
   const sheetTransform =
     animPhase === 'entering'
-      ? originClipPath
-        ? 'translate3d(0, 0, 0) scale(0.97)'
-        : 'translate3d(0, 42px, 0) scale(0.95)'
+      ? originRect
+        ? 'translate3d(0, 26%, 0) scale(0.9)'
+        : 'translate3d(0, 100%, 0) scale(0.96)'
       : animPhase === 'closing'
-      ? originClipPath
-        ? 'translate3d(0, 0, 0) scale(0.97)'
-        : 'translate3d(0, 44px, 0) scale(0.95)'
-      : 'translate3d(0, 0, 0) scale(1)';
+      ? 'translate3d(0, 100%, 0) scale(0.95)'
+      : `translate3d(0, ${dragCloseY}px, 0) scale(${dragScale})`;
+
+  const sheetTransition = isDraggingClose
+    ? 'none'
+    : animPhase === 'closing'
+    ? 'transform 380ms cubic-bezier(0.32, 0.72, 0, 1), border-radius 360ms ease, opacity 320ms ease'
+    : 'transform 480ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 440ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col text-white select-none overflow-hidden"
-      style={{
-        background: `linear-gradient(180deg, ${NOW_PLAYING_COLORS.berryBase} 0%, ${NOW_PLAYING_COLORS.berryDeep} 100%)`,
-        clipPath: originClipPath ? sheetClipPath : undefined,
-        transform: sheetTransform,
-        opacity: animPhase === 'open' ? 1 : originClipPath ? 0.88 : 0,
-        transition:
-          animPhase === 'closing'
-            ? 'clip-path 320ms cubic-bezier(0.32, 0.72, 0, 1), transform 320ms cubic-bezier(0.32, 0.72, 0, 1), opacity 260ms ease'
-            : 'clip-path 460ms cubic-bezier(0.22, 1, 0.36, 1), transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease',
-      }}
-    >
-      {/* Top Bar */}
-      <header
-        className="w-full max-w-3xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0"
+    <div className="fixed inset-0 z-50 overflow-hidden select-none">
+      {/* Animated Backdrop Scrim */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-black/65 backdrop-blur-md"
         style={{
-          opacity: isVisible ? 1 : 0,
-          transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, -10px, 0)',
-          transition: 'opacity 300ms ease 70ms, transform 380ms cubic-bezier(0.22, 1, 0.36, 1) 50ms',
+          opacity: backdropOpacity,
+          transition: isDraggingClose
+            ? 'none'
+            : animPhase === 'closing'
+            ? 'opacity 320ms ease'
+            : 'opacity 360ms ease',
+        }}
+        onClick={onBack}
+      />
+
+      {/* Animated Lyrics Sheet */}
+      <div
+        ref={sheetRef}
+        data-state={animPhase}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Lyrics"
+        className="relative w-full h-full flex flex-col text-white overflow-hidden origin-bottom"
+        style={{
+          background: `linear-gradient(180deg, ${NOW_PLAYING_COLORS.berryBase} 0%, ${NOW_PLAYING_COLORS.berryDeep} 100%)`,
+          borderTopLeftRadius: `${sheetRadiusPx}px`,
+          borderTopRightRadius: `${sheetRadiusPx}px`,
+          transform: sheetTransform,
+          opacity: animPhase === 'entering' ? 0.15 : animPhase === 'closing' ? 0 : 1,
+          transition: sheetTransition,
+          willChange: 'transform, opacity',
         }}
       >
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Back to Now Playing"
-          style={{ backgroundColor: NOW_PLAYING_COLORS.lyricsBackCircleBg }}
-          className="w-10 h-10 rounded-full flex items-center justify-center hover:brightness-125 cursor-pointer"
+        {/* Top Bar (with drag-down-to-close handle) */}
+        <header
+          className="w-full max-w-3xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0 touch-none"
+          style={{
+            opacity: isVisible ? 1 : 0,
+            transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, -10px, 0)',
+            transition:
+              animPhase === 'closing'
+                ? 'opacity 180ms ease, transform 220ms ease'
+                : 'opacity 300ms ease 90ms, transform 380ms cubic-bezier(0.22, 1, 0.36, 1) 70ms',
+          }}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            headerDragStartYRef.current = e.clientY;
+            setIsDraggingClose(true);
+            try {
+              e.currentTarget.setPointerCapture(e.pointerId);
+            } catch {
+              // ignore
+            }
+          }}
+          onPointerMove={(e) => {
+            if (headerDragStartYRef.current === null) return;
+            const dy = e.clientY - headerDragStartYRef.current;
+            setDragCloseY(dy > 0 ? Math.min(280, dy) : 0);
+          }}
+          onPointerUp={(e) => {
+            if (headerDragStartYRef.current === null) return;
+            const dy = e.clientY - headerDragStartYRef.current;
+            headerDragStartYRef.current = null;
+            setIsDraggingClose(false);
+            try {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+            } catch {
+              // ignore
+            }
+            if (dy > 96) {
+              onBack();
+            } else {
+              setDragCloseY(0);
+            }
+          }}
+          onPointerCancel={() => {
+            headerDragStartYRef.current = null;
+            setIsDraggingClose(false);
+            setDragCloseY(0);
+          }}
         >
-          <ArrowLeft size={19} />
-        </button>
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back to Now Playing"
+            style={{ backgroundColor: NOW_PLAYING_COLORS.lyricsBackCircleBg }}
+            className="w-10 h-10 rounded-full flex items-center justify-center hover:brightness-125 active:scale-90 transition-all cursor-pointer"
+          >
+            <ArrowLeft size={19} />
+          </button>
 
         <div className="min-w-0 text-center">
           <h2 className="text-[16px] font-bold tracking-tight">Lyrics</h2>
@@ -320,62 +402,65 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
               <MoreVertical size={18} />
             </button>
 
-            {moreMenuOpen && (
-              <div
-                className="absolute right-0 top-12 z-50 w-56 rounded-[20px] p-1.5 border border-white/15 shadow-2xl text-[13px]"
-                style={{ backgroundColor: '#2B1110' }}
-              >
-                {currentSong && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      setShowEditDialog(true);
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
-                  >
-                    <Tags size={15} />
-                    <span>Search / Edit Track Info</span>
-                  </button>
-                )}
+            <ExpandPopover
+              isOpen={moreMenuOpen}
+              originClassName="origin-top-right"
+              className="absolute right-0 top-12 z-50 w-56 rounded-[20px] p-1.5 border border-white/15 shadow-2xl text-[13px]"
+              style={{ backgroundColor: '#2B1110' }}
+              testId="lyrics-more-menu"
+            >
+              {currentSong && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
+                    setLyricsDialogOriginRect(captureOriginRect(e.currentTarget));
                     setMoreMenuOpen(false);
-                    setPasteDraft(lyricsContent?.plainLyrics ?? '');
-                    setShowPasteDialog(true);
+                    setShowEditDialog(true);
                   }}
                   className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
                 >
-                  <ClipboardPaste size={15} />
-                  <span>Paste / Edit lyrics</span>
+                  <Tags size={15} />
+                  <span>Search / Edit Track Info</span>
                 </button>
-                {trackDiffers && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      useCurrentTrackForLyrics();
-                    }}
-                    className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
-                  >
-                    <Music2 size={15} />
-                    <span>Load playing track</span>
-                  </button>
-                )}
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  setLyricsDialogOriginRect(captureOriginRect(e.currentTarget));
+                  setMoreMenuOpen(false);
+                  setPasteDraft(lyricsContent?.plainLyrics ?? '');
+                  setShowPasteDialog(true);
+                }}
+                className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
+              >
+                <ClipboardPaste size={15} />
+                <span>Paste / Edit lyrics</span>
+              </button>
+              {trackDiffers && (
                 <button
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
-                    clearCurrentCachedLyrics();
+                    useCurrentTrackForLyrics();
                   }}
-                  className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left text-[#FF897D] cursor-pointer"
+                  className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left cursor-pointer"
                 >
-                  <Trash2 size={15} />
-                  <span>Clear cached lyrics</span>
+                  <Music2 size={15} />
+                  <span>Load playing track</span>
                 </button>
-              </div>
-            )}
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  clearCurrentCachedLyrics();
+                }}
+                className="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 hover:bg-white/10 text-left text-[#FF897D] cursor-pointer"
+              >
+                <Trash2 size={15} />
+                <span>Clear cached lyrics</span>
+              </button>
+            </ExpandPopover>
           </div>
         </div>
       </header>
@@ -419,11 +504,14 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
         </div>
 
         {/* Collapsible Pull Lyrics Panel */}
-        {panelExpanded && (
-          <div
-            className="rounded-[22px] p-3.5 border border-white/15 space-y-3"
-            style={{ backgroundColor: 'rgba(0,0,0,0.28)' }}
-          >
+        <ExpandPopover
+          isOpen={panelExpanded}
+          kind="panel"
+          originClassName="origin-top"
+          className="rounded-[22px] p-3.5 border border-white/15 space-y-3"
+          style={{ backgroundColor: 'rgba(0,0,0,0.28)' }}
+          testId="lyrics-pull-panel"
+        >
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input
                 type="text"
@@ -482,7 +570,8 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  setLyricsDialogOriginRect(captureOriginRect(e.currentTarget));
                   setPasteDraft(lyricsContent?.plainLyrics ?? '');
                   setShowPasteDialog(true);
                 }}
@@ -495,7 +584,10 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
               {currentSong && (
                 <button
                   type="button"
-                  onClick={() => setShowEditDialog(true)}
+                  onClick={(e) => {
+                    setLyricsDialogOriginRect(captureOriginRect(e.currentTarget));
+                    setShowEditDialog(true);
+                  }}
                   className="h-9 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-[12px] font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   <Tags size={14} />
@@ -533,8 +625,7 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
                 </a>
               </div>
             )}
-          </div>
-        )}
+        </ExpandPopover>
       </div>
 
       {/* Main Lyrics Viewport */}
@@ -699,66 +790,67 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
       </footer>
 
       {/* Paste Custom Lyrics Dialog */}
-      {showPasteDialog && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-          onClick={() => setShowPasteDialog(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-[28px] p-5 border border-white/15 space-y-3"
-            style={{ backgroundColor: '#2B1110' }}
-            onClick={(e) => e.stopPropagation()}
+      <ExpandSurface
+        isOpen={showPasteDialog}
+        originRect={lyricsDialogOriginRect}
+        kind="dialog"
+        onDismiss={() => setShowPasteDialog(false)}
+        backdropClassName="bg-black/70 backdrop-blur-sm"
+        containerClassName="fixed inset-0 flex items-center justify-center p-4"
+        panelClassName="w-full max-w-lg rounded-[28px] p-5 border border-white/15 space-y-3"
+        panelStyle={{ backgroundColor: '#2B1110' }}
+        ariaLabel="Paste or Edit Lyrics"
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="text-[17px] font-bold">Paste / Edit Lyrics</h3>
+          <button
+            type="button"
+            onClick={() => setShowPasteDialog(false)}
+            className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="text-[17px] font-bold">Paste / Edit Lyrics</h3>
-              <button
-                type="button"
-                onClick={() => setShowPasteDialog(false)}
-                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
-              >
-                <X size={17} />
-              </button>
-            </div>
-            <p className="text-[12px] text-white/70">
-              Supports plain lyrics or timestamped LRC ([00:12.40] Line text).
-            </p>
-            <textarea
-              rows={9}
-              value={pasteDraft}
-              onChange={(e) => setPasteDraft(e.target.value)}
-              placeholder="[00:12.40] Paste LRC or plain lyrics here..."
-              className="w-full rounded-2xl p-3 bg-black/35 border border-white/15 text-[13px] outline-none resize-y"
-            />
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowPasteDialog(false)}
-                className="h-10 px-4 rounded-xl text-[13px] font-semibold hover:bg-white/10 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={!pasteDraft.trim()}
-                onClick={() => {
-                  saveCustomLyricsText(pasteDraft);
-                  setShowPasteDialog(false);
-                }}
-                style={{
-                  backgroundColor: NOW_PLAYING_COLORS.playSurface,
-                  color: NOW_PLAYING_COLORS.playIcon,
-                }}
-                className="h-10 px-5 rounded-xl text-[13px] font-bold disabled:opacity-40 cursor-pointer"
-              >
-                Save Lyrics
-              </button>
-            </div>
-          </div>
+            <X size={17} />
+          </button>
         </div>
-      )}
+        <p className="text-[12px] text-white/70">
+          Supports plain lyrics or timestamped LRC ([00:12.40] Line text).
+        </p>
+        <textarea
+          rows={9}
+          value={pasteDraft}
+          onChange={(e) => setPasteDraft(e.target.value)}
+          placeholder="[00:12.40] Paste LRC or plain lyrics here..."
+          className="w-full rounded-2xl p-3 bg-black/35 border border-white/15 text-[13px] outline-none resize-y"
+        />
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPasteDialog(false)}
+            className="h-10 px-4 rounded-xl text-[13px] font-semibold hover:bg-white/10 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!pasteDraft.trim()}
+            onClick={() => {
+              saveCustomLyricsText(pasteDraft);
+              setShowPasteDialog(false);
+            }}
+            style={{
+              backgroundColor: NOW_PLAYING_COLORS.playSurface,
+              color: NOW_PLAYING_COLORS.playIcon,
+            }}
+            className="h-10 px-5 rounded-xl text-[13px] font-bold disabled:opacity-40 cursor-pointer"
+          >
+            Save Lyrics
+          </button>
+        </div>
+      </ExpandSurface>
 
-      {showEditDialog && currentSong && (
+      {currentSong && (
         <EditTrackMetadataDialog
+          isOpen={showEditDialog}
+          originRect={lyricsDialogOriginRect}
           song={currentSong}
           onDismiss={() => setShowEditDialog(false)}
           onSave={(title, artist, album, refetch) => {
@@ -767,6 +859,7 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
           }}
         />
       )}
+      </div>
     </div>
   );
 };

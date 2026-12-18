@@ -1,27 +1,22 @@
 import React, { useMemo, useState } from 'react';
-import { Disc3, RotateCw, Search, User, X } from 'lucide-react';
+import { Disc3, Search, User, X } from 'lucide-react';
 import { useEchoX } from '../context/EchoXContext';
 import { AlbumGroup, ArtistGroup } from '../types/music';
 import { AlbumArtwork } from '../components/AlbumArtwork';
 import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnectedButtonGroup';
-import { ExpressiveLoadingIndicator } from '../components/ExpressiveLoadingIndicator';
 import { SongListItem } from '../components/SongListItem';
 
 type SearchScope = 'ALL' | 'SONGS' | 'ALBUMS' | 'ARTISTS';
 
 interface SearchScreenProps {
-  onOpenAlbum: (albumKey: string) => void;
-  onOpenArtist: (artistName: string) => void;
-  onReload?: () => void;
-  isReloading?: boolean;
+  onOpenAlbum: (albumKey: string, el?: HTMLElement | null) => void;
+  onOpenArtist: (artistName: string, el?: HTMLElement | null) => void;
   reloadNonce?: number;
 }
 
 export const SearchScreen: React.FC<SearchScreenProps> = ({
   onOpenAlbum,
   onOpenArtist,
-  onReload,
-  isReloading = false,
   reloadNonce = 0,
 }) => {
   const {
@@ -71,36 +66,9 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
       key={`search-${reloadNonce}`}
       className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-8 space-y-5 animate-[fadeIn_0.25s_ease-out]"
     >
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-[28px] font-extrabold tracking-tight" style={{ color: 'var(--ex-on-surface)' }}>
-          Search
-        </h1>
-        {onReload && (
-          <button
-            type="button"
-            onClick={onReload}
-            disabled={isReloading}
-            aria-label="Reload Search"
-            title="Reload page"
-            style={{
-              backgroundColor: 'var(--ex-surface-high)',
-              color: 'var(--ex-on-surface)',
-            }}
-            className="w-11 h-11 rounded-full flex items-center justify-center hover:brightness-110 active:scale-95 transition-all cursor-pointer disabled:opacity-90"
-          >
-            {isReloading ? (
-              <ExpressiveLoadingIndicator
-                variant="uncontained"
-                size={22}
-                color="var(--ex-primary)"
-                label="Reloading Search"
-              />
-            ) : (
-              <RotateCw size={18} />
-            )}
-          </button>
-        )}
-      </header>
+      <h1 className="text-[28px] font-extrabold tracking-tight" style={{ color: 'var(--ex-on-surface)' }}>
+        Search
+      </h1>
 
       <div
         className="w-full h-12 rounded-[24px] px-4 flex items-center gap-2.5 border"
@@ -183,7 +151,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
                   <button
                     key={artist.artistName}
                     type="button"
-                    onClick={() => onOpenArtist(artist.artistName)}
+                    onClick={(e) => onOpenArtist(artist.artistName, e.currentTarget)}
                     className="w-full rounded-[20px] p-3 flex items-center gap-3 text-left hover:brightness-110 transition-all cursor-pointer"
                     style={{ backgroundColor: 'var(--ex-song-card-bg)' }}
                   >
@@ -231,7 +199,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
                   <button
                     key={album.albumKey}
                     type="button"
-                    onClick={() => onOpenAlbum(album.albumKey)}
+                    onClick={(e) => onOpenAlbum(album.albumKey, e.currentTarget)}
                     className="rounded-[22px] p-2.5 text-left hover:brightness-110 transition-all cursor-pointer space-y-2"
                     style={{ backgroundColor: 'var(--ex-surface-low)' }}
                   >
