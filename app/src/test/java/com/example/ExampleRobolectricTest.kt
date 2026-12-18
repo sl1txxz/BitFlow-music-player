@@ -229,12 +229,16 @@ class ExampleRobolectricTest {
 
         composeRule.onNodeWithTag("home_greeting").assertIsDisplayed()
         composeRule.onNodeWithText("ECHOX").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_header_gif").assertIsDisplayed()
         composeRule.onNodeWithTag("home_quotes_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("home_rotating_quote").assertIsDisplayed()
 
         val echoxBounds = composeRule.onNodeWithText("ECHOX").fetchSemanticsNode().boundsInRoot
+        val gifBounds = composeRule.onNodeWithTag("home_header_gif").fetchSemanticsNode().boundsInRoot
         val quoteBounds = composeRule.onNodeWithTag("home_quotes_banner").fetchSemanticsNode().boundsInRoot
         assertTrue("Quotes banner should appear under ECHOX header", quoteBounds.top >= echoxBounds.bottom)
+        assertTrue("Home header GIF should appear above quotes banner", gifBounds.bottom <= quoteBounds.top + 4f)
+        assertTrue("Home header GIF should appear to the right of ECHOX", gifBounds.left >= echoxBounds.right)
 
         composeRule.onNodeWithTag("home_shuffle_card").assertIsDisplayed()
         composeRule.onNodeWithTag("home_recent_card").assertIsDisplayed()
@@ -511,16 +515,26 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `dynamic wallpaper color defaults to enabled and album art theme + look have valid defaults`() {
-        assertTrue(UserPreferences().dynamicColor)
-        assertTrue(MusicLibraryUiState().dynamicColor)
+    fun `gif mascot palette is default while dynamic wallpaper color and album art theme toggles remain available`() {
+        assertFalse(UserPreferences().dynamicColor)
+        assertFalse(MusicLibraryUiState().dynamicColor)
         assertFalse(UserPreferences().albumArtTheme)
         assertEquals(NowPlayingLook.DEFAULT, UserPreferences().nowPlayingLook)
         assertEquals(NowPlayingLook.DEFAULT, MusicLibraryUiState().nowPlayingLook)
+
+        var defaultPrimaryRed = 0f
+        composeRule.setContent {
+            SonoraTheme(dynamicColor = false, albumArtTheme = false) {
+                defaultPrimaryRed = androidx.compose.material3.MaterialTheme.colorScheme.primary.red
+            }
+        }
+        composeRule.waitForIdle()
+        assertTrue("Default GIF theme primary should be crimson-coral dominant (high red channel)", defaultPrimaryRed > 0.85f)
     }
 
     @Test
-    fun `settings sheet exposes album art theme toggle and now playing look selector`() {
+    fun `settings sheet exposes dynamic color, album art theme toggle, and now playing look selector`() {
+        var dynamicColorEnabled = false
         var albumThemeEnabled = false
         var selectedLook = NowPlayingLook.DEFAULT
 
@@ -528,6 +542,7 @@ class ExampleRobolectricTest {
             SonoraTheme {
                 EchoXSettingsSheet(
                     uiState = MusicLibraryUiState(
+                        dynamicColor = dynamicColorEnabled,
                         albumArtTheme = albumThemeEnabled,
                         nowPlayingLook = selectedLook
                     ),
@@ -538,7 +553,7 @@ class ExampleRobolectricTest {
                     onImportFiles = {},
                     onImportFolder = {},
                     onThemeModeChange = {},
-                    onDynamicColorChange = {},
+                    onDynamicColorChange = { dynamicColorEnabled = it },
                     onAlbumArtThemeChange = { albumThemeEnabled = it },
                     onNowPlayingLookChange = { selectedLook = it },
                     onSelectPreferredLyricsSource = {},
@@ -549,6 +564,9 @@ class ExampleRobolectricTest {
             }
         }
         composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_dynamic_color_switch").assertIsDisplayed().performClick()
+        assertTrue(dynamicColorEnabled)
 
         composeRule.onNodeWithTag("settings_album_art_theme_switch").assertIsDisplayed().performClick()
         assertTrue(albumThemeEnabled)

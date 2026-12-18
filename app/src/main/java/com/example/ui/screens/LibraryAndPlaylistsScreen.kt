@@ -807,7 +807,7 @@ fun EchoXSettingsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Dynamic Color", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Adapt Material 3 palette from wallpaper",
+                                "Adapt Material 3 palette from wallpaper (off uses EchoX GIF colors)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

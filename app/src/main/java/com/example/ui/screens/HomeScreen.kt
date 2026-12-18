@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -76,6 +77,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +86,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
 import com.example.data.local.SongEntity
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
@@ -213,7 +219,8 @@ fun HomeScreen(
                                 text = "ECHOX",
                                 style = MaterialTheme.typography.displaySmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
                             )
                             Text(
                                 text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
@@ -222,22 +229,55 @@ fun HomeScreen(
                             )
                         }
 
-                        Surface(
-                            shape = CircleShape,
-                            color = extendedColors.settingsButtonBg,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenSettings)
-                                .testTag("home_settings_button")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = "Appearance & Settings",
-                                    tint = extendedColors.settingsButtonIcon,
-                                    modifier = Modifier.size(22.dp)
+                            val context = LocalContext.current
+                            val gifRequest = remember(context) {
+                                ImageRequest.Builder(context)
+                                    .data(R.raw.home_mascot)
+                                    .crossfade(false)
+                                    .build()
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(
+                                    width = 1.5.dp,
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                ),
+                                tonalElevation = 2.dp,
+                                modifier = Modifier
+                                    .size(width = 74.dp, height = 56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .testTag("home_header_gif")
+                            ) {
+                                AsyncImage(
+                                    model = gifRequest,
+                                    contentDescription = "EchoX animated mascot",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = extendedColors.settingsButtonBg,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenSettings)
+                                    .testTag("home_settings_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Settings,
+                                        contentDescription = "Appearance & Settings",
+                                        tint = extendedColors.settingsButtonIcon,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
                     }

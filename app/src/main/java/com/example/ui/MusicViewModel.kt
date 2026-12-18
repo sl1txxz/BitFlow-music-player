@@ -62,7 +62,7 @@ data class MusicLibraryUiState(
     val lastSyncMs: Long = 0L,
     val lastSyncResult: SyncResult? = null,
     val themeMode: AppThemeMode = AppThemeMode.DARK,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val albumArtTheme: Boolean = false,
     val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
