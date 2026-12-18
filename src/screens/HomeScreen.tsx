@@ -21,6 +21,7 @@ import { AlbumArtwork } from '../components/AlbumArtwork';
 import { EmptyLibraryState } from '../components/EmptyLibraryState';
 import { SongListItem } from '../components/SongListItem';
 import { ExpandPopover } from '../components/ExpandReveal';
+import { isNativeAndroid } from '../services/nativeMusic';
 
 const HOME_QUOTES = [
   'Where words fail, music speaks.',
@@ -109,8 +110,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     [searchQuery, songs]
   );
 
+  const nativeAndroid = isNativeAndroid();
+
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-8 space-y-5">
+    <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-[max(env(safe-area-inset-top),20px)] pb-6 space-y-5">
       {/* Header */}
       <header className="flex items-center justify-between gap-3">
         <div className="min-w-0">
@@ -139,7 +142,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             }}
           >
             <img
-              src="/assets/home_mascot.gif"
+              src="./assets/home_mascot.gif"
               alt="EchoX Mascot"
               className="w-full h-full object-cover select-none"
               draggable={false}
@@ -206,7 +209,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         )}
       </div>
 
-      {/* Split Action Row: Sync Music | Import */}
+      {/* Split Action Row: Sync Music | Import (hidden when empty on Android so onboarding stays clean) */}
+      {!(nativeAndroid && allSongsCount === 0) && (
       <div className="flex items-stretch gap-1.5">
         <button
           type="button"
@@ -279,6 +283,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </ExpandPopover>
         </div>
       </div>
+      )}
 
       {/* 2x2 Expressive Stat Cards */}
       <div className="grid grid-cols-2 gap-2.5">
@@ -384,12 +389,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <button
                       key={song.id}
                       type="button"
+                      data-song-card="true"
+                      data-song-art="true"
                       onClick={(e) => playSong(song, latestCarousel, e.currentTarget)}
                       className="relative w-[170px] h-[186px] shrink-0 snap-start rounded-[24px] overflow-hidden text-left group cursor-pointer shadow-md hover:-translate-y-1 hover:shadow-xl active:scale-[0.96] transition-all duration-300"
                     >
                       <AlbumArtwork
                         artUri={song.artUri}
                         title={song.title}
+                        size={360}
+                        albumId={song.albumId}
+                        songId={song.mediaStoreId}
+                        filePath={song.filePath}
                         sizeClassName="w-full h-full"
                         roundedClassName="rounded-[24px]"
                         iconSize={36}

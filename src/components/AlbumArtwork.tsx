@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Music } from 'lucide-react';
-import { isNativeAndroid, loadNativeAlbumArt } from '../services/nativeMusic';
-import { parseAlbumIdFromContentUri } from '../utils/nativeMusic';
+import { useResolvedArtUri } from '../services/nativeMusic';
 
 interface AlbumArtworkProps {
   artUri: string | null | undefined;
@@ -9,6 +8,10 @@ interface AlbumArtworkProps {
   sizeClassName?: string;
   roundedClassName?: string;
   iconSize?: number;
+  size?: number;
+  albumId?: number | null;
+  songId?: number | null;
+  filePath?: string | null;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -19,38 +22,20 @@ export const AlbumArtwork: React.FC<AlbumArtworkProps> = ({
   sizeClassName = 'w-12 h-12',
   roundedClassName = 'rounded-xl',
   iconSize = 20,
+  size = 320,
+  albumId,
+  songId,
+  filePath,
   className = '',
   style,
 }) => {
   const [failedUri, setFailedUri] = useState<string | null>(null);
-  const [resolvedUri, setResolvedUri] = useState<string | null>(null);
+  const effectiveUri = useResolvedArtUri(artUri, size, { albumId, songId, filePath });
 
   useEffect(() => {
     setFailedUri(null);
-    setResolvedUri(null);
+  }, [effectiveUri]);
 
-    if (!artUri || !artUri.startsWith('content://') || !isNativeAndroid()) {
-      return;
-    }
-
-    const albumId = parseAlbumIdFromContentUri(artUri);
-    if (!albumId) return;
-
-    let cancelled = false;
-    void loadNativeAlbumArt(albumId, null, 320).then((dataUrl) => {
-      if (!cancelled && dataUrl) {
-        setResolvedUri(dataUrl);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [artUri]);
-
-  const effectiveUri = artUri?.startsWith('content://') && isNativeAndroid()
-    ? resolvedUri
-    : artUri;
   const showImage = Boolean(effectiveUri) && failedUri !== effectiveUri;
 
   return (

@@ -49,12 +49,13 @@ import {
 import {
   checkDeviceAudioPermission,
   isNativeAndroid,
-  loadNativeAlbumArt,
+  registerNativeArtHints,
   requestDeviceAudioPermission,
+  resolveDisplayArtUri,
   resolveNativeSongPlaybackUrl,
   scanDeviceMediaStore,
 } from '../services/nativeMusic';
-import { mergeMediaStoreSongs, parseAlbumIdFromContentUri } from '../utils/nativeMusic';
+import { mergeMediaStoreSongs } from '../utils/nativeMusic';
 import {
   albumGroupKey,
   AlbumGroup,
@@ -78,11 +79,16 @@ import {
   UserPreferences,
 } from '../types/music';
 
+export type LaunchOriginKind = 'miniPlayer' | 'songCard' | 'songRow' | 'button';
+
 export interface LaunchOriginRect {
   left: number;
   top: number;
   width: number;
   height: number;
+  kind?: LaunchOriginKind;
+  artRect?: { left: number; top: number; width: number; height: number } | null;
+  artRadiusPx?: number;
 }
 
 interface EchoXContextValue {
@@ -201,7 +207,43 @@ function toLaunchOriginRect(el: HTMLElement | null | undefined): LaunchOriginRec
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return null;
-  return { left: r.left, top: r.top, width: r.width, height: r.height };
+
+  let kind: LaunchOriginKind = 'button';
+  let artRadiusPx: number | undefined;
+  let offsetY = 0;
+
+  if (el.hasAttribute('data-mini-player-bar')) {
+    kind = 'miniPlayer';
+    artRadiusPx = 14;
+    offsetY = parseFloat(el.getAttribute('data-mini-drag-y') || '0') || 0;
+  } else if (el.hasAttribute('data-song-card')) {
+    kind = 'songCard';
+    artRadiusPx = 24;
+  } else if (el.hasAttribute('data-song-row')) {
+    kind = 'songRow';
+    artRadiusPx = 14;
+  }
+
+  const artEl = el.hasAttribute('data-song-art') || el.hasAttribute('data-mini-art')
+    ? el
+    : el.querySelector<HTMLElement>('[data-mini-art="true"], [data-song-art="true"]');
+  const ar = artEl ? artEl.getBoundingClientRect() : null;
+  const artRect =
+    ar && ar.width > 0 && ar.height > 0
+      ? { left: ar.left, top: ar.top - offsetY, width: ar.width, height: ar.height }
+      : kind === 'songCard'
+      ? { left: r.left, top: r.top, width: r.width, height: r.height }
+      : null;
+
+  return {
+    left: r.left,
+    top: r.top - offsetY,
+    width: r.width,
+    height: r.height,
+    kind,
+    artRect,
+    artRadiusPx,
+  };
 }
 
 export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -288,6 +330,7 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       getPlaylistsWithDetails(),
       getCachedLyricsCount(),
     ]);
+    registerNativeArtHints(songsFromDb);
     setAllSongs(songsFromDb);
     setPlaylists(playlistData.summaries);
     setSongsByPlaylist(playlistData.songsByPlaylist);
@@ -301,16 +344,14 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Extract album art palette for active song when Album Art Theme is enabled
   useEffect(() => {
     let cancelled = false;
-    const artUri = playbackState.currentSong?.artUri;
-    if (prefs.albumArtTheme && artUri) {
-      const resolveArt = async () => {
-        if (artUri.startsWith('content://') && isNativeAndroid()) {
-          const albumId = parseAlbumIdFromContentUri(artUri);
-          return albumId ? loadNativeAlbumArt(albumId, null, 192) : null;
-        }
-        return artUri;
-      };
-      void resolveArt().then((usableUri) => {
+    const song = playbackState.currentSong;
+    if (prefs.albumArtTheme && song) {
+      void resolveDisplayArtUri(song.artUri, {
+        albumId: song.albumId,
+        songId: song.mediaStoreId,
+        filePath: song.filePath,
+        size: 280,
+      }).then((usableUri) => {
         if (cancelled || !usableUri) {
           if (!cancelled) setActivePalette(null);
           return;
@@ -325,7 +366,14 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       cancelled = true;
     };
-  }, [prefs.albumArtTheme, playbackState.currentSong?.artUri]);
+  }, [
+    prefs.albumArtTheme,
+    playbackState.currentSong?.id,
+    playbackState.currentSong?.artUri,
+    playbackState.currentSong?.albumId,
+    playbackState.currentSong?.mediaStoreId,
+    playbackState.currentSong?.filePath,
+  ]);
 
   // Apply theme CSS variables and dark/light class + Android StatusBar sync
   useEffect(() => {
@@ -764,14 +812,16 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     };
 
-    if (song.artUri?.startsWith('content://') && isNativeAndroid()) {
+    if (isNativeAndroid()) {
       setMeta(null);
-      const albumId = parseAlbumIdFromContentUri(song.artUri);
-      if (albumId) {
-        void loadNativeAlbumArt(albumId, song.mediaStoreId ?? null, 320).then((dataUrl) => {
-          if (dataUrl) setMeta(dataUrl);
-        });
-      }
+      void resolveDisplayArtUri(song.artUri, {
+        albumId: song.albumId,
+        songId: song.mediaStoreId,
+        filePath: song.filePath,
+        size: 480,
+      }).then((dataUrl) => {
+        if (dataUrl) setMeta(dataUrl);
+      });
     } else {
       setMeta(song.artUri ?? null);
     }
@@ -859,27 +909,6 @@ export const EchoXProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       applyRateToAudio(audioRef.current, 1.0, 1.0);
     }
   }, [applyRateToAudio, updatePrefs]);
-
-  // Media Session API for OS media keys
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    const song = playbackState.currentSong;
-    if (!song) return;
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: song.title,
-        artist: song.artist,
-        album: song.album,
-        artwork: song.artUri ? [{ src: song.artUri }] : [],
-      });
-      navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
-      navigator.mediaSession.setActionHandler('pause', () => togglePlayPause());
-      navigator.mediaSession.setActionHandler('previoustrack', () => skipPrevious());
-      navigator.mediaSession.setActionHandler('nexttrack', () => skipNext());
-    } catch {
-      // ignore unsupported MediaMetadata fields
-    }
-  }, [playbackState.currentSong, skipNext, skipPrevious, togglePlayPause]);
 
   // Lyrics actions
   const runLyricsFetch = useCallback(

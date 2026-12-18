@@ -3,6 +3,9 @@ import { ChevronUp, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
 import { useEchoX } from '../context/EchoXContext';
 import { NOW_PLAYING_COLORS, extractDarkTintFromArt } from '../services/themePalette';
 import { AlbumArtwork } from '../components/AlbumArtwork';
+import { useResolvedArtUri } from '../services/nativeMusic';
+import { getClosingHandoffDelayMs } from '../utils/miniPlayerTransition';
+import { prefersReducedMotion } from '../utils/expandTransition';
 
 interface MiniPlayerBarProps {
   isExpanded?: boolean;
@@ -34,11 +37,56 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [trackSlideDir, setTrackSlideDir] = useState<'next' | 'prev' | null>(null);
+  const [justCollapsed, setJustCollapsed] = useState(false);
+  const [handoffHidden, setHandoffHidden] = useState(isExpanded);
+  const [hasEntered, setHasEntered] = useState(false);
+  const prevExpandedRef = useRef(isExpanded);
+  const hasExpandedOnceRef = useRef(isExpanded);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setHasEntered(true), 450);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
+    if (isExpanded) {
+      hasExpandedOnceRef.current = true;
+      setHandoffHidden(true);
+      setJustCollapsed(false);
+      prevExpandedRef.current = true;
+      return;
+    }
+
+    if (prevExpandedRef.current && !isExpanded) {
+      prevExpandedRef.current = false;
+      const delayMs = prefersReducedMotion() ? 0 : getClosingHandoffDelayMs();
+      const showTimer = window.setTimeout(() => {
+        setHandoffHidden(false);
+        setJustCollapsed(true);
+      }, delayMs);
+      const settleTimer = window.setTimeout(() => {
+        setJustCollapsed(false);
+      }, delayMs + 380);
+      return () => {
+        window.clearTimeout(showTimer);
+        window.clearTimeout(settleTimer);
+      };
+    }
+
+    setHandoffHidden(false);
+    prevExpandedRef.current = false;
+  }, [isExpanded]);
+
+  const resolvedArtUri = useResolvedArtUri(currentSong?.artUri, 256, {
+    albumId: currentSong?.albumId,
+    songId: currentSong?.mediaStoreId,
+    filePath: currentSong?.filePath,
+  });
 
   useEffect(() => {
     let cancelled = false;
-    if (currentSong?.artUri) {
-      extractDarkTintFromArt(currentSong.artUri).then((tint) => {
+    if (resolvedArtUri) {
+      extractDarkTintFromArt(resolvedArtUri).then((tint) => {
         if (!cancelled) {
           setBgColor(tint ?? NOW_PLAYING_COLORS.miniPlayerDefaultBerry);
         }
@@ -49,7 +97,7 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentSong?.artUri]);
+  }, [resolvedArtUri]);
 
   useEffect(() => {
     if (!trackSlideDir) return;
@@ -62,8 +110,8 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
   const progressPct =
     durationMs > 0 ? Math.max(0, Math.min(100, (positionMs / durationMs) * 100)) : 0;
 
-  const liftScale = isExpanded ? 1.04 : 1;
-  const expandTranslateY = isExpanded ? -18 : dragOffsetY;
+  const pullUpProgress = dragOffsetY < 0 ? Math.min(1, Math.abs(dragOffsetY) / 40) : 0;
+  const liftScale = isExpanded ? 0.96 : 1 + pullUpProgress * 0.038;
 
   const prevSong =
     queue.length > 0
@@ -128,7 +176,7 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
           }}
         >
           <div
-            className={`flex items-center gap-2.5 max-w-[260px] rounded-2xl px-3 py-2 shadow-2xl backdrop-blur-md border transition-colors duration-150 ${
+            className={`animate-mini-preview-in flex items-center gap-2.5 max-w-[260px] rounded-2xl px-3 py-2 shadow-2xl backdrop-blur-md border transition-colors duration-150 ${
               swipeCommittedReady
                 ? 'bg-white text-black border-white'
                 : 'bg-black/80 text-white border-white/15'
@@ -142,6 +190,10 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
               <AlbumArtwork
                 artUri={previewSong.artUri}
                 title={previewSong.title}
+                size={160}
+                albumId={previewSong.albumId}
+                songId={previewSong.mediaStoreId}
+                filePath={previewSong.filePath}
                 sizeClassName="w-7 h-7"
                 roundedClassName="rounded-lg"
                 iconSize={13}
@@ -177,17 +229,33 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
 
       <div
         ref={barRef}
-        className={`relative animate-mini-player-enter w-full rounded-[24px] overflow-hidden shadow-2xl border border-white/12 select-none touch-pan-y ${
-          isExpanded
-            ? 'pointer-events-none opacity-0'
-            : 'opacity-100 hover:scale-[1.01] active:scale-[0.985]'
+        data-mini-player-bar="true"
+        data-mini-drag-y={String(Math.round(isExpanded ? 0 : dragOffsetY))}
+        className={`relative w-full rounded-[24px] overflow-hidden shadow-2xl border select-none touch-pan-y ${
+          justCollapsed
+            ? 'animate-mini-player-catch'
+            : !isExpanded && !hasExpandedOnceRef.current && !hasEntered
+            ? 'animate-mini-player-enter'
+            : ''
+        } ${
+          isExpanded || handoffHidden
+            ? 'pointer-events-none opacity-0 border-white/0'
+            : pullUpProgress > 0.35
+            ? 'opacity-100 border-white/30'
+            : 'opacity-100 border-white/12 hover:scale-[1.01] active:scale-[0.98]'
         }`}
         style={{
           backgroundColor: bgColor,
-          transform: `translate3d(${dragOffsetX * 0.35}px, ${expandTranslateY}px, 0) scale(${liftScale})`,
+          transform: `translate3d(${dragOffsetX * 0.35}px, ${isExpanded ? 0 : dragOffsetY}px, 0) scale(${
+            isExpanded ? 1 : liftScale
+          })`,
           transition: isDragging
-            ? 'opacity 220ms ease'
-            : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 260ms ease, background-color 350ms ease',
+            ? 'border-color 180ms ease'
+            : justCollapsed
+            ? 'background-color 350ms ease, border-color 220ms ease'
+            : isExpanded || handoffHidden
+            ? 'none'
+            : 'transform 340ms cubic-bezier(0.22, 1.24, 0.36, 1), background-color 350ms ease, border-color 220ms ease',
         }}
         onPointerDown={(e) => {
           if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -290,10 +358,14 @@ export const MiniPlayerBar: React.FC<MiniPlayerBarProps> = ({
                 : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
             }}
           >
-            <div className="relative shrink-0">
+            <div data-mini-art="true" className="relative shrink-0">
               <AlbumArtwork
                 artUri={currentSong.artUri}
                 title={currentSong.title}
+                size={240}
+                albumId={currentSong.albumId}
+                songId={currentSong.mediaStoreId}
+                filePath={currentSong.filePath}
                 sizeClassName="w-11 h-11"
                 roundedClassName="rounded-[14px]"
                 iconSize={19}

@@ -212,7 +212,9 @@ const darkTintCache = new Map<string, string>();
 function loadImagePixels(artUri: string): Promise<Uint8ClampedArray | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (artUri.startsWith('http')) {
+      img.crossOrigin = 'anonymous';
+    }
     img.onload = () => {
       try {
         const size = 24;

@@ -273,34 +273,48 @@ public class DeviceMusicPlugin extends Plugin {
 
         Long rawAlbumId = call.getLong("albumId", 0L);
         Long rawSongId = call.getLong("songId", 0L);
-        Integer rawSize = call.getInt("size", 320);
-        long albumId = rawAlbumId != null ? rawAlbumId : 0L;
-        long songId = rawSongId != null ? rawSongId : 0L;
-        int requestedSize = Math.max(96, Math.min(512, rawSize != null ? rawSize : 320));
+        String rawFilePath = call.getString("filePath", null);
+        Integer rawSize = call.getInt("size", 480);
+
+        final long albumId = rawAlbumId != null ? rawAlbumId : 0L;
+        final long providedSongId = rawSongId != null ? rawSongId : 0L;
+        final String providedFilePath = rawFilePath != null && !rawFilePath.trim().isEmpty()
+            ? rawFilePath.trim()
+            : null;
+        final int requestedSize = Math.max(96, Math.min(800, rawSize != null ? rawSize : 480));
 
         executor.execute(() -> {
             Bitmap bitmap = null;
             ContentResolver resolver = getContext().getContentResolver();
 
-            // 1. Android 10+ thumbnail loader works reliably under scoped storage
-            if (bitmap == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && songId > 0) {
-                try {
-                    Uri songUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId);
-                    bitmap = resolver.loadThumbnail(songUri, new Size(requestedSize, requestedSize), null);
-                } catch (Exception ignored) {}
-            }
+            long songId = providedSongId;
+            String filePath = providedFilePath;
 
-            // 2. Classic albumart content URI fallback
-            if (bitmap == null && albumId > 0) {
-                Uri artUri = ContentUris.withAppendedId(ALBUM_ART_URI, albumId);
-                try (InputStream is = resolver.openInputStream(artUri)) {
-                    if (is != null) {
-                        bitmap = decodeSampledBitmap(is, requestedSize);
+            // 0. If caller only provided albumId, look up a real songId + filePath inside MediaStore
+            if (songId <= 0 && albumId > 0) {
+                String[] lookupCols = new String[] {
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.DATA
+                };
+                String where = MediaStore.Audio.Media.ALBUM_ID + " = ?";
+                String[] args = new String[] { String.valueOf(albumId) };
+                try (Cursor cursor = resolver.query(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    lookupCols,
+                    where,
+                    args,
+                    null
+                )) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int idIdx = cursor.getColumnIndex(MediaStore.Audio.Media._ID);
+                        int dataIdx = cursor.getColumnIndex(MediaStore.Audio.Media.DATA);
+                        if (idIdx >= 0) songId = cursor.getLong(idIdx);
+                        if (filePath == null && dataIdx >= 0) filePath = cursor.getString(dataIdx);
                     }
                 } catch (Exception ignored) {}
             }
 
-            // 3. Embedded picture via MediaMetadataRetriever fallback
+            // 1. Embedded picture from songUri (crispest artwork on Android 10-15)
             if (bitmap == null && songId > 0) {
                 MediaMetadataRetriever mmr = new MediaMetadataRetriever();
                 try {
@@ -318,6 +332,44 @@ public class DeviceMusicPlugin extends Plugin {
                 }
             }
 
+            // 2. Embedded picture directly from filesystem path (OEM fallback)
+            if (bitmap == null && filePath != null) {
+                File f = new File(filePath);
+                if (f.exists() && f.canRead()) {
+                    MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+                    try {
+                        mmr.setDataSource(filePath);
+                        byte[] embedded = mmr.getEmbeddedPicture();
+                        if (embedded != null && embedded.length > 0) {
+                            bitmap = decodeSampledBytes(embedded, requestedSize);
+                        }
+                    } catch (Exception ignored) {
+                    } finally {
+                        try {
+                            mmr.release();
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+
+            // 3. Android 10+ MediaStore thumbnail loader (works reliably under scoped storage)
+            if (bitmap == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && songId > 0) {
+                try {
+                    Uri songUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId);
+                    bitmap = resolver.loadThumbnail(songUri, new Size(requestedSize, requestedSize), null);
+                } catch (Exception ignored) {}
+            }
+
+            // 4. Classic albumart content URI fallback
+            if (bitmap == null && albumId > 0) {
+                Uri artUri = ContentUris.withAppendedId(ALBUM_ART_URI, albumId);
+                try (InputStream is = resolver.openInputStream(artUri)) {
+                    if (is != null) {
+                        bitmap = decodeSampledBitmap(is, requestedSize);
+                    }
+                } catch (Exception ignored) {}
+            }
+
             if (bitmap == null) {
                 call.resolve(new JSObject().put("dataUrl", JSObject.NULL));
                 return;
@@ -325,7 +377,7 @@ public class DeviceMusicPlugin extends Plugin {
 
             try {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out);
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out);
                 String encoded = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
                 bitmap.recycle();
                 call.resolve(new JSObject().put("dataUrl", "data:image/jpeg;base64," + encoded));

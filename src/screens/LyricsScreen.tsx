@@ -313,7 +313,7 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
       >
         {/* Top Bar (with drag-down-to-close handle) */}
         <header
-          className="w-full max-w-3xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between gap-2 shrink-0 touch-none"
+          className="w-full max-w-3xl mx-auto px-4 pt-[max(env(safe-area-inset-top),16px)] pb-2 flex items-center justify-between gap-2 shrink-0 touch-none"
           style={{
             opacity: isVisible ? 1 : 0,
             transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, -10px, 0)',
@@ -743,7 +743,7 @@ export const LyricsScreen: React.FC<LyricsScreenProps> = ({
 
       {/* Bottom Floating Dock */}
       <footer
-        className="w-full max-w-2xl mx-auto px-4 pb-5 pt-1 shrink-0"
+        className="w-full max-w-2xl mx-auto px-4 pb-[max(env(safe-area-inset-bottom),20px)] pt-1 shrink-0"
         style={{
           opacity: isVisible ? 1 : 0,
           transform: isVisible ? 'translate3d(0, 0, 0)' : 'translate3d(0, 22px, 0)',

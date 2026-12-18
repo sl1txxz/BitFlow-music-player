@@ -64,7 +64,7 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   return (
     <div
       key={`search-${reloadNonce}`}
-      className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-8 space-y-5 animate-[fadeIn_0.25s_ease-out]"
+      className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-[max(env(safe-area-inset-top),20px)] pb-8 space-y-5 animate-[fadeIn_0.25s_ease-out]"
     >
       <h1 className="text-[28px] font-extrabold tracking-tight" style={{ color: 'var(--ex-on-surface)' }}>
         Search

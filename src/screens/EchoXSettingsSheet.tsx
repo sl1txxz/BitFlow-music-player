@@ -77,7 +77,7 @@ export const EchoXSettingsSheet: React.FC<EchoXSettingsSheetProps> = ({
       onDismiss={onClose}
       backdropClassName="bg-black/65 backdrop-blur-sm"
       containerClassName="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      panelClassName="w-full max-w-xl max-h-[88vh] rounded-t-[30px] sm:rounded-[30px] border shadow-2xl flex flex-col overflow-hidden"
+      panelClassName="w-full max-w-xl max-h-[90dvh] rounded-t-[30px] sm:rounded-[30px] border shadow-2xl flex flex-col overflow-hidden"
       panelStyle={{
         backgroundColor: 'var(--ex-surface-container)',
         borderColor: 'var(--ex-outline-variant)',
@@ -86,9 +86,14 @@ export const EchoXSettingsSheet: React.FC<EchoXSettingsSheetProps> = ({
       ariaLabel="EchoX Settings"
       testId="settings-sheet"
     >
+        {/* Material 3 Drag Handle (mobile) */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-white/25" />
+        </div>
+
         {/* Header */}
         <div
-          className="px-5 py-4 border-b flex items-center justify-between shrink-0"
+          className="px-5 py-3.5 sm:py-4 border-b flex items-center justify-between shrink-0"
           style={{ borderColor: 'var(--ex-outline-variant)' }}
         >
           <div>
@@ -108,7 +113,7 @@ export const EchoXSettingsSheet: React.FC<EchoXSettingsSheetProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="overflow-y-auto p-5 space-y-6 text-[13px]">
+        <div className="overflow-y-auto p-5 pb-[max(env(safe-area-inset-bottom),24px)] space-y-6 text-[13px]">
           {/* Appearance */}
           <section className="space-y-3">
             <h3 className="text-[14px] font-extrabold uppercase tracking-wider" style={{ color: 'var(--ex-primary)' }}>

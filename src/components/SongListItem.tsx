@@ -71,6 +71,7 @@ export const SongListItem: React.FC<SongListItemProps> = ({
     <>
       <div
         ref={rowRef}
+        data-song-row="true"
         style={{
           backgroundColor: isCurrent ? 'var(--ex-secondary-container)' : 'var(--ex-song-card-bg)',
           transition:
@@ -86,10 +87,14 @@ export const SongListItem: React.FC<SongListItemProps> = ({
           }}
           className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer"
         >
-          <div className="relative shrink-0 overflow-hidden rounded-[14px]">
+          <div data-song-art="true" className="relative shrink-0 overflow-hidden rounded-[14px]">
             <AlbumArtwork
               artUri={song.artUri}
               title={song.title}
+              size={180}
+              albumId={song.albumId}
+              songId={song.mediaStoreId}
+              filePath={song.filePath}
               sizeClassName="w-12 h-12"
               roundedClassName="rounded-[14px]"
               iconSize={20}

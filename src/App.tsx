@@ -360,15 +360,16 @@ const EchoXShell: React.FC = () => {
   };
 
   const hasMiniPlayer = playbackState.currentSong != null;
+  const nativeAndroid = isNativeAndroid();
 
   return (
     <div
-      className="relative h-screen w-full flex overflow-hidden theme-transition"
+      className="relative h-[100dvh] w-full flex overflow-hidden theme-transition"
       style={{ backgroundColor: 'var(--ex-bg)', color: 'var(--ex-on-surface)' }}
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      onDragEnter={nativeAndroid ? undefined : handleDragEnter}
+      onDragOver={nativeAndroid ? undefined : handleDragOver}
+      onDragLeave={nativeAndroid ? undefined : handleDragLeave}
+      onDrop={nativeAndroid ? undefined : handleDrop}
     >
       {/* Hidden native inputs for audio files & folders */}
       <input
@@ -509,7 +510,9 @@ const EchoXShell: React.FC = () => {
           className={`flex-1 min-h-0 overflow-y-auto overscroll-y-contain ${
             isPulling ? 'select-none' : ''
           } ${
-            hasMiniPlayer ? 'pb-40 sm:pb-28' : 'pb-24 sm:pb-10'
+            hasMiniPlayer
+              ? 'pb-[calc(11.5rem+env(safe-area-inset-bottom))] sm:pb-32'
+              : 'pb-[calc(6.75rem+env(safe-area-inset-bottom))] sm:pb-12'
           }`}
         >
           <div
@@ -602,8 +605,10 @@ const EchoXShell: React.FC = () => {
           onDismiss={popRoute}
           backdropClassName="bg-black/45"
           containerClassName="fixed inset-0 sm:left-[88px] overflow-hidden"
-          panelClassName={`w-full h-full overflow-y-auto overscroll-y-contain ${
-            hasMiniPlayer ? 'pb-40 sm:pb-28' : 'pb-24 sm:pb-10'
+          panelClassName={`w-full h-full overflow-y-auto overscroll-y-contain pt-[env(safe-area-inset-top)] ${
+            hasMiniPlayer
+              ? 'pb-[calc(11.5rem+env(safe-area-inset-bottom))] sm:pb-32'
+              : 'pb-[calc(6.75rem+env(safe-area-inset-bottom))] sm:pb-12'
           }`}
           panelStyle={{
             backgroundColor: 'var(--ex-bg)',
@@ -629,7 +634,7 @@ const EchoXShell: React.FC = () => {
         </ExpandSurface>
 
         {/* Bottom Floating Stack (MiniPlayer + Mobile Nav Pill) */}
-        <div className="pointer-events-none fixed bottom-0 left-0 right-0 sm:left-[88px] z-30 px-3 pb-3 sm:pb-4 flex flex-col items-center gap-2.5">
+        <div className="pointer-events-none fixed bottom-0 left-0 right-0 sm:left-[88px] z-30 px-3 pb-[max(env(safe-area-inset-bottom),12px)] sm:pb-4 flex flex-col items-center gap-2.5">
           {hasMiniPlayer && (
             <div className="pointer-events-auto w-full flex justify-center">
               <MiniPlayerBar
@@ -659,8 +664,8 @@ const EchoXShell: React.FC = () => {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {/* Drag & Drop Audio Overlay */}
-      {isDraggingFiles && (
+      {/* Drag & Drop Audio Overlay (web only) */}
+      {!nativeAndroid && isDraggingFiles && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none">
           <div
             className="rounded-[32px] border-2 border-dashed p-10 flex flex-col items-center text-center gap-3 max-w-sm"
@@ -680,7 +685,7 @@ const EchoXShell: React.FC = () => {
 
       {/* Snackbar Toast */}
       {toastMessage && (
-        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] max-w-md w-[calc(100%-2rem)]">
+        <div className="fixed top-[max(env(safe-area-inset-top),16px)] left-1/2 -translate-x-1/2 z-[60] max-w-md w-[calc(100%-2rem)]">
           <div
             className="rounded-2xl px-4 py-3 shadow-2xl border flex items-center justify-between gap-3 text-[13px] font-semibold"
             style={{

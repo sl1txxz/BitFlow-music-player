@@ -9,6 +9,7 @@ const config: CapacitorConfig = {
     allowNavigation: [],
   },
   android: {
+    backgroundColor: '#160D0C',
     allowMixedContent: false,
     captureInput: true,
     webContentsDebuggingEnabled: false,

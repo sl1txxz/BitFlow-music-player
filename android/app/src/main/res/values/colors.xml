@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#B93F3A</color>
+    <color name="colorPrimaryDark">#160D0C</color>
+    <color name="colorAccent">#FF897D</color>
+    <color name="exBackground">#160D0C</color>
+    <color name="exNavigationBar">#160D0C</color>
+</resources>

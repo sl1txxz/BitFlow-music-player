@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   FileText,
@@ -38,15 +38,52 @@ import {
   extractAlbumArtPalette,
 } from '../services/themePalette';
 import { AlbumArtwork } from '../components/AlbumArtwork';
+import { useResolvedArtUri } from '../services/nativeMusic';
 import { ExpressiveConnectedButtonGroup } from '../components/ExpressiveConnectedButtonGroup';
 import {
   CurrentLyricPreviewStrip,
   SquigglySeekBar,
 } from '../components/SquigglySeekBar';
 import { ExpandPopover, ExpandSurface } from '../components/ExpandReveal';
-import { OriginRect, captureOriginRect } from '../utils/expandTransition';
+import { OriginRect, captureOriginRect, prefersReducedMotion } from '../utils/expandTransition';
+import {
+  EXPRESSIVE_NOW_PLAYING_TIMINGS,
+  FlyingArtworkFlip,
+  computeFlyingArtworkTransform,
+  computeMiniPlayerClipPath,
+  computeSheetDragMetrics,
+  normalizeRestingRect,
+} from '../utils/miniPlayerTransition';
 import { EditTrackMetadataDialog } from '../components/Dialogs';
 import { LyricsOriginRect, LyricsScreen } from './LyricsScreen';
+
+const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
+function readLiveMiniPlayerRects(): { bar: OriginRect | null; art: OriginRect | null } {
+  if (typeof document === 'undefined') return { bar: null, art: null };
+  const barEl = document.querySelector<HTMLElement>('[data-mini-player-bar="true"]');
+  const artEl = document.querySelector<HTMLElement>('[data-mini-art="true"]');
+  const dragY = barEl ? parseFloat(barEl.getAttribute('data-mini-drag-y') || '0') || 0 : 0;
+  const barRaw = barEl ? barEl.getBoundingClientRect() : null;
+  const artRaw = artEl ? artEl.getBoundingClientRect() : null;
+  const bar =
+    barRaw && barRaw.width > 0 && barRaw.height > 0
+      ? normalizeRestingRect(
+          { left: barRaw.left, top: barRaw.top, width: barRaw.width, height: barRaw.height },
+          0,
+          dragY
+        )
+      : null;
+  const art =
+    artRaw && artRaw.width > 0 && artRaw.height > 0
+      ? normalizeRestingRect(
+          { left: artRaw.left, top: artRaw.top, width: artRaw.width, height: artRaw.height },
+          0,
+          dragY
+        )
+      : null;
+  return { bar, art };
+}
 
 interface NowPlayingOverlayProps {
   isOpen: boolean;
@@ -141,6 +178,9 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
   const [artPalette, setArtPalette] = useState<AlbumArtPalette | null>(null);
 
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const artSlotRef = useRef<HTMLDivElement | null>(null);
+  const flyingArtRef = useRef<HTMLDivElement | null>(null);
   const trackSwipeStartRef = useRef<{
     x: number;
     y: number;
@@ -150,49 +190,249 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
   } | null>(null);
   const sheetSwipeStartY = useRef<number | null>(null);
   const wasOpenRef = useRef(false);
+  const lastOriginRectRef = useRef<OriginRect | null>(null);
+  const lastMiniArtRectRef = useRef<OriginRect | null>(null);
+  const openSourceArtRef = useRef<{ rect: OriginRect; radiusPx: number } | null>(null);
+  const flyTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
   const [sheetDragY, setSheetDragY] = useState(0);
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const [swipeTrackX, setSwipeTrackX] = useState(0);
   const [isSwipingTrack, setIsSwipingTrack] = useState(false);
   const [trackSlideDir, setTrackSlideDir] = useState<'next' | 'prev' | null>(null);
+  const [songChangedWhileOpen, setSongChangedWhileOpen] = useState(false);
+  const [openMode, setOpenMode] = useState<'miniPlayer' | 'sheetRise'>('miniPlayer');
+  const [morphBarRect, setMorphBarRect] = useState<OriginRect | null>(null);
+  const [flyingArtState, setFlyingArtState] = useState<{
+    targetRect: OriginRect;
+    flip: FlyingArtworkFlip;
+    sourceRadiusScaled: number;
+    targetRadius: number;
+  } | null>(null);
+  const [isArtInFlight, setIsArtInFlight] = useState(false);
+  const currentSongIdRef = useRef<number | null>(currentSong?.id ?? null);
+  currentSongIdRef.current = currentSong?.id ?? null;
+  const lastSongIdOnOpenRef = useRef<number | null>(null);
+  const isExpressivePlusRef = useRef(prefs.nowPlayingLook === NowPlayingLook.EXPRESSIVE_PLUS);
+  isExpressivePlusRef.current = prefs.nowPlayingLook === NowPlayingLook.EXPRESSIVE_PLUS;
+  const isExpressiveRef = useRef(prefs.nowPlayingLook === NowPlayingLook.EXPRESSIVE);
+  isExpressiveRef.current = prefs.nowPlayingLook === NowPlayingLook.EXPRESSIVE;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
 
   const shouldOpen = isOpen && Boolean(currentSong);
+  const reducedMotion = prefersReducedMotion();
 
   useEffect(() => {
+    return () => {
+      if (flyTimerRef.current) window.clearTimeout(flyTimerRef.current);
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  // Capture live MiniPlayer rect before opening or closing
+  useIsoLayoutEffect(() => {
     if (shouldOpen && !wasOpenRef.current) {
       wasOpenRef.current = true;
-      setRendered(true);
-      setAnimPhase('entering');
+      if (closeTimerRef.current) {
+        window.clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+      if (flyTimerRef.current) {
+        window.clearTimeout(flyTimerRef.current);
+        flyTimerRef.current = null;
+      }
+
+      const live = readLiveMiniPlayerRects();
+      const originKind = nowPlayingOriginRect?.kind;
+      const isFromMini =
+        originKind === 'miniPlayer' || (!originKind && Boolean(live.bar));
+
+      if (isFromMini) {
+        const chosenBar = live.bar ?? nowPlayingOriginRect ?? lastOriginRectRef.current;
+        lastOriginRectRef.current = chosenBar;
+        lastMiniArtRectRef.current = live.art ?? nowPlayingOriginRect?.artRect ?? null;
+        openSourceArtRef.current = lastMiniArtRectRef.current
+          ? {
+              rect: lastMiniArtRectRef.current,
+              radiusPx: EXPRESSIVE_NOW_PLAYING_TIMINGS.miniArtRadiusPx,
+            }
+          : null;
+        setMorphBarRect(chosenBar);
+        setOpenMode('miniPlayer');
+      } else {
+        // Song card / song row / Shuffle All: rise cleanly full-width while flying the tapped artwork!
+        if (live.bar) {
+          lastOriginRectRef.current = live.bar;
+          setMorphBarRect(live.bar);
+        }
+        lastMiniArtRectRef.current = live.art;
+        const tappedArt = nowPlayingOriginRect?.artRect;
+        openSourceArtRef.current =
+          tappedArt && tappedArt.width > 0 && tappedArt.height > 0
+            ? {
+                rect: tappedArt,
+                radiusPx: nowPlayingOriginRect?.artRadiusPx ?? 16,
+              }
+            : null;
+        setOpenMode('sheetRise');
+      }
+
+      lastSongIdOnOpenRef.current = currentSongIdRef.current;
+      setSongChangedWhileOpen(false);
       setSheetDragY(0);
-      let raf2 = 0;
-      const raf1 = window.requestAnimationFrame(() => {
-        raf2 = window.requestAnimationFrame(() => {
-          setAnimPhase('open');
-        });
-      });
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        window.cancelAnimationFrame(raf2);
-      };
+      setFlyingArtState(null);
+      setIsArtInFlight(false);
+      setAnimPhase('entering');
+      setRendered(true);
     } else if (!shouldOpen && wasOpenRef.current) {
       wasOpenRef.current = false;
-      setAnimPhase('closing');
-      const timer = window.setTimeout(() => {
+      if (flyTimerRef.current) {
+        window.clearTimeout(flyTimerRef.current);
+        flyTimerRef.current = null;
+      }
+
+      const live = readLiveMiniPlayerRects();
+      const targetBar = live.bar ?? lastOriginRectRef.current;
+      const targetArt = live.art ?? lastMiniArtRectRef.current;
+      if (targetBar) {
+        lastOriginRectRef.current = targetBar;
+        setMorphBarRect(targetBar);
+      }
+
+      const artSlotEl = artSlotRef.current;
+      const slotRaw =
+        artSlotEl && !isExpressivePlusRef.current ? artSlotEl.getBoundingClientRect() : null;
+      const startSlotRect =
+        slotRaw && slotRaw.width > 0 && slotRaw.height > 0
+          ? { left: slotRaw.left, top: slotRaw.top, width: slotRaw.width, height: slotRaw.height }
+          : null;
+
+      const flip =
+        !reducedMotion && startSlotRect && targetArt
+          ? computeFlyingArtworkTransform(targetArt, startSlotRect)
+          : null;
+      const targetRadius = isExpressiveRef.current ? 18 : isPlayingRef.current ? 34 : 24;
+
+      if (flip && startSlotRect) {
+        const sourceRadiusScaled = Math.round(
+          EXPRESSIVE_NOW_PLAYING_TIMINGS.miniArtRadiusPx / Math.max(0.1, flip.scaleX)
+        );
+        setFlyingArtState({
+          targetRect: startSlotRect,
+          flip,
+          sourceRadiusScaled,
+          targetRadius,
+        });
+        setIsArtInFlight(true);
+      } else {
+        setFlyingArtState(null);
+        setIsArtInFlight(false);
+      }
+
+      // Mount flying artwork at full slot rect, force reflow, then animate to MiniPlayer
+      let raf2 = 0;
+      const raf1 = window.requestAnimationFrame(() => {
+        if (sheetRef.current) void sheetRef.current.getBoundingClientRect();
+        if (flyingArtRef.current) void flyingArtRef.current.getBoundingClientRect();
+        raf2 = window.requestAnimationFrame(() => {
+          setAnimPhase('closing');
+        });
+      });
+
+      const waitMs = reducedMotion ? 100 : EXPRESSIVE_NOW_PLAYING_TIMINGS.closeMs + 35;
+      if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
         setRendered(false);
+        setIsArtInFlight(false);
+        setFlyingArtState(null);
         setShowLyrics(false);
         setShowQueueModal(false);
         setShowCustomizeModal(false);
         setShowMoreMenu(false);
         setSheetDragY(0);
-      }, 380);
-      return () => window.clearTimeout(timer);
+        setSongChangedWhileOpen(false);
+        closeTimerRef.current = null;
+      }, waitMs);
+
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        window.cancelAnimationFrame(raf2);
+      };
     }
-  }, [shouldOpen]);
+  }, [nowPlayingOriginRect, reducedMotion, shouldOpen]);
+
+  // Measure target artwork slot once overlay mounts in 'entering' phase, force reflow, then trigger 'open'
+  useIsoLayoutEffect(() => {
+    if (!rendered || !shouldOpen || animPhase !== 'entering') return;
+
+    const artSlotEl = artSlotRef.current;
+    const slotRaw =
+      artSlotEl && !isExpressivePlusRef.current ? artSlotEl.getBoundingClientRect() : null;
+    const targetSlotRect =
+      slotRaw && slotRaw.width > 0 && slotRaw.height > 0
+        ? { left: slotRaw.left, top: slotRaw.top, width: slotRaw.width, height: slotRaw.height }
+        : null;
+    const sourceArtInfo = openSourceArtRef.current;
+    const flip =
+      !reducedMotion && sourceArtInfo && targetSlotRect
+        ? computeFlyingArtworkTransform(sourceArtInfo.rect, targetSlotRect)
+        : null;
+    const targetRadius = isExpressiveRef.current ? 18 : isPlayingRef.current ? 34 : 24;
+
+    if (flip && targetSlotRect && sourceArtInfo) {
+      const sourceRadiusScaled = Math.round(
+        sourceArtInfo.radiusPx / Math.max(0.1, Math.min(flip.scaleX, flip.scaleY))
+      );
+      setFlyingArtState({
+        targetRect: targetSlotRect,
+        flip,
+        sourceRadiusScaled,
+        targetRadius,
+      });
+      setIsArtInFlight(true);
+    }
+
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      if (sheetRef.current) void sheetRef.current.getBoundingClientRect();
+      if (flyingArtRef.current) void flyingArtRef.current.getBoundingClientRect();
+      raf2 = window.requestAnimationFrame(() => {
+        setAnimPhase('open');
+        if (flip) {
+          flyTimerRef.current = window.setTimeout(() => {
+            setIsArtInFlight(false);
+            setFlyingArtState(null);
+            flyTimerRef.current = null;
+          }, EXPRESSIVE_NOW_PLAYING_TIMINGS.artOpenMs + 30);
+        }
+      });
+    });
+
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [animPhase, reducedMotion, rendered, shouldOpen]);
+
+  useEffect(() => {
+    if (!shouldOpen || currentSong?.id == null) return;
+    if (lastSongIdOnOpenRef.current != null && lastSongIdOnOpenRef.current !== currentSong.id) {
+      setSongChangedWhileOpen(true);
+    }
+    lastSongIdOnOpenRef.current = currentSong.id;
+  }, [currentSong?.id, shouldOpen]);
+
+  const resolvedCurrentArt = useResolvedArtUri(currentSong?.artUri, 720, {
+    albumId: currentSong?.albumId,
+    songId: currentSong?.mediaStoreId,
+    filePath: currentSong?.filePath,
+  });
 
   useEffect(() => {
     let cancelled = false;
-    if (currentSong?.artUri) {
-      extractAlbumArtPalette(currentSong.artUri).then((p) => {
+    if (resolvedCurrentArt) {
+      extractAlbumArtPalette(resolvedCurrentArt).then((p) => {
         if (!cancelled) setArtPalette(p);
       });
     } else {
@@ -201,7 +441,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [currentSong?.artUri]);
+  }, [resolvedCurrentArt]);
 
   useEffect(() => {
     if (!showMoreMenu) return;
@@ -518,76 +758,100 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
     : 'rgba(255,255,255,0.24)';
 
   const isSheetOpen = animPhase === 'open';
-  const dragScale = isDraggingSheet ? Math.max(0.92, 1 - sheetDragY * 0.0004) : 1;
-
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 844;
-  const enteringClipPath = nowPlayingOriginRect
-    ? `inset(${Math.max(0, Math.round(nowPlayingOriginRect.top))}px ${Math.max(
-        0,
-        Math.round(vw - (nowPlayingOriginRect.left + nowPlayingOriginRect.width))
-      )}px ${Math.max(
-        0,
-        Math.round(vh - (nowPlayingOriginRect.top + nowPlayingOriginRect.height))
-      )}px ${Math.max(0, Math.round(nowPlayingOriginRect.left))}px round 24px)`
+  const dragMetrics = computeSheetDragMetrics(sheetDragY, vh);
+
+  const activeMorphRect = morphBarRect ?? lastOriginRectRef.current;
+  const useContainerClip =
+    !reducedMotion && (animPhase === 'closing' ? Boolean(activeMorphRect) : openMode === 'miniPlayer' && Boolean(activeMorphRect));
+  const originClipPath = useContainerClip
+    ? computeMiniPlayerClipPath(
+        activeMorphRect,
+        vw,
+        vh,
+        EXPRESSIVE_NOW_PLAYING_TIMINGS.originRadiusPx
+      )
     : undefined;
 
+  // On MiniPlayer open or ANY close: morph symmetrically into/out of the MiniPlayer pill rect.
+  // On Song card / Song row / button open: rise smoothly full-width with rounded top corners!
   const sheetClipPath =
-    animPhase === 'entering' && enteringClipPath
-      ? enteringClipPath
-      : animPhase === 'open'
+    !isSheetOpen && originClipPath
+      ? originClipPath
+      : isSheetOpen && useContainerClip
       ? 'inset(0px 0px 0px 0px round 0px)'
       : undefined;
 
   const sheetTransform =
-    animPhase === 'entering'
-      ? enteringClipPath
-        ? 'translate3d(0, 0, 0) scale(0.985)'
-        : 'translate3d(0, 100%, 0) scale(0.94)'
-      : animPhase === 'closing'
-      ? 'translate3d(0, 100%, 0) scale(0.95)'
-      : `translate3d(0, ${sheetDragY}px, 0) scale(${dragScale})`;
-  const sheetRadiusPx =
-    animPhase !== 'open' ? 28 : Math.min(34, Math.round(sheetDragY * 0.25));
-  const backdropOpacity =
-    animPhase !== 'open' ? 0 : Math.max(0, 1 - sheetDragY / 360);
+    !isSheetOpen && !originClipPath
+      ? animPhase === 'closing'
+        ? 'translate3d(0, 100%, 0) scale(0.95)'
+        : 'translate3d(0, 72px, 0) scale(0.92)'
+      : `translate3d(0, ${sheetDragY}px, 0) scale(${isDraggingSheet ? dragMetrics.scale : 1})`;
+
+  const sheetRadiusPx = !isSheetOpen
+    ? originClipPath
+      ? EXPRESSIVE_NOW_PLAYING_TIMINGS.originRadiusPx
+      : 34
+    : dragMetrics.radiusPx;
+  const backdropOpacity = !isSheetOpen ? 0 : dragMetrics.backdropOpacity;
+
+  const flyingArtActive = Boolean(flyingArtState && isArtInFlight && resolvedCurrentArt && !isExpressivePlus);
+  const flyingArtIsAtOrigin =
+    flyingArtActive && (animPhase === 'entering' || animPhase === 'closing');
+  const ambientGlowColor = expressivePalette.pillAccent || NOW_PLAYING_COLORS.playSurface;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden select-none">
       {/* Dimmed Backdrop behind expanding/collapsing sheet */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-black/65 backdrop-blur-md pointer-events-none"
+        className="absolute inset-0 bg-black/68 backdrop-blur-md pointer-events-none"
         style={{
           opacity: backdropOpacity,
-          transition: isDraggingSheet ? 'none' : 'opacity 360ms ease',
+          transition:
+            isDraggingSheet || reducedMotion || animPhase === 'entering'
+              ? 'none'
+              : animPhase === 'closing'
+              ? `opacity ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}`
+              : `opacity ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openMs}ms ease`,
         }}
       />
 
       <div
+        ref={sheetRef}
+        data-state={animPhase}
+        data-open-mode={openMode}
         className="relative w-full h-full flex flex-col text-white overflow-y-auto origin-bottom"
         style={{
           ...bgStyle,
           clipPath: sheetClipPath,
           transform:
-            showLyrics && animPhase === 'open'
+            showLyrics && isSheetOpen
               ? 'translate3d(0, 0, 0) scale(0.955)'
               : sheetTransform,
           borderTopLeftRadius: `${sheetRadiusPx}px`,
           borderTopRightRadius: `${sheetRadiusPx}px`,
           opacity:
-            animPhase === 'entering' && enteringClipPath
-              ? 0.88
+            animPhase === 'entering'
+              ? originClipPath
+                ? 1
+                : 0
               : animPhase === 'closing'
-              ? 0.85
+              ? originClipPath
+                ? 0
+                : 0.4
               : showLyrics
               ? 0.5
               : 1,
-          transition: isDraggingSheet
-            ? 'none'
-            : animPhase === 'closing'
-            ? 'transform 360ms cubic-bezier(0.32, 0.72, 0, 1), border-radius 360ms ease, opacity 320ms ease'
-            : 'clip-path 520ms cubic-bezier(0.22, 1, 0.36, 1), transform 520ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
+          transition:
+            isDraggingSheet || reducedMotion || animPhase === 'entering'
+              ? 'none'
+              : animPhase === 'closing'
+              ? `clip-path ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}, transform ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}, border-radius ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}, opacity 95ms ease ${Math.max(0, EXPRESSIVE_NOW_PLAYING_TIMINGS.closeMs - 95)}ms`
+              : `clip-path ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openCurve}, transform ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openCurve}, border-radius ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openCurve}, opacity 210ms ease`,
+          willChange: 'clip-path, transform, opacity',
         }}
       >
         {/* Background bleed artwork for Expressive+ */}
@@ -612,9 +876,9 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
                   : 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
               }}
             >
-              {currentSong.artUri ? (
+              {resolvedCurrentArt ? (
                 <img
-                  src={currentSong.artUri}
+                  src={resolvedCurrentArt}
                   alt={currentSong.title}
                   className="w-full h-full object-cover"
                   referrerPolicy="no-referrer"
@@ -640,11 +904,16 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
 
         {/* Top Bar (with drag-to-collapse handle) */}
         <header
-          className="relative z-20 w-full max-w-2xl mx-auto px-4 pt-4 pb-2 flex items-center justify-between shrink-0 touch-none"
+          className="relative z-20 w-full max-w-2xl mx-auto px-4 pt-[max(env(safe-area-inset-top),16px)] pb-2 flex items-center justify-between shrink-0 touch-none"
           style={{
             opacity: isSheetOpen ? 1 : 0,
-            transform: isSheetOpen ? 'translateY(0)' : 'translateY(-10px)',
-            transition: 'opacity 320ms ease 80ms, transform 420ms cubic-bezier(0.22, 1, 0.36, 1) 60ms',
+            transform: isSheetOpen ? 'translate3d(0, 0, 0)' : 'translate3d(0, -14px, 0)',
+            transition:
+              reducedMotion || animPhase === 'entering'
+                ? 'none'
+                : animPhase === 'closing'
+                ? `opacity 160ms ease, transform 220ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}`
+                : `opacity 300ms ease 140ms, transform 380ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openCurve} 110ms`,
           }}
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest('button')) return;
@@ -951,47 +1220,86 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
           {isExpressivePlus ? (
             <div className="min-h-[34vh] w-full" />
           ) : (
-            <div
-              key={currentSong.id}
-              style={{
-                width: `${artSizePx}px`,
-                height: `${artSizePx}px`,
-                maxWidth: '82vw',
-                maxHeight: '82vw',
-                opacity: isSheetOpen ? Math.max(0.45, 1 - swipeProgress * 0.4) : 0.25,
-                transform: isSheetOpen
-                  ? `translate3d(${swipeTrackX}px, 0, 0) rotate(${swipeTrackX * 0.03}deg) scale(${
-                      1 - swipeProgress * 0.04
-                    })`
-                  : 'translate3d(0, 34px, 0) scale(0.76)',
-                transition: isSwipingTrack
-                  ? 'none'
-                  : 'transform 460ms cubic-bezier(0.22, 1, 0.36, 1), opacity 300ms ease, width 300ms ease, height 300ms ease',
-              }}
-              className={
-                isSheetOpen
-                  ? trackSlideDir === 'next'
-                    ? 'animate-track-swap-next'
-                    : trackSlideDir === 'prev'
-                    ? 'animate-track-swap-prev'
-                    : 'animate-track-swap'
-                  : ''
-              }
-            >
-              <AlbumArtwork
-                artUri={currentSong.artUri}
-                title={currentSong.title}
-                sizeClassName="w-full h-full"
-                roundedClassName={
-                  isExpressive
-                    ? 'rounded-[18px]'
-                    : isPlaying
-                    ? 'rounded-[34px]'
-                    : 'rounded-[24px]'
-                }
-                iconSize={64}
-                className="shadow-2xl transition-all duration-300"
+            <div className="relative flex items-center justify-center">
+              {/* Soft Ambient Artwork Glow Bloom */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-10 rounded-full blur-3xl"
+                style={{
+                  background: `radial-gradient(circle, ${ambientGlowColor} 0%, transparent 68%)`,
+                  opacity: isSheetOpen ? 0.36 : 0,
+                  transform: isSheetOpen ? 'scale(1)' : 'scale(0.62)',
+                  transition:
+                    reducedMotion || animPhase === 'entering'
+                      ? 'none'
+                      : animPhase === 'closing'
+                      ? `opacity 200ms ease, transform 240ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}`
+                      : 'opacity 560ms ease 140ms, transform 640ms cubic-bezier(0.22, 1, 0.36, 1) 120ms',
+                }}
               />
+              <div
+                ref={artSlotRef}
+                data-np-art="true"
+                key={currentSong.id}
+                style={{
+                  width: `${artSizePx}px`,
+                  height: `${artSizePx}px`,
+                  maxWidth: '82vw',
+                  maxHeight: '82vw',
+                  opacity: flyingArtActive
+                    ? 0
+                    : isSheetOpen
+                    ? Math.max(0.45, 1 - swipeProgress * 0.4)
+                    : 0,
+                  transform: isSheetOpen
+                    ? `translate3d(${swipeTrackX}px, 0, 0) rotate(${swipeTrackX * 0.03}deg) scale(${
+                        1 - swipeProgress * 0.04
+                      })`
+                    : flyingArtState
+                    ? 'translate3d(0, 0, 0) scale(1)'
+                    : animPhase === 'closing'
+                    ? 'translate3d(0, 48px, 0) scale(0.72)'
+                    : 'translate3d(0, 42px, 0) scale(0.72)',
+                  transition:
+                    isSwipingTrack || reducedMotion || flyingArtActive || animPhase === 'entering'
+                      ? 'none'
+                      : animPhase === 'closing'
+                      ? `transform 300ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}, opacity 180ms ease`
+                      : openSourceArtRef.current
+                      ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), width 300ms ease, height 300ms ease'
+                      : `transform ${EXPRESSIVE_NOW_PLAYING_TIMINGS.artOpenMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.artSpringCurve} 40ms, opacity 240ms ease 40ms, width 300ms ease, height 300ms ease`,
+                }}
+                className={`relative ${
+                  isSheetOpen
+                    ? trackSlideDir === 'next'
+                      ? 'animate-track-swap-next'
+                      : trackSlideDir === 'prev'
+                      ? 'animate-track-swap-prev'
+                      : songChangedWhileOpen
+                      ? 'animate-track-swap'
+                      : ''
+                    : ''
+                }`}
+              >
+                <AlbumArtwork
+                  artUri={currentSong.artUri}
+                  title={currentSong.title}
+                  size={640}
+                  albumId={currentSong.albumId}
+                  songId={currentSong.mediaStoreId}
+                  filePath={currentSong.filePath}
+                  sizeClassName="w-full h-full"
+                  roundedClassName={
+                    isExpressive
+                      ? 'rounded-[18px]'
+                      : isPlaying
+                      ? 'rounded-[34px]'
+                      : 'rounded-[24px]'
+                  }
+                  iconSize={64}
+                  className="shadow-2xl transition-all duration-300"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1001,9 +1309,15 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
           className="space-y-4"
           style={{
             opacity: isSheetOpen ? 1 : 0,
-            transform: isSheetOpen ? 'translate3d(0, 0, 0)' : 'translate3d(0, 26px, 0)',
+            transform: isSheetOpen
+              ? 'translate3d(0, 0, 0) scale(1)'
+              : 'translate3d(0, 30px, 0) scale(0.96)',
             transition:
-              'transform 500ms cubic-bezier(0.22, 1, 0.36, 1) 110ms, opacity 360ms ease 90ms',
+              reducedMotion || animPhase === 'entering'
+                ? 'none'
+                : animPhase === 'closing'
+                ? `transform 210ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}, opacity 150ms ease`
+                : `transform 460ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openCurve} 110ms, opacity 300ms ease 100ms`,
           }}
         >
           <div
@@ -1013,7 +1327,9 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
                 ? 'animate-track-swap-next'
                 : trackSlideDir === 'prev'
                 ? 'animate-track-swap-prev'
-                : 'animate-track-swap'
+                : songChangedWhileOpen
+                ? 'animate-track-swap'
+                : ''
             }`}
             style={{
               transform: `translate3d(${swipeTrackX * 0.42}px, 0, 0)`,
@@ -1075,7 +1391,19 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
           </div>
 
           {/* Ordered Blocks: Seek / Controls / Lyrics Strip */}
-          <div className="space-y-3.5">
+          <div
+            className="space-y-3.5"
+            style={{
+              opacity: isSheetOpen ? 1 : 0,
+              transform: isSheetOpen ? 'translate3d(0, 0, 0)' : 'translate3d(0, 24px, 0)',
+              transition:
+                reducedMotion || animPhase === 'entering'
+                  ? 'none'
+                  : animPhase === 'closing'
+                  ? `transform 180ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}, opacity 130ms ease`
+                  : `transform 460ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openCurve} 150ms, opacity 300ms ease 130ms`,
+            }}
+          >
             {blocks.map((block) => {
               if (block === 'SEEK') {
                 return (
@@ -1121,6 +1449,45 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
         </div>
       </main>
 
+      {/* Shared-Element Flying Album Artwork Clone (Container Transform) */}
+      {flyingArtActive && flyingArtState && (
+        <div
+          ref={flyingArtRef}
+          aria-hidden="true"
+          data-testid="flying-artwork"
+          className="pointer-events-none fixed overflow-hidden z-[52] shadow-2xl"
+          style={{
+            left: `${flyingArtState.targetRect.left}px`,
+            top: `${flyingArtState.targetRect.top}px`,
+            width: `${flyingArtState.targetRect.width}px`,
+            height: `${flyingArtState.targetRect.height}px`,
+            transformOrigin: '0 0',
+            borderRadius: `${
+              flyingArtIsAtOrigin
+                ? flyingArtState.sourceRadiusScaled
+                : flyingArtState.targetRadius
+            }px`,
+            transform: flyingArtIsAtOrigin
+              ? `translate3d(${flyingArtState.flip.dx}px, ${flyingArtState.flip.dy}px, 0) scale(${flyingArtState.flip.scaleX}, ${flyingArtState.flip.scaleY})`
+              : 'translate3d(0, 0, 0) scale(1, 1)',
+            transition:
+              reducedMotion || animPhase === 'entering'
+                ? 'none'
+                : animPhase === 'closing'
+                ? `transform ${EXPRESSIVE_NOW_PLAYING_TIMINGS.artCloseMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}, border-radius ${EXPRESSIVE_NOW_PLAYING_TIMINGS.artCloseMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.closeCurve}`
+                : `transform ${EXPRESSIVE_NOW_PLAYING_TIMINGS.artOpenMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.artSpringCurve}, border-radius ${EXPRESSIVE_NOW_PLAYING_TIMINGS.artOpenMs}ms ${EXPRESSIVE_NOW_PLAYING_TIMINGS.openCurve}`,
+            willChange: 'transform, border-radius',
+          }}
+        >
+          <img
+            src={resolvedCurrentArt!}
+            alt=""
+            className="w-full h-full object-cover"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+      )}
+
       {/* Up Next Queue Modal */}
       <ExpandSurface
         isOpen={showQueueModal}
@@ -1162,6 +1529,10 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
                 <AlbumArtwork
                   artUri={song.artUri}
                   title={song.title}
+                  size={160}
+                  albumId={song.albumId}
+                  songId={song.mediaStoreId}
+                  filePath={song.filePath}
                   sizeClassName="w-10 h-10"
                   roundedClassName="rounded-xl"
                   iconSize={16}

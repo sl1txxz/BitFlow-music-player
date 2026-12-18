@@ -93,7 +93,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         background: 'linear-gradient(180deg, var(--ex-library-bg-top) 0%, var(--ex-library-bg-bottom) 100%)',
       }}
     >
-      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-8 space-y-4">
+      <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 pt-[max(env(safe-area-inset-top),20px)] pb-8 space-y-4">
         {/* Header */}
         <header className="flex items-center justify-between gap-3">
           <div>

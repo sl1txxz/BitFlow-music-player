@@ -27,15 +27,15 @@ export const FloatingPillNavBar: React.FC<NavBarProps> = ({
   return (
     <nav
       aria-label="Primary navigation"
-      className={`sm:hidden transition-all duration-300 ease-out flex justify-center pointer-events-none ${
+      className={`sm:hidden transition-all duration-300 ease-out flex justify-center w-full pointer-events-none ${
         visible ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0'
       }`}
     >
       <div
-        className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-2 rounded-[32px] border shadow-xl backdrop-blur-md"
+        className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-2 rounded-[32px] border shadow-[0_10px_32px_rgba(0,0,0,0.45)] backdrop-blur-xl"
         style={{
-          backgroundColor: 'var(--ex-surface-high)',
-          borderColor: 'var(--ex-outline-variant)',
+          backgroundColor: 'color-mix(in srgb, var(--ex-surface-high) 92%, transparent)',
+          borderColor: 'color-mix(in srgb, var(--ex-outline-variant) 85%, transparent)',
         }}
       >
         {ITEMS.map(({ id, label, Icon }) => {
@@ -50,14 +50,18 @@ export const FloatingPillNavBar: React.FC<NavBarProps> = ({
                 backgroundColor: selected ? 'var(--ex-primary-container)' : 'transparent',
                 color: selected ? 'var(--ex-on-primary-container)' : 'var(--ex-on-surface-variant)',
               }}
-              className={`h-11 rounded-[24px] flex items-center justify-center transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer ${
-                selected ? 'px-4 gap-2' : 'px-3.5 gap-0 hover:bg-white/5'
+              className={`min-h-[46px] rounded-[24px] flex items-center justify-center transition-all duration-250 ease-out whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
+                selected ? 'px-5 gap-2 shadow-sm' : 'px-4 gap-0'
               }`}
             >
-              <Icon size={20} strokeWidth={selected ? 2.4 : 1.9} />
-              {selected && (
-                <span className="text-[13px] font-bold tracking-tight">{label}</span>
-              )}
+              <Icon size={20} strokeWidth={selected ? 2.5 : 1.9} />
+              <span
+                className={`text-[13px] font-bold tracking-tight overflow-hidden transition-all duration-250 ${
+                  selected ? 'max-w-[72px] opacity-100' : 'max-w-0 opacity-0'
+                }`}
+              >
+                {label}
+              </span>
             </button>
           );
         })}
@@ -81,7 +85,7 @@ export const DesktopNavigationRail: React.FC<{
     >
       <div className="mb-3 flex flex-col items-center gap-1.5">
         <img
-          src="/assets/echox_icon.jpg"
+          src="./assets/echox_icon.jpg"
           alt="EchoX"
           className="w-11 h-11 rounded-2xl object-cover shadow-md"
         />
@@ -102,7 +106,7 @@ export const DesktopNavigationRail: React.FC<{
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={selected ? 'page' : undefined}
-              className="w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer group"
+              className="w-full py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer group active:scale-95"
               style={{
                 backgroundColor: selected ? 'var(--ex-primary-container)' : 'transparent',
                 color: selected ? 'var(--ex-on-primary-container)' : 'var(--ex-on-surface-variant)',
