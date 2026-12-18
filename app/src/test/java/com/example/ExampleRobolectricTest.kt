@@ -27,6 +27,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.media3.common.Player
@@ -38,9 +41,6 @@ import kotlinx.coroutines.runBlocking
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.lyrics.SyncedLyricLine
-import com.example.data.lyrics.SyncedLyricWord
-import com.example.data.lyrics.buildEnglishTranslationPrompt
-import com.example.data.lyrics.parseEnglishTranslationsJson
 import com.example.data.lyrics.parseLrc
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
@@ -1552,70 +1552,6 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `english only translation keeps original lyrics unchanged and renders english subtitle beneath line`() {
-        val prompt = buildEnglishTranslationPrompt(listOf("君の夢を見る"))
-        assertTrue(prompt.contains("ONLY into English"))
-
-        val parsed = parseEnglishTranslationsJson(
-            rawJson = """{"translations":[{"index":0,"english":""},{"index":1,"english":"I see your dream"}]}""",
-            validRange = 0..1
-        )
-        assertEquals(mapOf(1 to "I see your dream"), parsed)
-
-        val song = sampleSong(id = 902L, title = "Midnight Tokyo", artist = "EchoX")
-        var showEn by mutableStateOf(false)
-        composeRule.setContent {
-            SonoraTheme {
-                LyricsScreen(
-                    playbackState = PlaybackUiState(
-                        currentSong = song,
-                        positionMs = 15_000L,
-                        durationMs = 190_000L
-                    ),
-                    lyricsContent = LyricsContent(
-                        trackKey = "midnight tokyo::echox",
-                        title = song.title,
-                        artist = song.artist,
-                        plainLyrics = "English opening line\n君の夢を見る",
-                        syncedLines = listOf(
-                            SyncedLyricLine(5_000L, "English opening line"),
-                            SyncedLyricLine(14_000L, "君の夢を見る", listOf(SyncedLyricWord(14_000L, 14_500L, "君の"), SyncedLyricWord(14_500L, 15_500L, "夢を見る")))
-                        ),
-                        sourceName = "LRCLIB",
-                        englishTranslations = parsed
-                    ),
-                    isFetching = false,
-                    errorMessage = null,
-                    selectedSource = LyricsSource.AUTO,
-                    queryTitle = song.title,
-                    queryArtist = song.artist,
-                    bottomContentPadding = 0.dp,
-                    onBack = {},
-                    onTogglePlayPause = {},
-                    onQueryTitleChange = {},
-                    onQueryArtistChange = {},
-                    onSelectSource = {},
-                    onFetchLyrics = {},
-                    onUseCurrentTrack = {},
-                    onSeekToMs = {},
-                    onSaveCustomLyrics = {},
-                    onClearLyrics = {},
-                    showEnglishTranslation = showEn,
-                    onToggleEnglishTranslation = { showEn = !showEn }
-                )
-            }
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("lyrics_translation_line_1").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("lyrics_translate_en_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("君の夢を見る", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("lyrics_translation_line_1", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("I see your dream", useUnmergedTree = true).assertIsDisplayed()
-    }
-
-    @Test
     fun `md3e bouncy page and pill spring specs have playful underdamped physics and respect reduced motion`() {
         val pageSpring = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = false) as SpringSpec<Float>
         val pillSpring = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = false) as SpringSpec<Float>
@@ -1626,5 +1562,106 @@ class ExampleRobolectricTest {
         val reducedPill = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = true)
         assertFalse(reducedPage is SpringSpec<Float>)
         assertFalse(reducedPill is SpringSpec<Float>)
+    }
+
+    @Test
+    fun `mini player bar supports horizontal swipe left and right to skip tracks while preserving tap to expand`() {
+        val song = sampleSong(id = 910L, title = "Midnight City", artist = "M83")
+        var skipNextCount = 0
+        var skipPreviousCount = 0
+        var expandCount = 0
+
+        composeRule.setContent {
+            SonoraTheme {
+                MiniPlayerBar(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 20_000L,
+                        durationMs = 240_000L
+                    ),
+                    onExpand = { expandCount++ },
+                    onTogglePlayPause = {},
+                    onSkipNext = { skipNextCount++ },
+                    onSkipPrevious = { skipPreviousCount++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("mini_player_bar").performTouchInput { swipeLeft() }
+        composeRule.waitForIdle()
+        assertEquals(1, skipNextCount)
+        assertEquals(0, skipPreviousCount)
+        assertEquals(0, expandCount)
+
+        composeRule.onNodeWithTag("mini_player_bar").performTouchInput { swipeRight() }
+        composeRule.waitForIdle()
+        assertEquals(1, skipNextCount)
+        assertEquals(1, skipPreviousCount)
+        assertEquals(0, expandCount)
+
+        composeRule.onNodeWithTag("mini_player_bar").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, expandCount)
+    }
+
+    @Test
+    fun `now playing artwork supports horizontal swipe left and right to skip tracks in default, expressive, and expressive plus looks`() {
+        val song = sampleSong(id = 920L, title = "Resonance", artist = "HOME")
+        val look = mutableStateOf(NowPlayingLook.DEFAULT)
+        var skipNextCount = 0
+        var skipPreviousCount = 0
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 12_000L,
+                        durationMs = 210_000L
+                    ),
+                    favoriteSong = false,
+                    nowPlayingLook = look.value,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = { skipNextCount++ },
+                    onSkipPrevious = { skipPreviousCount++ },
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val lookTags = listOf(
+            NowPlayingLook.DEFAULT to "default_square_artwork",
+            NowPlayingLook.EXPRESSIVE to "expressive_square_artwork",
+            NowPlayingLook.EXPRESSIVE_PLUS to "expressive_plus_artwork"
+        )
+
+        lookTags.forEachIndexed { index, (targetLook, artworkTag) ->
+            look.value = targetLook
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput { swipeLeft() }
+            composeRule.waitForIdle()
+            assertEquals("Expected swipeLeft to skip next for $targetLook", index + 1, skipNextCount)
+
+            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput { swipeRight() }
+            composeRule.waitForIdle()
+            assertEquals("Expected swipeRight to skip previous for $targetLook", index + 1, skipPreviousCount)
+        }
     }
 }

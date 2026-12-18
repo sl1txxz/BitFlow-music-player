@@ -11,7 +11,6 @@ import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.lyrics.cleanArtistName
 import com.example.data.lyrics.cleanTrackTitle
-import com.example.data.lyrics.extractTranslatableLyricLines
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.RepeatMode
@@ -83,11 +82,7 @@ data class LyricsUiState(
     val selectedSource: LyricsSource = LyricsSource.AUTO,
     val lyricsContent: LyricsContent? = null,
     val isFetching: Boolean = false,
-    val errorMessage: String? = null,
-    val showEnglishTranslation: Boolean = false,
-    val isTranslating: Boolean = false,
-    val translationError: String? = null,
-    val translationNote: String? = null
+    val errorMessage: String? = null
 )
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
@@ -95,7 +90,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as SonoraApplication
     private val repository = app.musicRepository
     private val lyricsRepository = app.lyricsRepository
-    private val lyricsTranslator = app.lyricsTranslator
     private val prefsRepository = app.preferencesRepository
     private val playbackController = app.playbackController
 
@@ -107,7 +101,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _lyricsState = MutableStateFlow(LyricsUiState())
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
     private var lyricsFetchJob: Job? = null
-    private var lyricsTranslationJob: Job? = null
 
     val cachedLyricsCount: StateFlow<Int> = repository.observeLyricsCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
@@ -476,15 +469,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val durationSec = if (activeSong != null && matchesActiveSong) activeSong.durationMs / 1000L else 0L
 
         lyricsFetchJob?.cancel()
-        lyricsTranslationJob?.cancel()
         lyricsFetchJob = viewModelScope.launch {
             _lyricsState.update {
                 it.copy(
                     isFetching = true,
-                    errorMessage = null,
-                    isTranslating = false,
-                    translationError = null,
-                    translationNote = null
+                    errorMessage = null
                 )
             }
             val result = lyricsRepository.fetchLyrics(
@@ -503,84 +492,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             errorMessage = null
                         )
                     }
-                    if (_lyricsState.value.showEnglishTranslation && !content.hasEnglishTranslations) {
-                        translateCurrentLyricsToEnglish()
-                    }
                 },
                 onFailure = { error ->
                     _lyricsState.update {
                         it.copy(
                             isFetching = false,
                             errorMessage = error.message ?: "Unable to fetch lyrics."
-                        )
-                    }
-                }
-            )
-        }
-    }
-
-    fun toggleEnglishTranslation() {
-        val current = _lyricsState.value
-        val nextShow = !current.showEnglishTranslation
-        _lyricsState.update {
-            it.copy(
-                showEnglishTranslation = nextShow,
-                translationError = null,
-                translationNote = null
-            )
-        }
-        val content = current.lyricsContent
-        if (nextShow && content != null && !content.hasEnglishTranslations && !current.isTranslating) {
-            translateCurrentLyricsToEnglish()
-        }
-    }
-
-    fun translateCurrentLyricsToEnglish() {
-        val content = _lyricsState.value.lyricsContent ?: return
-        val lines = extractTranslatableLyricLines(content)
-        if (lines.isEmpty()) return
-        val targetTrackKey = content.trackKey
-
-        lyricsTranslationJob?.cancel()
-        lyricsTranslationJob = viewModelScope.launch {
-            _lyricsState.update {
-                it.copy(
-                    showEnglishTranslation = true,
-                    isTranslating = true,
-                    translationError = null,
-                    translationNote = null
-                )
-            }
-            val result = lyricsTranslator.translateLinesToEnglish(lines)
-            result.fold(
-                onSuccess = { translations ->
-                    if (translations.isNotEmpty()) {
-                        lyricsRepository.saveEnglishTranslations(
-                            title = content.title,
-                            artist = content.artist,
-                            translations = translations
-                        )
-                    }
-                    _lyricsState.update { latest ->
-                        val activeContent = latest.lyricsContent
-                        if (activeContent?.trackKey == targetTrackKey) {
-                            latest.copy(
-                                lyricsContent = activeContent.copy(englishTranslations = translations),
-                                isTranslating = false,
-                                translationError = null,
-                                translationNote = if (translations.isEmpty()) "Lyrics are already in English." else null
-                            )
-                        } else {
-                            latest.copy(isTranslating = false)
-                        }
-                    }
-                },
-                onFailure = { error ->
-                    _lyricsState.update {
-                        it.copy(
-                            isTranslating = false,
-                            translationError = error.message ?: "Unable to translate lyrics to English.",
-                            translationNote = null
                         )
                     }
                 }
@@ -600,13 +517,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _lyricsState.update {
                 it.copy(
                     lyricsContent = saved,
-                    errorMessage = null,
-                    translationError = null,
-                    translationNote = null
+                    errorMessage = null
                 )
-            }
-            if (_lyricsState.value.showEnglishTranslation) {
-                translateCurrentLyricsToEnglish()
             }
             _events.emit("Saved lyrics for \"${saved.title}\"")
         }
@@ -615,16 +527,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCachedLyrics() {
         val state = _lyricsState.value
         if (state.queryTitle.isBlank()) return
-        lyricsTranslationJob?.cancel()
         viewModelScope.launch {
             lyricsRepository.clearCachedLyrics(state.queryTitle, state.queryArtist)
             _lyricsState.update {
                 it.copy(
                     lyricsContent = null,
-                    errorMessage = null,
-                    isTranslating = false,
-                    translationError = null,
-                    translationNote = null
+                    errorMessage = null
                 )
             }
         }
@@ -632,7 +540,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun loadCachedAndAutoFetchLyrics(song: SongEntity) {
         lyricsFetchJob?.cancel()
-        lyricsTranslationJob?.cancel()
         val cleanArtist = cleanArtistName(song.artist)
         val cached = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
         _lyricsState.update {
@@ -641,16 +548,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 queryArtist = cleanArtist,
                 lyricsContent = cached,
                 isFetching = false,
-                errorMessage = null,
-                isTranslating = false,
-                translationError = null,
-                translationNote = null
+                errorMessage = null
             )
         }
         if (cached == null && uiState.value.autoFetchLyrics && song.title.isNotBlank()) {
             fetchLyrics()
-        } else if (cached != null && _lyricsState.value.showEnglishTranslation && !cached.hasEnglishTranslations) {
-            translateCurrentLyricsToEnglish()
         }
     }
 

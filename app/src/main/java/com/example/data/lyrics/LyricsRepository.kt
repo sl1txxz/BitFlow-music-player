@@ -41,12 +41,10 @@ data class LyricsContent(
     val plainLyrics: String,
     val syncedLines: List<SyncedLyricLine>,
     val sourceName: String,
-    val fromCache: Boolean = false,
-    val englishTranslations: Map<Int, String> = emptyMap()
+    val fromCache: Boolean = false
 ) {
     val isSynced: Boolean get() = syncedLines.isNotEmpty()
     val hasWordByWordSync: Boolean get() = syncedLines.any { it.words.isNotEmpty() }
-    val hasEnglishTranslations: Boolean get() = englishTranslations.values.any { it.isNotBlank() }
 }
 
 internal data class NormalizedTrackQuery(
@@ -429,26 +427,8 @@ class LyricsRepository internal constructor(
             plainLyrics = cached.plainLyrics,
             syncedLines = parseLrc(cached.syncedLrc),
             sourceName = cached.sourceName,
-            fromCache = true,
-            englishTranslations = decodeTranslationsJson(cached.translatedLyricsJson)
+            fromCache = true
         )
-    }
-
-    suspend fun saveEnglishTranslations(
-        title: String,
-        artist: String,
-        translations: Map<Int, String>
-    ) = withContext(Dispatchers.IO) {
-        val json = encodeTranslationsJson(translations)
-        val normalized = normalizeTrackQuery(title, artist)
-        val keys = linkedSetOf(
-            buildLyricsTrackKey(title, artist),
-            buildLyricsTrackKey(normalized.cleanTitle, normalized.cleanArtist),
-            buildLyricsTrackKey(normalized.cleanTitle, normalized.primaryArtist)
-        ).filter { it.isNotBlank() && !it.startsWith("::") }
-        keys.forEach { key ->
-            dao.updateTranslatedLyrics(key, json)
-        }
     }
 
     suspend fun saveCustomLyrics(
@@ -897,39 +877,4 @@ class LyricsRepository internal constructor(
         val rawSyncedLrc: String?,
         val sourceName: String
     )
-}
-
-internal fun encodeTranslationsJson(translations: Map<Int, String>): String? {
-    if (translations.isEmpty()) return null
-    val arr = JSONArray()
-    translations.entries
-        .sortedBy { it.key }
-        .forEach { (idx, value) ->
-            if (value.isNotBlank()) {
-                arr.put(
-                    JSONObject().apply {
-                        put("i", idx)
-                        put("t", value.trim())
-                    }
-                )
-            }
-        }
-    return if (arr.length() > 0) arr.toString() else null
-}
-
-internal fun decodeTranslationsJson(rawJson: String?): Map<Int, String> {
-    if (rawJson.isNullOrBlank()) return emptyMap()
-    return runCatching {
-        val arr = JSONArray(rawJson)
-        val result = linkedMapOf<Int, String>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val idx = obj.optInt("i", -1)
-            val text = obj.optString("t", "").trim()
-            if (idx >= 0 && text.isNotBlank()) {
-                result[idx] = text
-            }
-        }
-        result
-    }.getOrDefault(emptyMap())
 }

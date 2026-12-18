@@ -102,7 +102,6 @@ internal fun ExpressivePlusNowPlayingContent(
     favoriteSong: Boolean,
     lyricsState: LyricsUiState,
     currentLyricPreview: String?,
-    currentTranslationPreview: String? = null,
     currentFraction: Float,
     isDragging: Boolean,
     dragFraction: Float,
@@ -193,6 +192,7 @@ internal fun ExpressivePlusNowPlayingContent(
         )
 
         // Upper edge-to-edge album artwork fading into deep pure black below
+        val artSwipeState = rememberHorizontalSwipeSkipState()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -200,6 +200,12 @@ internal fun ExpressivePlusNowPlayingContent(
                 .height(artHeight)
                 .then(artworkSharedModifier)
                 .clip(RoundedCornerShape(artCorner))
+                .horizontalSwipeToSkip(
+                    state = artSwipeState,
+                    reducedMotion = reducedMotion,
+                    onSkipNext = onSkipNext,
+                    onSkipPrevious = onSkipPrevious
+                )
                 .pinchToResizeArtwork(
                     currentScale = { liveArtScale },
                     onScaleChange = onLiveArtScaleChange,
@@ -208,20 +214,35 @@ internal fun ExpressivePlusNowPlayingContent(
                 .testTag("expressive_plus_artwork"),
             contentAlignment = Alignment.Center
         ) {
-            if (song.artUri.isNullOrBlank()) {
-                ExpressivePlusFallbackArt(modifier = Modifier.fillMaxSize())
-            } else {
-                SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(song.artUri)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "Album cover for ${song.title}",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    loading = { ExpressivePlusFallbackArt(modifier = Modifier.fillMaxSize()) },
-                    error = { ExpressivePlusFallbackArt(modifier = Modifier.fillMaxSize()) }
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val swipePx = artSwipeState.offsetX.value
+                        val progress = artSwipeState.progress
+                        translationX = swipePx * 0.55f
+                        rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 2.5f
+                        scaleX = 1f - progress * 0.03f
+                        scaleY = 1f - progress * 0.03f
+                        alpha = 1f - progress * 0.26f
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (song.artUri.isNullOrBlank()) {
+                    ExpressivePlusFallbackArt(modifier = Modifier.fillMaxSize())
+                } else {
+                    SubcomposeAsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(song.artUri)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = "Album cover for ${song.title}",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                        loading = { ExpressivePlusFallbackArt(modifier = Modifier.fillMaxSize()) },
+                        error = { ExpressivePlusFallbackArt(modifier = Modifier.fillMaxSize()) }
+                    )
+                }
             }
 
             // Smooth atmospheric fade into pitch-black lower section matching screenshot
@@ -239,6 +260,11 @@ internal fun ExpressivePlusNowPlayingContent(
                             )
                         )
                     )
+            )
+
+            SwipeToSkipOverlayBadge(
+                state = artSwipeState,
+                modifier = Modifier.fillMaxSize()
             )
         }
 
@@ -401,7 +427,6 @@ internal fun ExpressivePlusNowPlayingContent(
                 val lyricsPreviewBlock: @Composable () -> Unit = {
                     CurrentLyricPreviewStrip(
                         currentLine = currentLyricPreview,
-                        currentTranslation = currentTranslationPreview,
                         isFetching = lyricsState.isFetching,
                         accentColor = Color.White,
                         containerColor = Color.White.copy(alpha = 0.11f),

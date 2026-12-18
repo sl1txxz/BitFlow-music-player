@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -9,6 +11,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -119,10 +122,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -168,6 +173,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -179,12 +185,14 @@ fun MiniPlayerBar(
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     modifier: Modifier = Modifier,
+    onSkipPrevious: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null
 ) {
     val song = playbackState.currentSong ?: return
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
+    val miniSwipeState = rememberHorizontalSwipeSkipState(thresholdDp = 56.dp, maxDragDp = 96.dp)
     val progress = if (playbackState.durationMs > 0L) {
         (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
@@ -237,16 +245,51 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .then(containerSharedModifier)
             .clip(RoundedCornerShape(20.dp))
+            .horizontalSwipeToSkip(
+                state = miniSwipeState,
+                reducedMotion = reducedMotion,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious
+            )
             .clickable(onClick = onExpand)
             .testTag("mini_player_bar")
     ) {
         Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                val swipeProgress = miniSwipeState.progress
+                if (miniSwipeState.isSwipingPrevious) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = (0.35f + swipeProgress * 0.65f).coerceIn(0f, 1f)),
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(start = 18.dp)
+                            .size(24.dp)
+                            .testTag("mini_player_swipe_prev_indicator")
+                    )
+                } else if (miniSwipeState.isSwipingNext) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = (0.35f + swipeProgress * 0.65f).coerceIn(0f, 1f)),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 18.dp)
+                            .size(24.dp)
+                            .testTag("mini_player_swipe_next_indicator")
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            translationX = miniSwipeState.offsetX.value
+                            alpha = 1f - swipeProgress * 0.25f
+                        }
+                        .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 AlbumArtwork(
                     artUri = song.artUri,
                     contentDescription = song.title,
@@ -391,6 +434,7 @@ fun MiniPlayerBar(
                     }
                 }
             }
+            }
             LinearProgressIndicator(
                 progress = { progress },
                 color = NowPlayingPlaySurface.copy(alpha = 0.9f),
@@ -438,8 +482,6 @@ fun NowPlayingOverlay(
     onUseCurrentTrackForLyrics: () -> Unit = {},
     onSaveCustomLyrics: (String) -> Unit = {},
     onClearLyrics: () -> Unit = {},
-    onToggleEnglishTranslation: () -> Unit = {},
-    onRetryEnglishTranslation: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -688,13 +730,7 @@ fun NowPlayingOverlay(
                         onSaveCustomLyrics = onSaveCustomLyrics,
                         onClearLyrics = onClearLyrics,
                         onEditTrackInfo = { showEditTrackInfoDialog = true },
-                        transparentBackground = true,
-                        showEnglishTranslation = lyricsState.showEnglishTranslation,
-                        isTranslating = lyricsState.isTranslating,
-                        translationError = lyricsState.translationError,
-                        translationNote = lyricsState.translationNote,
-                        onToggleEnglishTranslation = onToggleEnglishTranslation,
-                        onRetryEnglishTranslation = onRetryEnglishTranslation
+                        transparentBackground = true
                     )
                 }
             } else {
@@ -707,23 +743,6 @@ fun NowPlayingOverlay(
                 ) {
                     derivedStateOf {
                         resolveCurrentLyricLine(
-                            lyricsContent = lyricsState.lyricsContent,
-                            queryTitle = lyricsState.queryTitle,
-                            songTitle = song.title,
-                            positionMs = playbackState.positionMs
-                        )
-                    }
-                }
-                val currentLyricTranslation by remember(
-                    lyricsState.lyricsContent,
-                    lyricsState.queryTitle,
-                    lyricsState.showEnglishTranslation,
-                    song.title,
-                    playbackState.positionMs
-                ) {
-                    derivedStateOf {
-                        if (!lyricsState.showEnglishTranslation) null
-                        else resolveCurrentLyricTranslation(
                             lyricsContent = lyricsState.lyricsContent,
                             queryTitle = lyricsState.queryTitle,
                             songTitle = song.title,
@@ -970,7 +989,6 @@ fun NowPlayingOverlay(
                         favoriteSong = favoriteSong,
                         lyricsState = lyricsState,
                         currentLyricPreview = currentLyricPreview,
-                        currentTranslationPreview = currentLyricTranslation,
                         currentFraction = currentFraction,
                         isDragging = isDragging,
                         dragFraction = dragFraction,
@@ -1223,7 +1241,6 @@ fun NowPlayingOverlay(
                     val expressiveLyricsPreviewBlock: @Composable () -> Unit = {
                         CurrentLyricPreviewStrip(
                             currentLine = currentLyricPreview,
-                            currentTranslation = currentLyricTranslation,
                             isFetching = lyricsState.isFetching,
                             accentColor = expPillAccent,
                             containerColor = Color.Black.copy(alpha = 0.22f),
@@ -1260,6 +1277,7 @@ fun NowPlayingOverlay(
                         verticalArrangement = Arrangement.Center
                     ) {
                         // Big crisp resizable square album artwork (Expressive Look)
+                        val expressiveArtSwipe = rememberHorizontalSwipeSkipState()
                         Surface(
                             shape = RoundedCornerShape(squareCorner),
                             color = Color.Transparent,
@@ -1269,9 +1287,21 @@ fun NowPlayingOverlay(
                                 .aspectRatio(1f)
                                 .then(artworkSharedModifier)
                                 .graphicsLayer {
-                                    scaleX = squarePlayScale
-                                    scaleY = squarePlayScale
+                                    val swipePx = expressiveArtSwipe.offsetX.value
+                                    val swipeProgress = expressiveArtSwipe.progress
+                                    val tilt = (swipePx / expressiveArtSwipe.maxOffsetPx).coerceIn(-1f, 1f) * 4f
+                                    translationX = swipePx * 0.85f
+                                    rotationZ = tilt
+                                    scaleX = squarePlayScale * (1f - swipeProgress * 0.04f)
+                                    scaleY = squarePlayScale * (1f - swipeProgress * 0.04f)
+                                    alpha = 1f - swipeProgress * 0.22f
                                 }
+                                .horizontalSwipeToSkip(
+                                    state = expressiveArtSwipe,
+                                    reducedMotion = reducedMotion,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious
+                                )
                                 .pinchToResizeArtwork(
                                     currentScale = { liveArtScale },
                                     onScaleChange = { liveArtScale = it },
@@ -1279,13 +1309,19 @@ fun NowPlayingOverlay(
                                 )
                                 .testTag("expressive_square_artwork")
                         ) {
-                            AlbumArtwork(
-                                artUri = song.artUri,
-                                contentDescription = "Album cover for ${song.title}",
-                                shape = RoundedCornerShape(squareCorner),
-                                iconSize = (squareSize * 0.34f).coerceIn(36.dp, 120.dp),
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                AlbumArtwork(
+                                    artUri = song.artUri,
+                                    contentDescription = "Album cover for ${song.title}",
+                                    shape = RoundedCornerShape(squareCorner),
+                                    iconSize = (squareSize * 0.34f).coerceIn(36.dp, 120.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                SwipeToSkipOverlayBadge(
+                                    state = expressiveArtSwipe,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(if (compactHeight) 4.dp else 12.dp))
@@ -1415,7 +1451,6 @@ fun NowPlayingOverlay(
                     val defaultLyricsPreviewBlock: @Composable () -> Unit = {
                         CurrentLyricPreviewStrip(
                             currentLine = currentLyricPreview,
-                            currentTranslation = currentLyricTranslation,
                             isFetching = lyricsState.isFetching,
                             accentColor = NowPlayingPlaySurface,
                             containerColor = Color.Black.copy(alpha = 0.20f),
@@ -1447,6 +1482,7 @@ fun NowPlayingOverlay(
                         verticalArrangement = Arrangement.Center
                     ) {
                         // Resizable Centered Album Artwork (Default Look)
+                        val defaultArtSwipe = rememberHorizontalSwipeSkipState()
                         Surface(
                             shape = RoundedCornerShape(artCorner),
                             color = Color.Transparent,
@@ -1455,9 +1491,21 @@ fun NowPlayingOverlay(
                                 .size(artSize)
                                 .then(artworkSharedModifier)
                                 .graphicsLayer {
-                                    scaleX = artScale
-                                    scaleY = artScale
+                                    val swipePx = defaultArtSwipe.offsetX.value
+                                    val swipeProgress = defaultArtSwipe.progress
+                                    val tilt = (swipePx / defaultArtSwipe.maxOffsetPx).coerceIn(-1f, 1f) * 4f
+                                    translationX = swipePx * 0.85f
+                                    rotationZ = tilt
+                                    scaleX = artScale * (1f - swipeProgress * 0.04f)
+                                    scaleY = artScale * (1f - swipeProgress * 0.04f)
+                                    alpha = 1f - swipeProgress * 0.22f
                                 }
+                                .horizontalSwipeToSkip(
+                                    state = defaultArtSwipe,
+                                    reducedMotion = reducedMotion,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious
+                                )
                                 .pinchToResizeArtwork(
                                     currentScale = { liveArtScale },
                                     onScaleChange = { liveArtScale = it },
@@ -1465,13 +1513,19 @@ fun NowPlayingOverlay(
                                 )
                                 .testTag("default_square_artwork")
                         ) {
-                            AlbumArtwork(
-                                artUri = song.artUri,
-                                contentDescription = "Album cover for ${song.title}",
-                                shape = RoundedCornerShape(artCorner),
-                                iconSize = (artSize * 0.34f).coerceIn(36.dp, 128.dp),
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                AlbumArtwork(
+                                    artUri = song.artUri,
+                                    contentDescription = "Album cover for ${song.title}",
+                                    shape = RoundedCornerShape(artCorner),
+                                    iconSize = (artSize * 0.34f).coerceIn(36.dp, 128.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                SwipeToSkipOverlayBadge(
+                                    state = defaultArtSwipe,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(afterArtGap))
@@ -2046,6 +2100,109 @@ internal fun Modifier.pinchToResizeArtwork(
             val snapped = ((latestScale * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.15f)
             onScaleChange(snapped)
             onScaleCommit(snapped)
+        }
+    }
+}
+
+internal class HorizontalSwipeSkipState(
+    val offsetX: Animatable<Float, AnimationVector1D>,
+    val thresholdPx: Float,
+    val maxOffsetPx: Float
+) {
+    val progress: Float
+        get() = (abs(offsetX.value) / thresholdPx).coerceIn(0f, 1f)
+    val isSwipingNext: Boolean
+        get() = offsetX.value < -thresholdPx * 0.22f
+    val isSwipingPrevious: Boolean
+        get() = offsetX.value > thresholdPx * 0.22f
+}
+
+@Composable
+internal fun rememberHorizontalSwipeSkipState(
+    thresholdDp: Dp = 64.dp,
+    maxDragDp: Dp = 116.dp
+): HorizontalSwipeSkipState {
+    val density = LocalDensity.current
+    val thresholdPx = with(density) { thresholdDp.toPx() }
+    val maxOffsetPx = with(density) { maxDragDp.toPx() }
+    val offsetX = remember { Animatable(0f) }
+    return remember(thresholdPx, maxOffsetPx) {
+        HorizontalSwipeSkipState(
+            offsetX = offsetX,
+            thresholdPx = thresholdPx,
+            maxOffsetPx = maxOffsetPx
+        )
+    }
+}
+
+@Composable
+internal fun Modifier.horizontalSwipeToSkip(
+    state: HorizontalSwipeSkipState,
+    reducedMotion: Boolean,
+    enabled: Boolean = true,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit
+): Modifier {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val draggableState = rememberDraggableState { delta ->
+        val next = (state.offsetX.value + delta).coerceIn(-state.maxOffsetPx, state.maxOffsetPx)
+        scope.launch { state.offsetX.snapTo(next) }
+    }
+    return this.draggable(
+        orientation = Orientation.Horizontal,
+        enabled = enabled,
+        state = draggableState,
+        onDragStopped = { velocity ->
+            val current = state.offsetX.value
+            val triggerNext = velocity < -650f || (velocity <= 250f && current <= -state.thresholdPx)
+            val triggerPrev = velocity > 650f || (velocity >= -250f && current >= state.thresholdPx)
+            when {
+                triggerNext -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSkipNext()
+                }
+                triggerPrev -> {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSkipPrevious()
+                }
+            }
+            scope.launch {
+                state.offsetX.animateTo(
+                    targetValue = 0f,
+                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion)
+                )
+            }
+        }
+    )
+}
+
+@Composable
+internal fun SwipeToSkipOverlayBadge(
+    state: HorizontalSwipeSkipState,
+    modifier: Modifier = Modifier
+) {
+    val showNext = state.isSwipingNext
+    val showPrev = state.isSwipingPrevious
+    if (!showNext && !showPrev) return
+    val badgeAlpha = (state.progress * 0.92f).coerceIn(0f, 0.92f)
+    Box(modifier = modifier.padding(horizontal = 16.dp)) {
+        Surface(
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.62f * badgeAlpha),
+            modifier = Modifier
+                .size(52.dp)
+                .align(if (showPrev) Alignment.CenterStart else Alignment.CenterEnd)
+                .testTag(if (showPrev) "artwork_swipe_prev_indicator" else "artwork_swipe_next_indicator")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (showPrev) Icons.Rounded.SkipPrevious else Icons.Rounded.SkipNext,
+                    contentDescription = if (showPrev) "Previous track" else "Next track",
+                    tint = Color.White.copy(alpha = badgeAlpha),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }
@@ -2697,48 +2854,60 @@ internal fun SquigglySeekBar(
     }
 }
 
+private val darkTintCache = object : LruCache<String, Color>(48) {}
+
 internal suspend fun extractDarkTintFromArt(
     context: android.content.Context,
     artUri: String?
-): Color? = withContext(Dispatchers.IO) {
-    if (artUri.isNullOrBlank()) return@withContext null
-    try {
-        val bitmap = context.contentResolver.openInputStream(artUri.toUri())?.use { stream ->
-            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-            BitmapFactory.decodeStream(stream, null, opts)
-        } ?: return@withContext null
+): Color? {
+    if (artUri.isNullOrBlank()) return null
+    darkTintCache.get(artUri)?.let { return it }
+    return withContext(Dispatchers.IO) {
+        darkTintCache.get(artUri)?.let { return@withContext it }
+        try {
+            val bitmap = context.contentResolver.openInputStream(artUri.toUri())?.use { stream ->
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = 8
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                BitmapFactory.decodeStream(stream, null, opts)
+            } ?: return@withContext null
 
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var count = 0L
-        val stepX = (bitmap.width / 8).coerceAtLeast(1)
-        val stepY = (bitmap.height / 8).coerceAtLeast(1)
-        for (x in 0 until bitmap.width step stepX) {
-            for (y in 0 until bitmap.height step stepY) {
-                val pixel = bitmap[x, y]
-                rSum += android.graphics.Color.red(pixel)
-                gSum += android.graphics.Color.green(pixel)
-                bSum += android.graphics.Color.blue(pixel)
-                count++
+            var rSum = 0L
+            var gSum = 0L
+            var bSum = 0L
+            var count = 0L
+            try {
+                val stepX = (bitmap.width / 8).coerceAtLeast(1)
+                val stepY = (bitmap.height / 8).coerceAtLeast(1)
+                for (x in 0 until bitmap.width step stepX) {
+                    for (y in 0 until bitmap.height step stepY) {
+                        val pixel = bitmap[x, y]
+                        rSum += android.graphics.Color.red(pixel)
+                        gSum += android.graphics.Color.green(pixel)
+                        bSum += android.graphics.Color.blue(pixel)
+                        count++
+                    }
+                }
+            } finally {
+                bitmap.recycle()
             }
+            if (count == 0L) return@withContext null
+
+            val avgR = (rSum / count) / 255f
+            val avgG = (gSum / count) / 255f
+            val avgB = (bSum / count) / 255f
+
+            // Blend with berry-plum dark base so white text/controls always have crisp contrast
+            Color(
+                red = (avgR * 0.42f + 0.14f).coerceIn(0.08f, 0.40f),
+                green = (avgG * 0.32f + 0.06f).coerceIn(0.04f, 0.28f),
+                blue = (avgB * 0.42f + 0.14f).coerceIn(0.08f, 0.40f),
+                alpha = 1f
+            ).also { darkTintCache.put(artUri, it) }
+        } catch (_: Throwable) {
+            null
         }
-        bitmap.recycle()
-        if (count == 0L) return@withContext null
-
-        val avgR = (rSum / count) / 255f
-        val avgG = (gSum / count) / 255f
-        val avgB = (bSum / count) / 255f
-
-        // Blend with berry-plum dark base so white text/controls always have crisp contrast
-        Color(
-            red = (avgR * 0.42f + 0.14f).coerceIn(0.08f, 0.40f),
-            green = (avgG * 0.32f + 0.06f).coerceIn(0.04f, 0.28f),
-            blue = (avgB * 0.42f + 0.14f).coerceIn(0.08f, 0.40f),
-            alpha = 1f
-        )
-    } catch (_: Throwable) {
-        null
     }
 }
 
@@ -2766,36 +2935,6 @@ internal fun resolveCurrentLyricLine(
         .firstOrNull { it.isNotEmpty() }
 }
 
-internal fun resolveCurrentLyricTranslation(
-    lyricsContent: LyricsContent?,
-    queryTitle: String,
-    songTitle: String,
-    positionMs: Long
-): String? {
-    val content = lyricsContent ?: return null
-    val titleMatches = queryTitle.isBlank() ||
-        queryTitle.trim().equals(songTitle.trim(), ignoreCase = true) ||
-        content.title.trim().equals(songTitle.trim(), ignoreCase = true)
-    if (!titleMatches) return null
-
-    val synced = content.syncedLines
-    if (synced.isNotEmpty()) {
-        val activeIdx = synced.indexOfLast { it.timeMs <= positionMs + 250L && it.text.isNotBlank() }
-            .takeIf { it >= 0 }
-            ?: synced.indexOfFirst { it.text.isNotBlank() }
-        if (activeIdx < 0) return null
-        val orig = synced[activeIdx].text.trim()
-        return content.englishTranslations[activeIdx]
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals(orig, ignoreCase = true) }
-    }
-    val lines = content.plainLyrics.split("\n").filter { it.isNotBlank() }
-    val first = lines.firstOrNull()?.trim() ?: return null
-    return content.englishTranslations[0]
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() && !it.equals(first, ignoreCase = true) }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun CurrentLyricPreviewStrip(
@@ -2805,8 +2944,7 @@ internal fun CurrentLyricPreviewStrip(
     containerColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT,
-    currentTranslation: String? = null
+    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
 ) {
     val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
@@ -2857,42 +2995,29 @@ internal fun CurrentLyricPreviewStrip(
                 modifier = Modifier.size(16.dp)
             )
             AnimatedContent(
-                targetState = displayText to currentTranslation,
+                targetState = displayText,
                 transitionSpec = {
                     fadeIn(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)) togetherWith
                         fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion))
                 },
                 label = "currentLyricLineAnim",
                 modifier = Modifier.weight(1f, fill = false)
-            ) { (lineText, translationText) ->
-                Column(horizontalAlignment = alignment.toHorizontalAlignment()) {
-                    Text(
-                        text = lineText,
-                        style = if (currentLine.isNullOrBlank()) {
-                            MaterialTheme.typography.bodyMedium
-                        } else {
-                            MaterialTheme.typography.bodyMedium.copy(
-                                fontFamily = GoogleSansRoundedBoldFontFamily,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
-                        textAlign = textAlign,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!translationText.isNullOrBlank()) {
-                        Text(
-                            text = translationText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
-                            textAlign = textAlign,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("current_lyric_translation_preview")
+            ) { lineText ->
+                Text(
+                    text = lineText,
+                    style = if (currentLine.isNullOrBlank()) {
+                        MaterialTheme.typography.bodyMedium
+                    } else {
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontFamily = GoogleSansRoundedBoldFontFamily,
+                            fontWeight = FontWeight.Bold
                         )
-                    }
-                }
+                    },
+                    color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
+                    textAlign = textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

@@ -11,6 +11,5 @@ data class LyricsEntity(
     val plainLyrics: String,
     val syncedLrc: String?,
     val sourceName: String,
-    val updatedAtMs: Long = System.currentTimeMillis(),
-    val translatedLyricsJson: String? = null
+    val updatedAtMs: Long = System.currentTimeMillis()
 )

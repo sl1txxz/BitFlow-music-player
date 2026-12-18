@@ -67,11 +67,6 @@ class LyricsRepositoryTest {
         override suspend fun clearAllLyrics() {
             store.clear()
         }
-        override suspend fun updateTranslatedLyrics(trackKey: String, translatedJson: String?) {
-            store[trackKey]?.let { existing ->
-                store[trackKey] = existing.copy(translatedLyricsJson = translatedJson)
-            }
-        }
     }
 
     @Test

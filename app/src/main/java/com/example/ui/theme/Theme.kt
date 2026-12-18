@@ -1,8 +1,10 @@
 package com.example.ui.theme
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.util.LruCache
 import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -481,97 +483,109 @@ private fun buildAlbumArtColorScheme(
     }
 }
 
+private val albumArtPaletteCache = object : LruCache<String, AlbumArtPalette>(48) {}
+
 suspend fun extractAlbumArtPalette(
     context: Context,
     artUri: String?
-): AlbumArtPalette? = withContext(Dispatchers.IO) {
-    if (artUri.isNullOrBlank()) return@withContext null
-    try {
-        val bitmap = context.contentResolver.openInputStream(artUri.toUri())?.use { stream ->
-            val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
-            BitmapFactory.decodeStream(stream, null, opts)
-        } ?: return@withContext null
-
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var count = 0L
-        var bestVibrantPixel = 0
-        var bestSatScore = -1f
-
-        val stepX = (bitmap.width / 10).coerceAtLeast(1)
-        val stepY = (bitmap.height / 10).coerceAtLeast(1)
-        val hsv = FloatArray(3)
-        for (x in 0 until bitmap.width step stepX) {
-            for (y in 0 until bitmap.height step stepY) {
-                val pixel = bitmap[x, y]
-                val r = android.graphics.Color.red(pixel)
-                val g = android.graphics.Color.green(pixel)
-                val b = android.graphics.Color.blue(pixel)
-                rSum += r
-                gSum += g
-                bSum += b
-                count++
-
-                android.graphics.Color.RGBToHSV(r, g, b, hsv)
-                val sat = hsv[1]
-                val valB = hsv[2]
-                // Prefer colorful mid-bright pixels for vibrant accents
-                val score = sat * (1f - kotlin.math.abs(valB - 0.58f))
-                if (score > bestSatScore && valB > 0.18f) {
-                    bestSatScore = score
-                    bestVibrantPixel = pixel
+): AlbumArtPalette? {
+    if (artUri.isNullOrBlank()) return null
+    albumArtPaletteCache.get(artUri)?.let { return it }
+    return withContext(Dispatchers.IO) {
+        albumArtPaletteCache.get(artUri)?.let { return@withContext it }
+        try {
+            val bitmap = context.contentResolver.openInputStream(artUri.toUri())?.use { stream ->
+                val opts = BitmapFactory.Options().apply {
+                    inSampleSize = 8
+                    inPreferredConfig = Bitmap.Config.RGB_565
                 }
+                BitmapFactory.decodeStream(stream, null, opts)
+            } ?: return@withContext null
+
+            var rSum = 0L
+            var gSum = 0L
+            var bSum = 0L
+            var count = 0L
+            var bestVibrantPixel = 0
+            var bestSatScore = -1f
+
+            try {
+                val stepX = (bitmap.width / 10).coerceAtLeast(1)
+                val stepY = (bitmap.height / 10).coerceAtLeast(1)
+                val hsv = FloatArray(3)
+                for (x in 0 until bitmap.width step stepX) {
+                    for (y in 0 until bitmap.height step stepY) {
+                        val pixel = bitmap[x, y]
+                        val r = android.graphics.Color.red(pixel)
+                        val g = android.graphics.Color.green(pixel)
+                        val b = android.graphics.Color.blue(pixel)
+                        rSum += r
+                        gSum += g
+                        bSum += b
+                        count++
+
+                        android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                        val sat = hsv[1]
+                        val valB = hsv[2]
+                        // Prefer colorful mid-bright pixels for vibrant accents
+                        val score = sat * (1f - kotlin.math.abs(valB - 0.58f))
+                        if (score > bestSatScore && valB > 0.18f) {
+                            bestSatScore = score
+                            bestVibrantPixel = pixel
+                        }
+                    }
+                }
+            } finally {
+                bitmap.recycle()
             }
-        }
-        bitmap.recycle()
-        if (count == 0L) return@withContext null
+            if (count == 0L) return@withContext null
 
-        val avgR = (rSum / count) / 255f
-        val avgG = (gSum / count) / 255f
-        val avgB = (bSum / count) / 255f
-        val seed = Color(avgR, avgG, avgB, 1f)
+            val avgR = (rSum / count) / 255f
+            val avgG = (gSum / count) / 255f
+            val avgB = (bSum / count) / 255f
+            val seed = Color(avgR, avgG, avgB, 1f)
 
-        val vibrant = if (bestSatScore > 0.12f) {
-            Color(
-                red = android.graphics.Color.red(bestVibrantPixel) / 255f,
-                green = android.graphics.Color.green(bestVibrantPixel) / 255f,
-                blue = android.graphics.Color.blue(bestVibrantPixel) / 255f,
+            val vibrant = if (bestSatScore > 0.12f) {
+                Color(
+                    red = android.graphics.Color.red(bestVibrantPixel) / 255f,
+                    green = android.graphics.Color.green(bestVibrantPixel) / 255f,
+                    blue = android.graphics.Color.blue(bestVibrantPixel) / 255f,
+                    alpha = 1f
+                )
+            } else {
+                seed
+            }
+
+            val darkSurface = Color(
+                red = (avgR * 0.42f + 0.12f).coerceIn(0.08f, 0.38f),
+                green = (avgG * 0.34f + 0.08f).coerceIn(0.05f, 0.30f),
+                blue = (avgB * 0.44f + 0.14f).coerceIn(0.08f, 0.42f),
                 alpha = 1f
             )
-        } else {
-            seed
+
+            val accentHsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(
+                android.graphics.Color.rgb(
+                    (vibrant.red * 255).toInt(),
+                    (vibrant.green * 255).toInt(),
+                    (vibrant.blue * 255).toInt()
+                ),
+                accentHsv
+            )
+            accentHsv[0] = (accentHsv[0] + 48f) % 360f
+            accentHsv[1] = max(0.45f, accentHsv[1])
+            accentHsv[2] = min(0.92f, max(0.55f, accentHsv[2]))
+            val accent = Color(android.graphics.Color.HSVToColor(accentHsv))
+
+            AlbumArtPalette(
+                seed = seed,
+                vibrant = vibrant,
+                darkSurface = darkSurface,
+                accent = accent
+            ).also { albumArtPaletteCache.put(artUri, it) }
+        } catch (_: Throwable) {
+            null
         }
-
-        val darkSurface = Color(
-            red = (avgR * 0.42f + 0.12f).coerceIn(0.08f, 0.38f),
-            green = (avgG * 0.34f + 0.08f).coerceIn(0.05f, 0.30f),
-            blue = (avgB * 0.44f + 0.14f).coerceIn(0.08f, 0.42f),
-            alpha = 1f
-        )
-
-        val accentHsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(
-            android.graphics.Color.rgb(
-                (vibrant.red * 255).toInt(),
-                (vibrant.green * 255).toInt(),
-                (vibrant.blue * 255).toInt()
-            ),
-            accentHsv
-        )
-        accentHsv[0] = (accentHsv[0] + 48f) % 360f
-        accentHsv[1] = max(0.45f, accentHsv[1])
-        accentHsv[2] = min(0.92f, max(0.55f, accentHsv[2]))
-        val accent = Color(android.graphics.Color.HSVToColor(accentHsv))
-
-        AlbumArtPalette(
-            seed = seed,
-            vibrant = vibrant,
-            darkSurface = darkSurface,
-            accent = accent
-        )
-    } catch (_: Throwable) {
-        null
     }
 }
 

@@ -692,6 +692,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                                 onExpand = { nowPlayingExpanded = true },
                                                 onTogglePlayPause = viewModel::togglePlayPause,
                                                 onSkipNext = viewModel::skipNext,
+                                                onSkipPrevious = viewModel::skipPrevious,
                                                 sharedTransitionScope = this@SharedTransitionLayout,
                                                 animatedVisibilityScope = this@AnimatedVisibility
                                             )
@@ -721,6 +722,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onExpand = { nowPlayingExpanded = true },
                                     onTogglePlayPause = viewModel::togglePlayPause,
                                     onSkipNext = viewModel::skipNext,
+                                    onSkipPrevious = viewModel::skipPrevious,
                                     sharedTransitionScope = this@SharedTransitionLayout,
                                     animatedVisibilityScope = this@AnimatedVisibility
                                 )
@@ -787,8 +789,6 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onUseCurrentTrackForLyrics = viewModel::useCurrentTrackForLyrics,
                     onSaveCustomLyrics = viewModel::saveCustomLyrics,
                     onClearLyrics = viewModel::clearCachedLyrics,
-                    onToggleEnglishTranslation = viewModel::toggleEnglishTranslation,
-                    onRetryEnglishTranslation = viewModel::translateCurrentLyricsToEnglish,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSkipNext = viewModel::skipNext,
                     onSkipPrevious = viewModel::skipPrevious,
