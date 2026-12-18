@@ -229,8 +229,16 @@ public class DeviceMusicPlugin extends Plugin {
                         item.put("albumId", albumId);
                         item.put("composer", composer != null ? composer : "");
                         item.put("durationMs", duration);
-                        item.put("year", year > 0 ? year : null);
-                        item.put("trackNumber", trackNumber > 0 ? trackNumber : null);
+                        if (year > 0) {
+                            item.put("year", year);
+                        } else {
+                            item.put("year", JSObject.NULL);
+                        }
+                        if (trackNumber > 0) {
+                            item.put("trackNumber", trackNumber);
+                        } else {
+                            item.put("trackNumber", JSObject.NULL);
+                        }
                         item.put("dateAddedMs", dateAddedSec > 0 ? dateAddedSec * 1000L : System.currentTimeMillis());
                         item.put("dateModifiedMs", dateModSec > 0 ? dateModSec * 1000L : 0L);
                         item.put("mimeType", mimeType != null ? mimeType : "audio/mpeg");
@@ -263,9 +271,12 @@ public class DeviceMusicPlugin extends Plugin {
             return;
         }
 
-        long albumId = call.getLong("albumId", 0L);
-        long songId = call.getLong("songId", 0L);
-        int requestedSize = Math.max(96, Math.min(512, call.getInt("size", 320)));
+        Long rawAlbumId = call.getLong("albumId", 0L);
+        Long rawSongId = call.getLong("songId", 0L);
+        Integer rawSize = call.getInt("size", 320);
+        long albumId = rawAlbumId != null ? rawAlbumId : 0L;
+        long songId = rawSongId != null ? rawSongId : 0L;
+        int requestedSize = Math.max(96, Math.min(512, rawSize != null ? rawSize : 320));
 
         executor.execute(() -> {
             Bitmap bitmap = null;
