@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -92,9 +93,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -147,7 +151,13 @@ fun LyricsScreen(
     onSaveCustomLyrics: (String) -> Unit,
     onClearLyrics: () -> Unit,
     onEditTrackInfo: (() -> Unit)? = null,
-    transparentBackground: Boolean = false
+    transparentBackground: Boolean = false,
+    showEnglishTranslation: Boolean = false,
+    isTranslating: Boolean = false,
+    translationError: String? = null,
+    translationNote: String? = null,
+    onToggleEnglishTranslation: () -> Unit = {},
+    onRetryEnglishTranslation: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
@@ -412,7 +422,83 @@ fun LyricsScreen(
                     .padding(horizontal = 20.dp, vertical = 4.dp)
             )
 
-            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val translateInteraction = remember { MutableInteractionSource() }
+                val translatePressed by translateInteraction.collectIsPressedAsState()
+                val translateScale by animateFloatAsState(
+                    targetValue = if (translatePressed) 0.95f else 1f,
+                    animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
+                    label = "translateBtnScale"
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = if (showEnglishTranslation) {
+                        NowPlayingPlaySurface
+                    } else {
+                        NowPlayingControlSurface.copy(alpha = 0.72f)
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .graphicsLayer {
+                            scaleX = translateScale
+                            scaleY = translateScale
+                        }
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = translateInteraction,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onToggleEnglishTranslation
+                        )
+                        .testTag("lyrics_translate_en_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Translate,
+                            contentDescription = "Translate lyrics to English",
+                            tint = if (showEnglishTranslation) NowPlayingPlayIcon else Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = when {
+                                isTranslating -> "Translating to EN..."
+                                showEnglishTranslation -> "English On"
+                                else -> "Translate (EN)"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (showEnglishTranslation) NowPlayingPlayIcon else Color.White
+                        )
+                    }
+                }
+
+                if (lyricsContent?.hasWordByWordSync == true) {
+                    Surface(
+                        shape = CircleShape,
+                        color = NowPlayingPlaySurface.copy(alpha = 0.18f),
+                        modifier = Modifier.testTag("lyrics_word_synced_badge")
+                    ) {
+                        Text(
+                            text = "Word-synced",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = NowPlayingPlaySurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(4.dp))
 
             // Collapsible Online Lyrics Pull Panel (Search Title, Artist, Multi-Website Sources)
             AnimatedVisibility(
@@ -560,7 +646,7 @@ fun LyricsScreen(
                 }
             }
 
-            if (isFetching) {
+            if (isFetching || isTranslating) {
                 LinearProgressIndicator(
                     color = NowPlayingPlaySurface,
                     trackColor = Color.White.copy(alpha = 0.18f),
@@ -583,6 +669,57 @@ fun LyricsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = NowPlayingPlaySurface,
                         modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+
+            if (showEnglishTranslation && translationError != null) {
+                Surface(
+                    color = NowPlayingDockBackground.copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("lyrics_translation_error")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = translationError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NowPlayingPlaySurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onRetryEnglishTranslation,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("lyrics_translation_retry_button")
+                        ) {
+                            Text("Retry", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            } else if (showEnglishTranslation && !translationNote.isNullOrBlank() && !isTranslating) {
+                Surface(
+                    color = NowPlayingControlSurface.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("lyrics_translation_note")
+                ) {
+                    Text(
+                        text = translationNote,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.84f),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
             }
@@ -709,23 +846,83 @@ fun LyricsScreen(
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                         .testTag(if (isActive) "lyrics_active_line" else "lyrics_inactive_line_$idx")
                                 ) {
-                                    Text(
-                                        text = line.text,
-                                        fontFamily = if (isActive) {
-                                            GoogleSansRoundedBoldFontFamily
+                                    val englishSubtitle = if (showEnglishTranslation) {
+                                        lyricsContent.englishTranslations[idx]
+                                            ?.trim()
+                                            ?.takeIf { it.isNotEmpty() && !it.equals(line.text.trim(), ignoreCase = true) }
+                                    } else null
+
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        if (isActive && line.words.isNotEmpty()) {
+                                            val wordAnnotated = remember(line.words, playbackState.positionMs) {
+                                                buildAnnotatedString {
+                                                    line.words.forEach { word ->
+                                                        val spoken = word.timeMs <= playbackState.positionMs + 120L
+                                                        withStyle(
+                                                            SpanStyle(
+                                                                color = if (spoken) {
+                                                                    Color.White
+                                                                } else {
+                                                                    Color.White.copy(alpha = 0.45f)
+                                                                }
+                                                            )
+                                                        ) {
+                                                            append(word.text)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                text = wordAnnotated,
+                                                fontFamily = GoogleSansRoundedBoldFontFamily,
+                                                fontSize = 22.sp,
+                                                lineHeight = 30.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White,
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = lineScale
+                                                    scaleY = lineScale
+                                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                                }
+                                            )
                                         } else {
-                                            GoogleSansRoundedThinFontFamily
-                                        },
-                                        fontSize = 22.sp,
-                                        lineHeight = 30.sp,
-                                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Thin,
-                                        color = lineColor,
-                                        modifier = Modifier.graphicsLayer {
-                                            scaleX = lineScale
-                                            scaleY = lineScale
-                                            transformOrigin = TransformOrigin(0f, 0.5f)
+                                            Text(
+                                                text = line.text,
+                                                fontFamily = if (isActive) {
+                                                    GoogleSansRoundedBoldFontFamily
+                                                } else {
+                                                    GoogleSansRoundedThinFontFamily
+                                                },
+                                                fontSize = 22.sp,
+                                                lineHeight = 30.sp,
+                                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Thin,
+                                                color = lineColor,
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = lineScale
+                                                    scaleY = lineScale
+                                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                                }
+                                            )
                                         }
-                                    )
+
+                                        if (englishSubtitle != null) {
+                                            Text(
+                                                text = englishSubtitle,
+                                                fontFamily = GoogleSansRoundedFontFamily,
+                                                fontSize = 13.sp,
+                                                lineHeight = 18.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                color = if (isActive) {
+                                                    NowPlayingPlaySurface.copy(alpha = 0.92f)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.56f)
+                                                },
+                                                modifier = Modifier
+                                                    .padding(top = 3.dp)
+                                                    .testTag("lyrics_translation_line_$idx")
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         } else {
@@ -734,18 +931,41 @@ fun LyricsScreen(
                             } else {
                                 lyricsContent.syncedLines.map { it.text }
                             }
-                            itemsIndexed(linesToShow) { _, line ->
-                                Text(
-                                    text = line,
-                                    fontFamily = GoogleSansRoundedFontFamily,
-                                    fontSize = 21.sp,
-                                    lineHeight = 29.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = Color.White.copy(alpha = 0.9f),
+                            itemsIndexed(linesToShow) { idx, line ->
+                                val englishSubtitle = if (showEnglishTranslation) {
+                                    lyricsContent.englishTranslations[idx]
+                                        ?.trim()
+                                        ?.takeIf { it.isNotEmpty() && !it.equals(line.trim(), ignoreCase = true) }
+                                } else null
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
+                                ) {
+                                    Text(
+                                        text = line,
+                                        fontFamily = GoogleSansRoundedFontFamily,
+                                        fontSize = 21.sp,
+                                        lineHeight = 29.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    if (englishSubtitle != null) {
+                                        Text(
+                                            text = englishSubtitle,
+                                            fontFamily = GoogleSansRoundedFontFamily,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = NowPlayingPlaySurface.copy(alpha = 0.85f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(top = 2.dp)
+                                                .testTag("lyrics_static_translation_line_$idx")
+                                        )
+                                    }
+                                }
                             }
                         }
 

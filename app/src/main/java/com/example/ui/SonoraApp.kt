@@ -325,14 +325,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 val railIconBounce = remember { Animatable(1f) }
                                 LaunchedEffect(selected) {
                                     if (selected && !reducedMotion) {
-                                        railIconBounce.snapTo(0.88f)
+                                        railIconBounce.snapTo(0.80f)
                                         railIconBounce.animateTo(
                                             targetValue = 1f,
-                                            animationSpec = ExpressiveMotion.miniBounceSpring(
-                                                reducedMotion = false,
-                                                stiffness = 560f,
-                                                dampingRatio = 0.68f
-                                            )
+                                            animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
                                         )
                                     } else {
                                         railIconBounce.snapTo(1f)
@@ -383,30 +379,21 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     fromOrder != null && toOrder != null && fromOrder != toOrder -> {
                                         val dir = if (toOrder > fromOrder) 1 else -1
                                         slideInHorizontally(
-                                            animationSpec = ExpressiveMotion.miniBounceSpring(
-                                                reducedMotion = false,
-                                                stiffness = 500f,
-                                                dampingRatio = 0.80f
-                                            ),
-                                            initialOffsetX = { fullWidth -> (fullWidth * 0.08f * dir).toInt() }
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
+                                            initialOffsetX = { fullWidth -> (fullWidth * 0.22f * dir).toInt() }
                                         ) + scaleIn(
-                                            initialScale = 0.97f,
-                                            animationSpec = ExpressiveMotion.miniBounceSpring(
-                                                reducedMotion = false,
-                                                stiffness = 520f,
-                                                dampingRatio = 0.80f
-                                            )
-                                        ) + fadeIn(ExpressiveMotion.snappyTween(180))
+                                            initialScale = 0.94f,
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
+                                        ) + fadeIn(ExpressiveMotion.effectsFloatFast(reducedMotion = false))
                                     }
                                     else -> {
                                         slideInHorizontally(
-                                            animationSpec = ExpressiveMotion.miniBounceSpring(
-                                                reducedMotion = false,
-                                                stiffness = 460f,
-                                                dampingRatio = 0.82f
-                                            ),
-                                            initialOffsetX = { fullWidth -> (fullWidth * 0.14f).toInt() }
-                                        ) + fadeIn(ExpressiveMotion.snappyTween(200))
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
+                                            initialOffsetX = { fullWidth -> (fullWidth * 0.28f).toInt() }
+                                        ) + scaleIn(
+                                            initialScale = 0.93f,
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
+                                        ) + fadeIn(ExpressiveMotion.effectsFloatFast(reducedMotion = false))
                                     }
                                 }
                             },
@@ -418,41 +405,43 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     fromOrder != null && toOrder != null && fromOrder != toOrder -> {
                                         val dir = if (toOrder > fromOrder) 1 else -1
                                         slideOutHorizontally(
-                                            animationSpec = ExpressiveMotion.snappyTween(170),
-                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.06f * dir).toInt() }
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
+                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.16f * dir).toInt() }
                                         ) + scaleOut(
-                                            targetScale = 0.98f,
-                                            animationSpec = ExpressiveMotion.snappyTween(170)
-                                        ) + fadeOut(ExpressiveMotion.snappyTween(140))
+                                            targetScale = 0.96f,
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
+                                        ) + fadeOut(ExpressiveMotion.snappyTween(160))
                                     }
                                     else -> {
                                         slideOutHorizontally(
-                                            animationSpec = ExpressiveMotion.snappyTween(180),
-                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.08f).toInt() }
-                                        ) + fadeOut(ExpressiveMotion.snappyTween(150))
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
+                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.16f).toInt() }
+                                        ) + scaleOut(
+                                            targetScale = 0.95f,
+                                            animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
+                                        ) + fadeOut(ExpressiveMotion.snappyTween(160))
                                     }
                                 }
                             },
                             popEnterTransition = {
                                 if (reducedMotion) fadeIn(snap())
                                 else slideInHorizontally(
-                                    animationSpec = ExpressiveMotion.miniBounceSpring(
-                                        reducedMotion = false,
-                                        stiffness = 460f,
-                                        dampingRatio = 0.82f
-                                    ),
-                                    initialOffsetX = { fullWidth -> (-fullWidth * 0.08f).toInt() }
-                                ) + fadeIn(ExpressiveMotion.snappyTween(190))
+                                    animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
+                                    initialOffsetX = { fullWidth -> (-fullWidth * 0.18f).toInt() }
+                                ) + scaleIn(
+                                    initialScale = 0.95f,
+                                    animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
+                                ) + fadeIn(ExpressiveMotion.effectsFloatFast(reducedMotion = false))
                             },
                             popExitTransition = {
                                 if (reducedMotion) fadeOut(snap())
                                 else slideOutHorizontally(
-                                    animationSpec = ExpressiveMotion.snappyTween(180),
-                                    targetOffsetX = { fullWidth -> (fullWidth * 0.12f).toInt() }
+                                    animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
+                                    targetOffsetX = { fullWidth -> (fullWidth * 0.26f).toInt() }
                                 ) + scaleOut(
-                                    targetScale = 0.97f,
-                                    animationSpec = ExpressiveMotion.snappyTween(160)
-                                ) + fadeOut(ExpressiveMotion.snappyTween(150))
+                                    targetScale = 0.93f,
+                                    animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
+                                ) + fadeOut(ExpressiveMotion.snappyTween(160))
                             },
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -798,6 +787,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onUseCurrentTrackForLyrics = viewModel::useCurrentTrackForLyrics,
                     onSaveCustomLyrics = viewModel::saveCustomLyrics,
                     onClearLyrics = viewModel::clearCachedLyrics,
+                    onToggleEnglishTranslation = viewModel::toggleEnglishTranslation,
+                    onRetryEnglishTranslation = viewModel::translateCurrentLyricsToEnglish,
                     onTogglePlayPause = viewModel::togglePlayPause,
                     onSkipNext = viewModel::skipNext,
                     onSkipPrevious = viewModel::skipPrevious,

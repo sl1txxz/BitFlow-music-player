@@ -38,6 +38,10 @@ import kotlinx.coroutines.runBlocking
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.lyrics.SyncedLyricLine
+import com.example.data.lyrics.SyncedLyricWord
+import com.example.data.lyrics.buildEnglishTranslationPrompt
+import com.example.data.lyrics.parseEnglishTranslationsJson
+import com.example.data.lyrics.parseLrc
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.RepeatMode
@@ -1486,5 +1490,141 @@ class ExampleRobolectricTest {
 
         assertEquals(GoogleSansRoundedThinFontFamily, upcomingStyle.fontFamily)
         assertEquals(FontWeight.Thin, upcomingStyle.fontWeight)
+    }
+
+    @Test
+    fun `enhanced lrc parses word by word timestamps cleanly and shows word synced badge without altering plain text`() {
+        val rawEnhancedLrc = "[00:10.00]<00:10.10>Hola <00:10.60>mundo <00:11.20>expressive"
+        val parsed = parseLrc(rawEnhancedLrc)
+        assertEquals(1, parsed.size)
+        val line = parsed.first()
+        assertEquals("Hola mundo expressive", line.text)
+        assertEquals(3, line.words.size)
+        assertEquals(10_100L, line.words[0].timeMs)
+        assertEquals("Hola ", line.words[0].text)
+        assertEquals(10_600L, line.words[1].timeMs)
+        assertEquals("mundo ", line.words[1].text)
+        assertEquals(11_200L, line.words[2].timeMs)
+        assertEquals("expressive", line.words[2].text)
+
+        val standardLrc = parseLrc("[00:10.00]Standard line without inline words")
+        assertTrue(standardLrc.first().words.isEmpty())
+
+        val song = sampleSong(id = 901L, title = "Word Sync Track", artist = "EchoX")
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = 10_800L,
+                        durationMs = 180_000L
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "word sync track::echox",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = "Hola mundo expressive",
+                        syncedLines = parsed,
+                        sourceName = "LRCLIB"
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_word_synced_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+    }
+
+    @Test
+    fun `english only translation keeps original lyrics unchanged and renders english subtitle beneath line`() {
+        val prompt = buildEnglishTranslationPrompt(listOf("君の夢を見る"))
+        assertTrue(prompt.contains("ONLY into English"))
+
+        val parsed = parseEnglishTranslationsJson(
+            rawJson = """{"translations":[{"index":0,"english":""},{"index":1,"english":"I see your dream"}]}""",
+            validRange = 0..1
+        )
+        assertEquals(mapOf(1 to "I see your dream"), parsed)
+
+        val song = sampleSong(id = 902L, title = "Midnight Tokyo", artist = "EchoX")
+        var showEn by mutableStateOf(false)
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = 15_000L,
+                        durationMs = 190_000L
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "midnight tokyo::echox",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = "English opening line\n君の夢を見る",
+                        syncedLines = listOf(
+                            SyncedLyricLine(5_000L, "English opening line"),
+                            SyncedLyricLine(14_000L, "君の夢を見る", listOf(SyncedLyricWord(14_000L, 14_500L, "君の"), SyncedLyricWord(14_500L, 15_500L, "夢を見る")))
+                        ),
+                        sourceName = "LRCLIB",
+                        englishTranslations = parsed
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {},
+                    showEnglishTranslation = showEn,
+                    onToggleEnglishTranslation = { showEn = !showEn }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_translation_line_1").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("lyrics_translate_en_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("君の夢を見る", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_translation_line_1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("I see your dream", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `md3e bouncy page and pill spring specs have playful underdamped physics and respect reduced motion`() {
+        val pageSpring = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = false) as SpringSpec<Float>
+        val pillSpring = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = false) as SpringSpec<Float>
+        assertTrue(pageSpring.dampingRatio in 0.58f..0.75f)
+        assertTrue(pillSpring.dampingRatio in 0.58f..0.75f)
+
+        val reducedPage = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = true)
+        val reducedPill = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = true)
+        assertFalse(reducedPage is SpringSpec<Float>)
+        assertFalse(reducedPill is SpringSpec<Float>)
     }
 }

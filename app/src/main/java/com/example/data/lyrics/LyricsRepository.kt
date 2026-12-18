@@ -22,9 +22,16 @@ enum class LyricsSource(val label: String) {
     LYRIST("Lyrist")
 }
 
+data class SyncedLyricWord(
+    val timeMs: Long,
+    val endTimeMs: Long? = null,
+    val text: String
+)
+
 data class SyncedLyricLine(
     val timeMs: Long,
-    val text: String
+    val text: String,
+    val words: List<SyncedLyricWord> = emptyList()
 )
 
 data class LyricsContent(
@@ -34,9 +41,12 @@ data class LyricsContent(
     val plainLyrics: String,
     val syncedLines: List<SyncedLyricLine>,
     val sourceName: String,
-    val fromCache: Boolean = false
+    val fromCache: Boolean = false,
+    val englishTranslations: Map<Int, String> = emptyMap()
 ) {
     val isSynced: Boolean get() = syncedLines.isNotEmpty()
+    val hasWordByWordSync: Boolean get() = syncedLines.any { it.words.isNotEmpty() }
+    val hasEnglishTranslations: Boolean get() = englishTranslations.values.any { it.isNotBlank() }
 }
 
 internal data class NormalizedTrackQuery(
@@ -53,6 +63,7 @@ internal sealed interface HttpFetchResult {
 }
 
 private val LRC_TIMESTAMP_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+private val INLINE_WORD_TIMESTAMP_REGEX = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>""")
 private val AUDIO_EXT_REGEX = Regex("""\.(mp3|flac|m4a|wav|ogg|opus|aac|wma|alac)$""", RegexOption.IGNORE_CASE)
 private val LEADING_TRACK_NUM_REGEX = Regex("""^\d{1,2}(?:-\d{1,2})?\s*(?:[.)]\s*|-\s+)""")
 private val BRACKET_TAG_REGEX = Regex("""\s*\[[^]]*]""")
@@ -77,28 +88,107 @@ private val UNKNOWN_ALBUM_VALUES = setOf(
     "", "<unknown>", "unknown", "unknown album", "music", "downloads"
 )
 
+private fun parseTimestampMs(minRaw: String, secRaw: String, fracRaw: String): Long {
+    val min = minRaw.toLongOrNull() ?: 0L
+    val sec = secRaw.toLongOrNull() ?: 0L
+    val msPart = when (fracRaw.length) {
+        0 -> 0L
+        1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
+        2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
+        else -> fracRaw.take(3).toLongOrNull() ?: 0L
+    }
+    return min * 60_000L + sec * 1_000L + msPart
+}
+
+private fun parseEnhancedWordSegments(lineBody: String, lineTimeMs: Long): Pair<String, List<SyncedLyricWord>> {
+    val wordMatches = INLINE_WORD_TIMESTAMP_REGEX.findAll(lineBody).toList()
+    if (wordMatches.isEmpty()) {
+        return lineBody.trim() to emptyList()
+    }
+
+    val rawSegments = mutableListOf<Pair<Long, String>>()
+    val firstStart = wordMatches.first().range.first
+    if (firstStart > 0) {
+        val leading = lineBody.substring(0, firstStart)
+        if (leading.isNotBlank()) {
+            rawSegments += lineTimeMs to leading.trimStart()
+        }
+    }
+
+    wordMatches.forEachIndexed { idx, match ->
+        val startMs = parseTimestampMs(
+            match.groupValues[1],
+            match.groupValues[2],
+            match.groupValues[3]
+        )
+        val contentStart = match.range.last + 1
+        val contentEnd = if (idx + 1 < wordMatches.size) wordMatches[idx + 1].range.first else lineBody.length
+        val chunk = lineBody.substring(contentStart, contentEnd)
+        rawSegments += startMs to chunk
+    }
+
+    val words = mutableListOf<SyncedLyricWord>()
+    for (i in rawSegments.indices) {
+        val (startMs, chunk) = rawSegments[i]
+        if (chunk.isEmpty()) {
+            // Trailing end-timestamp tag (e.g. `<00:14.10>` after the final word)
+            if (words.isNotEmpty() && words.last().endTimeMs == null) {
+                words[words.lastIndex] = words.last().copy(endTimeMs = startMs)
+            }
+            continue
+        }
+        val nextTime = rawSegments.getOrNull(i + 1)?.first
+        words += SyncedLyricWord(
+            timeMs = startMs,
+            endTimeMs = nextTime,
+            text = chunk
+        )
+    }
+
+    // Trim trailing whitespace on final word so line centering/measurement remains crisp
+    if (words.isNotEmpty()) {
+        val trimmedLast = words.last().text.trimEnd()
+        if (trimmedLast.isEmpty()) {
+            words.removeAt(words.lastIndex)
+        } else {
+            words[words.lastIndex] = words.last().copy(text = trimmedLast)
+        }
+    }
+    if (words.isNotEmpty()) {
+        words[0] = words[0].copy(text = words[0].text.trimStart())
+    }
+
+    val cleanText = words.joinToString("") { it.text }.trim()
+    return cleanText to words
+}
+
 fun parseLrc(rawLrc: String?): List<SyncedLyricLine> {
     if (rawLrc.isNullOrBlank()) return emptyList()
     val result = mutableListOf<SyncedLyricLine>()
     rawLrc.lineSequence().forEach { line ->
         val matches = LRC_TIMESTAMP_REGEX.findAll(line).toList()
         if (matches.isNotEmpty()) {
-            val text = line.substring(matches.last().range.last + 1)
-                .replace(Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>"""), "")
-                .trim()
+            val rawBody = line.substring(matches.last().range.last + 1)
+            val firstLineMs = parseTimestampMs(
+                matches.first().groupValues[1],
+                matches.first().groupValues[2],
+                matches.first().groupValues[3]
+            )
+            val (text, words) = parseEnhancedWordSegments(rawBody, firstLineMs)
             if (text.isNotEmpty()) {
                 matches.forEach { m ->
-                    val min = m.groupValues[1].toLongOrNull() ?: 0L
-                    val sec = m.groupValues[2].toLongOrNull() ?: 0L
-                    val fracRaw = m.groupValues[3]
-                    val msPart = when (fracRaw.length) {
-                        0 -> 0L
-                        1 -> (fracRaw.toLongOrNull() ?: 0L) * 100L
-                        2 -> (fracRaw.toLongOrNull() ?: 0L) * 10L
-                        else -> fracRaw.take(3).toLongOrNull() ?: 0L
-                    }
-                    val timeMs = min * 60_000L + sec * 1_000L + msPart
-                    result.add(SyncedLyricLine(timeMs = timeMs, text = text))
+                    val timeMs = parseTimestampMs(
+                        m.groupValues[1],
+                        m.groupValues[2],
+                        m.groupValues[3]
+                    )
+                    result.add(
+                        SyncedLyricLine(
+                            timeMs = timeMs,
+                            text = text,
+                            words = if (matches.size == 1) words else emptyList()
+                        )
+                    )
                 }
             }
         }
@@ -275,9 +365,12 @@ internal fun pickBestLrcLibCandidate(
             if (artistScore < 0 && score < 55) continue
         }
 
-        // Prefer entries that actually carry synced timestamps
+        // Prefer entries that actually carry synced timestamps (and bonus for word-by-word Enhanced LRC)
         if (parsedSynced.isNotEmpty()) {
             score += 40
+            if (parsedSynced.any { it.words.isNotEmpty() }) {
+                score += 15
+            }
         }
 
         // Duration closeness bonus/penalty when track duration is known
@@ -336,8 +429,26 @@ class LyricsRepository internal constructor(
             plainLyrics = cached.plainLyrics,
             syncedLines = parseLrc(cached.syncedLrc),
             sourceName = cached.sourceName,
-            fromCache = true
+            fromCache = true,
+            englishTranslations = decodeTranslationsJson(cached.translatedLyricsJson)
         )
+    }
+
+    suspend fun saveEnglishTranslations(
+        title: String,
+        artist: String,
+        translations: Map<Int, String>
+    ) = withContext(Dispatchers.IO) {
+        val json = encodeTranslationsJson(translations)
+        val normalized = normalizeTrackQuery(title, artist)
+        val keys = linkedSetOf(
+            buildLyricsTrackKey(title, artist),
+            buildLyricsTrackKey(normalized.cleanTitle, normalized.cleanArtist),
+            buildLyricsTrackKey(normalized.cleanTitle, normalized.primaryArtist)
+        ).filter { it.isNotBlank() && !it.startsWith("::") }
+        keys.forEach { key ->
+            dao.updateTranslatedLyrics(key, json)
+        }
     }
 
     suspend fun saveCustomLyrics(
@@ -786,4 +897,39 @@ class LyricsRepository internal constructor(
         val rawSyncedLrc: String?,
         val sourceName: String
     )
+}
+
+internal fun encodeTranslationsJson(translations: Map<Int, String>): String? {
+    if (translations.isEmpty()) return null
+    val arr = JSONArray()
+    translations.entries
+        .sortedBy { it.key }
+        .forEach { (idx, value) ->
+            if (value.isNotBlank()) {
+                arr.put(
+                    JSONObject().apply {
+                        put("i", idx)
+                        put("t", value.trim())
+                    }
+                )
+            }
+        }
+    return if (arr.length() > 0) arr.toString() else null
+}
+
+internal fun decodeTranslationsJson(rawJson: String?): Map<Int, String> {
+    if (rawJson.isNullOrBlank()) return emptyMap()
+    return runCatching {
+        val arr = JSONArray(rawJson)
+        val result = linkedMapOf<Int, String>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val idx = obj.optInt("i", -1)
+            val text = obj.optString("t", "").trim()
+            if (idx >= 0 && text.isNotBlank()) {
+                result[idx] = text
+            }
+        }
+        result
+    }.getOrDefault(emptyMap())
 }

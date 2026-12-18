@@ -438,6 +438,8 @@ fun NowPlayingOverlay(
     onUseCurrentTrackForLyrics: () -> Unit = {},
     onSaveCustomLyrics: (String) -> Unit = {},
     onClearLyrics: () -> Unit = {},
+    onToggleEnglishTranslation: () -> Unit = {},
+    onRetryEnglishTranslation: () -> Unit = {},
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -686,7 +688,13 @@ fun NowPlayingOverlay(
                         onSaveCustomLyrics = onSaveCustomLyrics,
                         onClearLyrics = onClearLyrics,
                         onEditTrackInfo = { showEditTrackInfoDialog = true },
-                        transparentBackground = true
+                        transparentBackground = true,
+                        showEnglishTranslation = lyricsState.showEnglishTranslation,
+                        isTranslating = lyricsState.isTranslating,
+                        translationError = lyricsState.translationError,
+                        translationNote = lyricsState.translationNote,
+                        onToggleEnglishTranslation = onToggleEnglishTranslation,
+                        onRetryEnglishTranslation = onRetryEnglishTranslation
                     )
                 }
             } else {
@@ -699,6 +707,23 @@ fun NowPlayingOverlay(
                 ) {
                     derivedStateOf {
                         resolveCurrentLyricLine(
+                            lyricsContent = lyricsState.lyricsContent,
+                            queryTitle = lyricsState.queryTitle,
+                            songTitle = song.title,
+                            positionMs = playbackState.positionMs
+                        )
+                    }
+                }
+                val currentLyricTranslation by remember(
+                    lyricsState.lyricsContent,
+                    lyricsState.queryTitle,
+                    lyricsState.showEnglishTranslation,
+                    song.title,
+                    playbackState.positionMs
+                ) {
+                    derivedStateOf {
+                        if (!lyricsState.showEnglishTranslation) null
+                        else resolveCurrentLyricTranslation(
                             lyricsContent = lyricsState.lyricsContent,
                             queryTitle = lyricsState.queryTitle,
                             songTitle = song.title,
@@ -945,6 +970,7 @@ fun NowPlayingOverlay(
                         favoriteSong = favoriteSong,
                         lyricsState = lyricsState,
                         currentLyricPreview = currentLyricPreview,
+                        currentTranslationPreview = currentLyricTranslation,
                         currentFraction = currentFraction,
                         isDragging = isDragging,
                         dragFraction = dragFraction,
@@ -1197,6 +1223,7 @@ fun NowPlayingOverlay(
                     val expressiveLyricsPreviewBlock: @Composable () -> Unit = {
                         CurrentLyricPreviewStrip(
                             currentLine = currentLyricPreview,
+                            currentTranslation = currentLyricTranslation,
                             isFetching = lyricsState.isFetching,
                             accentColor = expPillAccent,
                             containerColor = Color.Black.copy(alpha = 0.22f),
@@ -1388,6 +1415,7 @@ fun NowPlayingOverlay(
                     val defaultLyricsPreviewBlock: @Composable () -> Unit = {
                         CurrentLyricPreviewStrip(
                             currentLine = currentLyricPreview,
+                            currentTranslation = currentLyricTranslation,
                             isFetching = lyricsState.isFetching,
                             accentColor = NowPlayingPlaySurface,
                             containerColor = Color.Black.copy(alpha = 0.20f),
@@ -2738,6 +2766,36 @@ internal fun resolveCurrentLyricLine(
         .firstOrNull { it.isNotEmpty() }
 }
 
+internal fun resolveCurrentLyricTranslation(
+    lyricsContent: LyricsContent?,
+    queryTitle: String,
+    songTitle: String,
+    positionMs: Long
+): String? {
+    val content = lyricsContent ?: return null
+    val titleMatches = queryTitle.isBlank() ||
+        queryTitle.trim().equals(songTitle.trim(), ignoreCase = true) ||
+        content.title.trim().equals(songTitle.trim(), ignoreCase = true)
+    if (!titleMatches) return null
+
+    val synced = content.syncedLines
+    if (synced.isNotEmpty()) {
+        val activeIdx = synced.indexOfLast { it.timeMs <= positionMs + 250L && it.text.isNotBlank() }
+            .takeIf { it >= 0 }
+            ?: synced.indexOfFirst { it.text.isNotBlank() }
+        if (activeIdx < 0) return null
+        val orig = synced[activeIdx].text.trim()
+        return content.englishTranslations[activeIdx]
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals(orig, ignoreCase = true) }
+    }
+    val lines = content.plainLyrics.split("\n").filter { it.isNotBlank() }
+    val first = lines.firstOrNull()?.trim() ?: return null
+    return content.englishTranslations[0]
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && !it.equals(first, ignoreCase = true) }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun CurrentLyricPreviewStrip(
@@ -2747,7 +2805,8 @@ internal fun CurrentLyricPreviewStrip(
     containerColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
+    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT,
+    currentTranslation: String? = null
 ) {
     val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
@@ -2798,29 +2857,42 @@ internal fun CurrentLyricPreviewStrip(
                 modifier = Modifier.size(16.dp)
             )
             AnimatedContent(
-                targetState = displayText,
+                targetState = displayText to currentTranslation,
                 transitionSpec = {
                     fadeIn(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)) togetherWith
                         fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion))
                 },
                 label = "currentLyricLineAnim",
                 modifier = Modifier.weight(1f, fill = false)
-            ) { lineText ->
-                Text(
-                    text = lineText,
-                    style = if (currentLine.isNullOrBlank()) {
-                        MaterialTheme.typography.bodyMedium
-                    } else {
-                        MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = GoogleSansRoundedBoldFontFamily,
-                            fontWeight = FontWeight.Bold
+            ) { (lineText, translationText) ->
+                Column(horizontalAlignment = alignment.toHorizontalAlignment()) {
+                    Text(
+                        text = lineText,
+                        style = if (currentLine.isNullOrBlank()) {
+                            MaterialTheme.typography.bodyMedium
+                        } else {
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = GoogleSansRoundedBoldFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!translationText.isNullOrBlank()) {
+                        Text(
+                            text = translationText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                            textAlign = textAlign,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("current_lyric_translation_preview")
                         )
-                    },
-                    color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
-                    textAlign = textAlign,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                    }
+                }
             }
         }
     }

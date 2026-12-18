@@ -110,6 +110,9 @@ interface MusicDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLyrics(lyrics: LyricsEntity)
 
+    @Query("UPDATE lyrics SET translatedLyricsJson = :translatedJson WHERE trackKey = :trackKey")
+    suspend fun updateTranslatedLyrics(trackKey: String, translatedJson: String?)
+
     @Query("DELETE FROM lyrics WHERE trackKey = :trackKey")
     suspend fun deleteLyrics(trackKey: String)
 

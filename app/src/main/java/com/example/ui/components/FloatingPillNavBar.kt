@@ -34,6 +34,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -57,15 +58,27 @@ internal fun FloatingPillNavBar(
 ) {
     val reducedMotion = rememberReducedMotion()
     val scrollState = rememberScrollState()
+    val capsuleBounce = remember { Animatable(1f) }
+    LaunchedEffect(currentRoute) {
+        if (!reducedMotion && currentRoute != null) {
+            capsuleBounce.snapTo(0.965f)
+            capsuleBounce.animateTo(
+                targetValue = 1f,
+                animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
+            )
+        } else {
+            capsuleBounce.snapTo(1f)
+        }
+    }
 
     AnimatedVisibility(
         visible = visible,
         enter = slideInVertically(
-            animationSpec = ExpressiveMotion.spatialFast(reducedMotion)
+            animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion)
         ) { fullHeight ->
             fullHeight + (fullHeight / 2)
         } + expandVertically(
-            animationSpec = ExpressiveMotion.spatialFast(reducedMotion),
+            animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion),
             expandFrom = Alignment.Bottom
         ) + fadeIn(animationSpec = ExpressiveMotion.effectsFloatFast(reducedMotion)),
         exit = slideOutVertically(
@@ -97,7 +110,13 @@ internal fun FloatingPillNavBar(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
                 ),
-                modifier = Modifier.testTag("floating_bottom_nav")
+                modifier = Modifier
+                    .graphicsLayer {
+                        scaleX = capsuleBounce.value
+                        scaleY = capsuleBounce.value
+                    }
+                    .animateContentSize(animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion))
+                    .testTag("floating_bottom_nav")
             ) {
                 Row(
                     modifier = Modifier
@@ -127,13 +146,25 @@ internal fun FloatingPillNavBar(
                             animationSpec = ExpressiveMotion.effectsFast(reducedMotion),
                             label = "pill_fg_${tab.route}"
                         )
-                        val iconBounce = androidx.compose.runtime.remember { Animatable(1f) }
+                        val pillPop = remember { Animatable(1f) }
+                        val iconBounce = remember { Animatable(1f) }
                         LaunchedEffect(selected) {
                             if (selected && !reducedMotion) {
-                                iconBounce.snapTo(0.88f)
+                                pillPop.snapTo(0.91f)
+                                pillPop.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
+                                )
+                            } else {
+                                pillPop.snapTo(1f)
+                            }
+                        }
+                        LaunchedEffect(selected) {
+                            if (selected && !reducedMotion) {
+                                iconBounce.snapTo(0.78f)
                                 iconBounce.animateTo(
                                     targetValue = 1f,
-                                    animationSpec = ExpressiveMotion.spatialFast(reducedMotion = false)
+                                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
                                 )
                             } else {
                                 iconBounce.snapTo(1f)
@@ -148,7 +179,11 @@ internal fun FloatingPillNavBar(
                                 .minimumInteractiveComponentSize()
                                 .height(48.dp)
                                 .widthIn(min = 48.dp)
-                                .animateContentSize(animationSpec = ExpressiveMotion.spatialFast(reducedMotion))
+                                .graphicsLayer {
+                                    scaleX = pillPop.value
+                                    scaleY = pillPop.value
+                                }
+                                .animateContentSize(animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion))
                                 .testTag(tab.testTag)
                         ) {
                             Row(
@@ -172,11 +207,11 @@ internal fun FloatingPillNavBar(
                                 AnimatedVisibility(
                                     visible = selected,
                                     enter = expandHorizontally(
-                                        animationSpec = ExpressiveMotion.spatialFast(reducedMotion),
+                                        animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion),
                                         expandFrom = Alignment.Start
                                     ) + fadeIn(animationSpec = ExpressiveMotion.effectsFloatFast(reducedMotion)),
                                     exit = shrinkHorizontally(
-                                        animationSpec = ExpressiveMotion.spatialFast(reducedMotion),
+                                        animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion),
                                         shrinkTowards = Alignment.Start
                                     ) + fadeOut(animationSpec = ExpressiveMotion.effectsFloatFast(reducedMotion))
                                 ) {

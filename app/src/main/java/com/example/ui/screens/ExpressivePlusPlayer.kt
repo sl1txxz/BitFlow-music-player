@@ -102,6 +102,7 @@ internal fun ExpressivePlusNowPlayingContent(
     favoriteSong: Boolean,
     lyricsState: LyricsUiState,
     currentLyricPreview: String?,
+    currentTranslationPreview: String? = null,
     currentFraction: Float,
     isDragging: Boolean,
     dragFraction: Float,
@@ -400,6 +401,7 @@ internal fun ExpressivePlusNowPlayingContent(
                 val lyricsPreviewBlock: @Composable () -> Unit = {
                     CurrentLyricPreviewStrip(
                         currentLine = currentLyricPreview,
+                        currentTranslation = currentTranslationPreview,
                         isFetching = lyricsState.isFetching,
                         accentColor = Color.White,
                         containerColor = Color.White.copy(alpha = 0.11f),

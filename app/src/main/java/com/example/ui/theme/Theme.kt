@@ -126,8 +126,22 @@ object ExpressiveMotion {
     fun <T> spatialFast(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.74f,
+            stiffness = 560f
+        )
+
+    fun <T> pageEnterSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = 0.68f,
+            stiffness = 380f
+        )
+
+    fun <T> pillSpatialSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else spring(
+            dampingRatio = 0.62f,
+            stiffness = 460f
         )
 
     fun effectsFast(reducedMotion: Boolean = false): FiniteAnimationSpec<Color> =
