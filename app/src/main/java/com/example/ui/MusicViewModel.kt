@@ -96,7 +96,6 @@ data class MusicLibraryUiState(
     val customBackgroundDim: Float = 0.42f,
     val customBackgroundCardOpacity: Float = 0.56f,
     val customBackgroundApplyToNowPlaying: Boolean = false,
-    val ambientArtworkMotion: Boolean = true,
     val animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
     val hapticsEnabled: Boolean = true,
     val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
@@ -224,7 +223,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             customBackgroundDim = inter.prefs.customBackgroundDim,
             customBackgroundCardOpacity = inter.prefs.customBackgroundCardOpacity,
             customBackgroundApplyToNowPlaying = inter.prefs.customBackgroundApplyToNowPlaying,
-            ambientArtworkMotion = inter.prefs.ambientArtworkMotion,
             animationIntensity = inter.prefs.animationIntensity,
             hapticsEnabled = inter.prefs.hapticsEnabled,
             hapticStrength = inter.prefs.hapticStrength,
@@ -808,10 +806,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setCustomBackgroundApplyToNowPlaying(apply) }
     }
 
-    fun setAmbientArtworkMotion(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setAmbientArtworkMotion(enabled) }
-    }
-
     fun setAnimationIntensity(intensity: AnimationIntensity) {
         viewModelScope.launch { prefsRepository.setAnimationIntensity(intensity) }
     }
@@ -872,7 +866,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepository.setShowBottomDock(true)
             prefsRepository.setShowSeekTimes(true)
             prefsRepository.setShowAmbientGlow(true)
-            prefsRepository.setAmbientArtworkMotion(true)
             prefsRepository.setSeekBarStyle(NowPlayingSeekBarStyle.WAVY)
             prefsRepository.setControlScale(1.0f)
             prefsRepository.setCardCornerRadiusDp(22f)

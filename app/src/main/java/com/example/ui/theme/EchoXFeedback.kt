@@ -3,18 +3,9 @@ package com.example.ui.theme
 import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.View
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -185,92 +176,6 @@ fun rememberEchoXHaptics(
             strength = strength,
             view = view,
             fallback = fallback
-        )
-    }
-}
-
-/**
- * Deferred ambient floating & glow pulse state for Now Playing artwork.
- * Lambdas are read strictly inside `Modifier.graphicsLayer {}` so animations run
- * purely in the draw/layer phase with zero recompositions per frame.
- */
-@Immutable
-class AmbientArtworkMotion(
-    val offsetYDp: () -> Float = { 0f },
-    val rotationDeg: () -> Float = { 0f },
-    val glowScale: () -> Float = { 1f },
-    val glowAlphaMul: () -> Float = { 1f }
-)
-
-@Composable
-fun rememberAmbientArtworkMotion(
-    enabled: Boolean,
-    isPlaying: Boolean,
-    reducedMotion: Boolean
-): AmbientArtworkMotion {
-    val intensity = LocalAnimationIntensity.current
-    val active = enabled && isPlaying && !reducedMotion
-
-    val floatWeightState: State<Float> = animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
-        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
-        label = "ambientMotionWeight"
-    )
-
-    val ampMul = when (intensity) {
-        AnimationIntensity.CALM -> 0.55f
-        AnimationIntensity.BALANCED -> 1.0f
-        AnimationIntensity.EXTRA_BOUNCY -> 1.35f
-    }
-    val ampState = rememberUpdatedState(ampMul)
-
-    val infiniteTransition = rememberInfiniteTransition(label = "ambientArtworkFloat")
-    val driftState: State<Float> = if (active) {
-        infiniteTransition.animateFloat(
-            initialValue = -1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "artworkDriftY"
-        )
-    } else {
-        rememberUpdatedState(0f)
-    }
-    val tiltState: State<Float> = if (active) {
-        infiniteTransition.animateFloat(
-            initialValue = -1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "artworkTilt"
-        )
-    } else {
-        rememberUpdatedState(0f)
-    }
-    val glowState: State<Float> = if (active) {
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "artworkGlowPulse"
-        )
-    } else {
-        rememberUpdatedState(0f)
-    }
-
-    return remember(floatWeightState, driftState, tiltState, glowState, ampState) {
-        AmbientArtworkMotion(
-            offsetYDp = { driftState.value * 6.5f * floatWeightState.value * ampState.value },
-            rotationDeg = { tiltState.value * 1.15f * floatWeightState.value * ampState.value },
-            glowScale = { 1f + (glowState.value * 0.14f * floatWeightState.value * ampState.value) },
-            glowAlphaMul = { 0.88f + (glowState.value * 0.24f * floatWeightState.value) }
         )
     }
 }

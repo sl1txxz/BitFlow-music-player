@@ -114,7 +114,6 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
-import com.example.ui.theme.rememberAmbientArtworkMotion
 import com.example.ui.theme.rememberReducedMotion
 import java.util.Locale
 
@@ -458,7 +457,6 @@ internal fun CardStyleNowPlayingContent(
     cardCornerRadiusDp: Float,
     elementSpacingDp: Float,
     controlScale: Float,
-    ambientArtworkMotion: Boolean,
     audioMenuActive: Boolean,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
@@ -481,11 +479,6 @@ internal fun CardStyleNowPlayingContent(
     val echoXHaptics = LocalEchoXHaptics.current
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInPlayer = customBg.isActive && customBg.applyToNowPlaying
-    val floatMotion = rememberAmbientArtworkMotion(
-        enabled = ambientArtworkMotion,
-        isPlaying = playbackState.isPlaying,
-        reducedMotion = reducedMotion
-    )
 
     val safeCardRadius = cardCornerRadiusDp.coerceIn(8f, 32f).dp
     val safeSpacing = elementSpacingDp.coerceIn(4f, 22f).dp
@@ -648,7 +641,7 @@ internal fun CardStyleNowPlayingContent(
                 }
             }
 
-            // 2. Hero Rounded Album Artwork Card (supports pinch-resize, float, swipe-to-skip)
+            // 2. Hero Rounded Album Artwork Card (supports pinch-resize and swipe-to-skip)
             val artSwipeState = rememberHorizontalSwipeSkipState()
             val artModifier = if (totalHeight >= 460.dp) {
                 Modifier.weight(1f).fillMaxWidth()
@@ -707,9 +700,7 @@ internal fun CardStyleNowPlayingContent(
                                     val swipePx = artSwipeState.offsetX.value
                                     val progress = artSwipeState.progress
                                     translationX = swipePx * 0.85f
-                                    translationY = floatMotion.offsetYDp().dp.toPx() * 0.85f
-                                    rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 3.0f +
-                                        floatMotion.rotationDeg() * 0.72f
+                                    rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 3.0f
                                     scaleX = artPlayScale * (1f - progress * 0.04f)
                                     scaleY = artPlayScale * (1f - progress * 0.04f)
                                 }

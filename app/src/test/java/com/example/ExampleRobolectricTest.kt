@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -884,7 +885,6 @@ class ExampleRobolectricTest {
             controlsAlpha = 0.45f,
             lyricsPlacement = NowPlayingLyricsPlacement.BELOW_CONTROLS,
             lyricsAlignment = NowPlayingControlsAlignment.CENTER,
-            ambientArtworkMotion = false,
             animationIntensity = AnimationIntensity.EXTRA_BOUNCY,
             hapticsEnabled = false,
             hapticStrength = HapticStrength.STRONG,
@@ -920,7 +920,6 @@ class ExampleRobolectricTest {
         assertEquals(original.controlsAlpha, restored.controlsAlpha, 0.001f)
         assertEquals(original.lyricsPlacement, restored.lyricsPlacement)
         assertEquals(original.lyricsAlignment, restored.lyricsAlignment)
-        assertEquals(original.ambientArtworkMotion, restored.ambientArtworkMotion)
         assertEquals(original.animationIntensity, restored.animationIntensity)
         assertEquals(original.hapticsEnabled, restored.hapticsEnabled)
         assertEquals(original.hapticStrength, restored.hapticStrength)
@@ -1773,23 +1772,20 @@ class ExampleRobolectricTest {
     fun `motion and feel settings preserve defaults on legacy backups and expose expected enums`() {
         val legacyJson = """{"version": 2, "themeMode": "DARK", "sortOrder": "TITLE"}"""
         val restored = SettingsBackupCodec.importFromJson(legacyJson).getOrThrow()
-        assertTrue(restored.ambientArtworkMotion)
         assertEquals(AnimationIntensity.BALANCED, restored.animationIntensity)
         assertTrue(restored.hapticsEnabled)
         assertEquals(HapticStrength.MEDIUM, restored.hapticStrength)
     }
 
     @Test
-    fun `settings sheet renders motion and feel controls for floating artwork, animation intensity, and haptics`() {
+    fun `settings sheet renders motion and feel controls for animation intensity and haptics`() {
         var intensityChanged: AnimationIntensity? = null
         var strengthChanged: HapticStrength? = null
-        var floatingChanged: Boolean? = null
 
         composeRule.setContent {
             SonoraTheme {
                 EchoXSettingsSheet(
                     uiState = MusicLibraryUiState(
-                        ambientArtworkMotion = true,
                         animationIntensity = AnimationIntensity.BALANCED,
                         hapticsEnabled = true,
                         hapticStrength = HapticStrength.MEDIUM
@@ -1802,7 +1798,6 @@ class ExampleRobolectricTest {
                     onImportFolder = {},
                     onThemeModeChange = {},
                     onDynamicColorChange = {},
-                    onAmbientArtworkMotionChange = { floatingChanged = it },
                     onAnimationIntensityChange = { intensityChanged = it },
                     onHapticStrengthChange = { strengthChanged = it },
                     onSelectPreferredLyricsSource = {},
@@ -1812,12 +1807,10 @@ class ExampleRobolectricTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_ambient_artwork_motion_switch").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_animation_intensity_EXTRA_BOUNCY").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_haptic_strength_STRONG").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        assertEquals(false, floatingChanged)
         assertEquals(AnimationIntensity.EXTRA_BOUNCY, intensityChanged)
         assertEquals(HapticStrength.STRONG, strengthChanged)
     }

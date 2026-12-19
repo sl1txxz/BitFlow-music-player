@@ -95,7 +95,6 @@ import com.example.ui.components.LocalCustomBackgroundConfig
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressivePlusTypography
-import com.example.ui.theme.rememberAmbientArtworkMotion
 import com.example.ui.theme.rememberReducedMotion
 
 private val ExpressivePlusNeutralMistTop = Color(0xFFE0D1D2)
@@ -126,7 +125,6 @@ internal fun ExpressivePlusNowPlayingContent(
     showSeekTimes: Boolean = true,
     seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY,
     controlScale: Float = 1.0f,
-    ambientArtworkMotion: Boolean = true,
     titleScale: Float = 1.0f,
     elementSpacingDp: Float = 10f,
     showAlbumName: Boolean = false,
@@ -152,11 +150,6 @@ internal fun ExpressivePlusNowPlayingContent(
     onSkipNext: () -> Unit
 ) {
     val reducedMotion = rememberReducedMotion()
-    val floatMotion = rememberAmbientArtworkMotion(
-        enabled = ambientArtworkMotion,
-        isPlaying = playbackState.isPlaying,
-        reducedMotion = reducedMotion
-    )
     val context = LocalContext.current
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInPlayer = customBg.isActive && customBg.applyToNowPlaying
@@ -260,9 +253,7 @@ internal fun ExpressivePlusNowPlayingContent(
                         val swipePx = artSwipeState.offsetX.value
                         val progress = artSwipeState.progress
                         translationX = swipePx * 0.55f
-                        translationY = floatMotion.offsetYDp().dp.toPx() * 0.72f
-                        rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 2.5f +
-                            floatMotion.rotationDeg() * 0.65f
+                        rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 2.5f
                         scaleX = 1f - progress * 0.03f
                         scaleY = 1f - progress * 0.03f
                         alpha = 1f - progress * 0.26f

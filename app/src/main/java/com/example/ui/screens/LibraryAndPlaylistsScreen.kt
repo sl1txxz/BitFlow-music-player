@@ -791,7 +791,6 @@ fun EchoXSettingsSheet(
     onShowBottomDockChange: (Boolean) -> Unit = {},
     onShowSeekTimesChange: (Boolean) -> Unit = {},
     onShowAmbientGlowChange: (Boolean) -> Unit = {},
-    onAmbientArtworkMotionChange: (Boolean) -> Unit = {},
     onAnimationIntensityChange: (AnimationIntensity) -> Unit = {},
     onHapticsEnabledChange: (Boolean) -> Unit = {},
     onHapticStrengthChange: (HapticStrength) -> Unit = {},
@@ -1537,21 +1536,6 @@ fun EchoXSettingsSheet(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-
-                SettingsSwitchRow(
-                    label = "Floating Artwork Motion",
-                    checked = uiState.ambientArtworkMotion,
-                    testTag = "settings_ambient_artwork_motion_switch",
-                    onCheckedChange = { enabled ->
-                        echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
-                        onAmbientArtworkMotionChange(enabled)
-                    }
-                )
-                Text(
-                    text = "Gently floats the Now Playing cover and pulses its ambient glow while playing.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(

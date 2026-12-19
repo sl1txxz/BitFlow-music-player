@@ -100,7 +100,6 @@ data class UserPreferences(
     val customBackgroundDim: Float = 0.42f,
     val customBackgroundCardOpacity: Float = 0.56f,
     val customBackgroundApplyToNowPlaying: Boolean = false,
-    val ambientArtworkMotion: Boolean = true,
     val animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
     val hapticsEnabled: Boolean = true,
     val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
@@ -153,7 +152,6 @@ object SettingsBackupCodec {
             put("customBackgroundDim", prefs.customBackgroundDim.toDouble())
             put("customBackgroundCardOpacity", prefs.customBackgroundCardOpacity.toDouble())
             put("customBackgroundApplyToNowPlaying", prefs.customBackgroundApplyToNowPlaying)
-            put("ambientArtworkMotion", prefs.ambientArtworkMotion)
             put("animationIntensity", prefs.animationIntensity.name)
             put("hapticsEnabled", prefs.hapticsEnabled)
             put("hapticStrength", prefs.hapticStrength.name)
@@ -227,7 +225,6 @@ object SettingsBackupCodec {
             customBackgroundDim = obj.optDouble("customBackgroundDim", 0.42).toFloat().coerceIn(0f, 0.85f),
             customBackgroundCardOpacity = obj.optDouble("customBackgroundCardOpacity", 0.56).toFloat().coerceIn(0.15f, 0.95f),
             customBackgroundApplyToNowPlaying = obj.optBoolean("customBackgroundApplyToNowPlaying", false),
-            ambientArtworkMotion = obj.optBoolean("ambientArtworkMotion", true),
             animationIntensity = parseEnum(obj.optString("animationIntensity"), AnimationIntensity.BALANCED),
             hapticsEnabled = obj.optBoolean("hapticsEnabled", true),
             hapticStrength = parseEnum(obj.optString("hapticStrength"), HapticStrength.MEDIUM),
@@ -285,7 +282,6 @@ class UserPreferencesRepository(private val context: Context) {
         val CUSTOM_BG_DIM = floatPreferencesKey("custom_bg_dim")
         val CUSTOM_BG_CARD_OPACITY = floatPreferencesKey("custom_bg_card_opacity")
         val CUSTOM_BG_APPLY_NP = booleanPreferencesKey("custom_bg_apply_np")
-        val AMBIENT_ARTWORK_MOTION = booleanPreferencesKey("ambient_artwork_motion")
         val ANIMATION_INTENSITY = stringPreferencesKey("animation_intensity")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val HAPTIC_STRENGTH = stringPreferencesKey("haptic_strength")
@@ -343,7 +339,6 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setCustomBackgroundDim(value: Float) = edit { it[Keys.CUSTOM_BG_DIM] = value.coerceIn(0f, 0.85f) }
     suspend fun setCustomBackgroundCardOpacity(value: Float) = edit { it[Keys.CUSTOM_BG_CARD_OPACITY] = value.coerceIn(0.15f, 0.95f) }
     suspend fun setCustomBackgroundApplyToNowPlaying(value: Boolean) = edit { it[Keys.CUSTOM_BG_APPLY_NP] = value }
-    suspend fun setAmbientArtworkMotion(value: Boolean) = edit { it[Keys.AMBIENT_ARTWORK_MOTION] = value }
     suspend fun setAnimationIntensity(value: AnimationIntensity) = edit { it[Keys.ANIMATION_INTENSITY] = value.name }
     suspend fun setHapticsEnabled(value: Boolean) = edit { it[Keys.HAPTICS_ENABLED] = value }
     suspend fun setHapticStrength(value: HapticStrength) = edit { it[Keys.HAPTIC_STRENGTH] = value.name }
@@ -390,7 +385,6 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.CUSTOM_BG_DIM] = snapshot.customBackgroundDim.coerceIn(0f, 0.85f)
             prefs[Keys.CUSTOM_BG_CARD_OPACITY] = snapshot.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f)
             prefs[Keys.CUSTOM_BG_APPLY_NP] = snapshot.customBackgroundApplyToNowPlaying
-            prefs[Keys.AMBIENT_ARTWORK_MOTION] = snapshot.ambientArtworkMotion
             prefs[Keys.ANIMATION_INTENSITY] = snapshot.animationIntensity.name
             prefs[Keys.HAPTICS_ENABLED] = snapshot.hapticsEnabled
             prefs[Keys.HAPTIC_STRENGTH] = snapshot.hapticStrength.name
@@ -466,7 +460,6 @@ class UserPreferencesRepository(private val context: Context) {
             customBackgroundDim = (prefs[Keys.CUSTOM_BG_DIM] ?: 0.42f).coerceIn(0f, 0.85f),
             customBackgroundCardOpacity = (prefs[Keys.CUSTOM_BG_CARD_OPACITY] ?: 0.56f).coerceIn(0.15f, 0.95f),
             customBackgroundApplyToNowPlaying = prefs[Keys.CUSTOM_BG_APPLY_NP] ?: false,
-            ambientArtworkMotion = prefs[Keys.AMBIENT_ARTWORK_MOTION] ?: true,
             animationIntensity = parseEnum(prefs[Keys.ANIMATION_INTENSITY], AnimationIntensity.BALANCED),
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
             hapticStrength = parseEnum(prefs[Keys.HAPTIC_STRENGTH], HapticStrength.MEDIUM),

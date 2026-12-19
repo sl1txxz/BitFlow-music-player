@@ -186,7 +186,6 @@ import com.example.ui.theme.NowPlayingPlaySurface
 import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.theme.buildExpressiveNowPlayingPalette
 import com.example.ui.theme.extractAlbumArtPalette
-import com.example.ui.theme.rememberAmbientArtworkMotion
 import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -500,8 +499,6 @@ fun NowPlayingOverlay(
     onShowSeekTimesChange: (Boolean) -> Unit = {},
     showAmbientGlow: Boolean = true,
     onShowAmbientGlowChange: (Boolean) -> Unit = {},
-    ambientArtworkMotion: Boolean = true,
-    onAmbientArtworkMotionChange: (Boolean) -> Unit = {},
     seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY,
     onSeekBarStyleChange: (NowPlayingSeekBarStyle) -> Unit = {},
     controlScale: Float = 1.0f,
@@ -550,11 +547,6 @@ fun NowPlayingOverlay(
     val song = playbackState.currentSong ?: return
     val reducedMotion = rememberReducedMotion()
     val echoXHaptics = LocalEchoXHaptics.current
-    val ambientMotion = rememberAmbientArtworkMotion(
-        enabled = ambientArtworkMotion,
-        isPlaying = playbackState.isPlaying,
-        reducedMotion = reducedMotion
-    )
     val rawTogglePlayPause = onTogglePlayPause
     val rawSkipNext = onSkipNext
     val rawSkipPrevious = onSkipPrevious
@@ -638,6 +630,13 @@ fun NowPlayingOverlay(
         }
     }
 
+    val context = LocalContext.current
+    var showQueueSheet by remember { mutableStateOf(false) }
+    var audioMenuExpanded by remember { mutableStateOf(false) }
+    var showCustomizeSheet by remember { mutableStateOf(false) }
+    var showEditTrackInfoDialog by remember { mutableStateOf(false) }
+    var isScrubbingSeekBar by remember { mutableStateOf(false) }
+
     BackHandler {
         if (showLyricsPanel) {
             showLyricsPanel = false
@@ -656,13 +655,6 @@ fun NowPlayingOverlay(
             onPrepareLyrics()
         }
     }
-
-    val context = LocalContext.current
-    var showQueueSheet by remember { mutableStateOf(false) }
-    var audioMenuExpanded by remember { mutableStateOf(false) }
-    var showCustomizeSheet by remember { mutableStateOf(false) }
-    var showEditTrackInfoDialog by remember { mutableStateOf(false) }
-    var isScrubbingSeekBar by remember { mutableStateOf(false) }
 
     var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.30f)) }
     LaunchedEffect(albumArtScale) {
@@ -793,6 +785,12 @@ fun NowPlayingOverlay(
     val menuDividerColor = if (isLightCardStyle) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.12f)
     val menuUnselectedBg = if (isLightCardStyle) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
     val menuBorderColor = if (isLightCardStyle) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.10f)
+    val menuContainerColor = when {
+        isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
+        isExpressivePlusLook -> Color(0xFF18181C)
+        isExpressiveLook -> expMenuBg.copy(alpha = 1f)
+        else -> NowPlayingDockBackground
+    }
 
     val dragProgress = if (containerHeightPx > 0f) {
         (dismissDragY.value / (containerHeightPx * 0.42f)).coerceIn(0f, 1f)
@@ -879,8 +877,8 @@ fun NowPlayingOverlay(
                     .fillMaxSize()
                     .graphicsLayer {
                         val g = ambientGlowProgress.value.coerceIn(0f, 1.25f)
-                        alpha = (g * 0.30f * ambientMotion.glowAlphaMul()).coerceIn(0f, 0.42f)
-                        val s = (0.68f + g * 0.38f) * ambientMotion.glowScale()
+                        alpha = (g * 0.30f).coerceIn(0f, 0.42f)
+                        val s = 0.68f + g * 0.38f
                         scaleX = s
                         scaleY = s
                     }
@@ -972,12 +970,6 @@ fun NowPlayingOverlay(
                 }
             } else {
 
-                val menuContainerColor = when {
-                    isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
-                    isExpressivePlusLook -> Color(0xFF18181C)
-                    isExpressiveLook -> expMenuBg.copy(alpha = 1f)
-                    else -> NowPlayingDockBackground
-                }
                 val playerMoreMenu: @Composable () -> Unit = {
                     DropdownMenu(
                         expanded = audioMenuExpanded,
@@ -1032,7 +1024,6 @@ fun NowPlayingOverlay(
                                     !showBottomDock ||
                                     !showSeekTimes ||
                                     !showAmbientGlow ||
-                                    !ambientArtworkMotion ||
                                     seekBarStyle != NowPlayingSeekBarStyle.WAVY ||
                                     controlScale != 1.0f ||
                                     cardCornerRadiusDp != 22f ||
@@ -1280,7 +1271,6 @@ fun NowPlayingOverlay(
                         cardCornerRadiusDp = cardCornerRadiusDp,
                         elementSpacingDp = elementSpacingDp,
                         controlScale = controlScale,
-                        ambientArtworkMotion = ambientArtworkMotion,
                         audioMenuActive = audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
@@ -1321,7 +1311,6 @@ fun NowPlayingOverlay(
                         showSeekTimes = showSeekTimes,
                         seekBarStyle = seekBarStyle,
                         controlScale = controlScale,
-                        ambientArtworkMotion = ambientArtworkMotion,
                         titleScale = titleScale,
                         elementSpacingDp = elementSpacingDp,
                         showAlbumName = showAlbumName,
@@ -1647,8 +1636,7 @@ fun NowPlayingOverlay(
                                             val swipeProgress = expressiveArtSwipe.progress
                                             val tilt = (swipePx / expressiveArtSwipe.maxOffsetPx).coerceIn(-1f, 1f) * 3.5f
                                             translationX = swipePx * 0.92f
-                                            translationY = ambientMotion.offsetYDp().dp.toPx()
-                                            rotationZ = tilt + ambientMotion.rotationDeg()
+                                            rotationZ = tilt
                                             scaleX = squarePlayScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
                                             scaleY = squarePlayScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
                                         }
@@ -1878,8 +1866,7 @@ fun NowPlayingOverlay(
                                             val swipeProgress = defaultArtSwipe.progress
                                             val tilt = (swipePx / defaultArtSwipe.maxOffsetPx).coerceIn(-1f, 1f) * 3.5f
                                             translationX = swipePx * 0.92f
-                                            translationY = ambientMotion.offsetYDp().dp.toPx()
-                                            rotationZ = tilt + ambientMotion.rotationDeg()
+                                            rotationZ = tilt
                                             scaleX = artScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
                                             scaleY = artScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
                                         }
@@ -2735,15 +2722,6 @@ fun NowPlayingOverlay(
                     labelColor = menuTextColor,
                     testTag = "np_toggle_ambient_glow",
                     onCheckedChange = onShowAmbientGlowChange
-                )
-                CustomizeSwitchRow(
-                    label = "Floating Artwork Motion",
-                    checked = ambientArtworkMotion,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_floating_artwork",
-                    onCheckedChange = onAmbientArtworkMotionChange
                 )
             }
         }
