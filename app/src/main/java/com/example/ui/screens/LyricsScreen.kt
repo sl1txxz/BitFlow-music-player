@@ -159,7 +159,8 @@ fun LyricsScreen(
     onSaveCustomLyrics: (String) -> Unit,
     onClearLyrics: () -> Unit,
     onEditTrackInfo: (() -> Unit)? = null,
-    transparentBackground: Boolean = false
+    transparentBackground: Boolean = false,
+    lyricsSongId: Long? = null
 ) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
@@ -197,41 +198,103 @@ fun LyricsScreen(
     }
 
     val isSameAsCurrentSong = activeSong != null &&
+        (lyricsSongId == null || lyricsSongId == activeSong.id) &&
         queryTitle.trim().equals(activeSong.title.trim(), ignoreCase = true)
 
+    var tappedJumpTarget by remember(activeSong?.id, lyricsContent?.trackKey) {
+        mutableStateOf<Pair<Int, Long>?>(null)
+    }
+    var tappedJumpSettled by remember(activeSong?.id, lyricsContent?.trackKey) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(tappedJumpTarget) {
+        tappedJumpSettled = false
+        if (tappedJumpTarget != null) {
+            delay(800L)
+            tappedJumpSettled = true
+        }
+    }
+
     val liveProgressState = LocalPlaybackProgress.current?.collectAsStateWithLifecycle()
-    val activeLineIndex by remember(lyricsContent, isSameAsCurrentSong, liveProgressState, playbackState.positionMs) {
+    val currentPosMs = liveProgressState?.value?.positionMs ?: playbackState.positionMs
+    LaunchedEffect(currentPosMs, tappedJumpTarget, tappedJumpSettled) {
+        val jump = tappedJumpTarget
+        if (jump != null && tappedJumpSettled && kotlin.math.abs(currentPosMs - jump.second) > 60L) {
+            tappedJumpTarget = null
+        }
+    }
+
+    val activeLineIndex by remember(
+        lyricsContent,
+        isSameAsCurrentSong,
+        liveProgressState,
+        playbackState.positionMs,
+        playbackState.isPlaying
+    ) {
         derivedStateOf {
             val posMs = liveProgressState?.value?.positionMs ?: playbackState.positionMs
             val lines = lyricsContent?.syncedLines.orEmpty()
-            if (!isSameAsCurrentSong || lines.isEmpty()) -1
-            else lines.indexOfLast { it.timeMs <= posMs + 250L }
+            if (!isSameAsCurrentSong || lines.isEmpty()) {
+                -1
+            } else {
+                val jump = tappedJumpTarget
+                val toleranceMs = if (tappedJumpSettled) 60L else 650L
+                if (jump != null &&
+                    jump.first in lines.indices &&
+                    kotlin.math.abs(posMs - jump.second) <= toleranceMs
+                ) {
+                    jump.first
+                } else {
+                    findActiveSyncedLineIndex(
+                        lines = lines,
+                        positionMs = posMs,
+                        lookaheadMs = if (playbackState.isPlaying) 180L else 0L
+                    )
+                }
+            }
         }
     }
 
     val listState = rememberLazyListState()
     var isAutoScrollPaused by remember { mutableStateOf(false) }
-    var isProgrammaticScroll by remember { mutableStateOf(false) }
+    var userHasDragged by remember { mutableStateOf(false) }
     var resumeSyncTrigger by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(listState.interactionSource) {
         listState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Start) {
-                isProgrammaticScroll = false
-                isAutoScrollPaused = true
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    userHasDragged = true
+                    isAutoScrollPaused = true
+                }
+                is DragInteraction.Stop,
+                is DragInteraction.Cancel -> {
+                    userHasDragged = false
+                }
             }
         }
     }
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress && !isProgrammaticScroll) {
-            isAutoScrollPaused = true
-        } else if (!listState.isScrollInProgress && isAutoScrollPaused) {
+    LaunchedEffect(isAutoScrollPaused, listState.isScrollInProgress, userHasDragged) {
+        if (isAutoScrollPaused && !userHasDragged && !listState.isScrollInProgress) {
             delay(3500L)
-            if (!listState.isScrollInProgress) {
+            if (!userHasDragged && !listState.isScrollInProgress) {
                 isAutoScrollPaused = false
                 resumeSyncTrigger++
             }
+        }
+    }
+
+    LaunchedEffect(activeSong?.id, lyricsContent?.trackKey) {
+        isAutoScrollPaused = false
+        userHasDragged = false
+        tappedJumpTarget = null
+        tappedJumpSettled = false
+        val lines = lyricsContent?.syncedLines.orEmpty()
+        if (lines.isEmpty() || activeLineIndex <= 0) {
+            listState.scrollToItem(0, 0)
+        } else {
+            resumeSyncTrigger++
         }
     }
 
@@ -242,23 +305,24 @@ fun LyricsScreen(
         resumeSyncTrigger,
         lyricsContent?.trackKey
     ) {
+        val syncedSize = lyricsContent?.syncedLines?.size ?: 0
         if (viewMode == LyricsViewMode.SYNCED &&
             lyricsContent?.isSynced == true &&
-            activeLineIndex >= 0 &&
+            syncedSize > 0 &&
+            activeLineIndex in 0 until syncedSize &&
             !isAutoScrollPaused
         ) {
             val viewportHeight = listState.layoutInfo.viewportSize.height
-            val comfortableOffset = if (viewportHeight > 0) -(viewportHeight * 0.28f).toInt() else 0
-            val targetIdx = if (viewportHeight > 0) activeLineIndex else (activeLineIndex - 1).coerceAtLeast(0)
-            isProgrammaticScroll = true
-            try {
-                if (reducedMotion) {
-                    listState.scrollToItem(targetIdx, comfortableOffset)
-                } else {
-                    listState.animateScrollToItem(targetIdx, comfortableOffset)
-                }
-            } finally {
-                isProgrammaticScroll = false
+            val targetIdx = activeLineIndex.coerceIn(0, syncedSize - 1)
+            val comfortableOffset = if (targetIdx > 0 && viewportHeight > 0) {
+                -(viewportHeight * 0.24f).toInt()
+            } else {
+                0
+            }
+            if (reducedMotion) {
+                listState.scrollToItem(targetIdx, comfortableOffset)
+            } else {
+                listState.animateScrollToItem(targetIdx, comfortableOffset)
             }
         }
     }
@@ -767,7 +831,7 @@ fun LyricsScreen(
                         if (activeMode == LyricsViewMode.SYNCED && lyricsContent.isSynced) {
                             itemsIndexed(
                                 items = lyricsContent.syncedLines,
-                                key = { idx, line -> "synced_${idx}_${line.timeMs}" },
+                                key = { idx, line -> "${lyricsContent.trackKey}_synced_${idx}_${line.timeMs}" },
                                 contentType = { _, _ -> "synced_lyric" }
                             ) { idx, line ->
                                 val isActive = idx == activeLineIndex
@@ -801,7 +865,10 @@ fun LyricsScreen(
                                         .background(Color.White.copy(alpha = highlightAlpha))
                                         .clickable(enabled = isSameAsCurrentSong) {
                                             echoXHaptics.perform(EchoXHapticAction.LYRIC_TAP)
+                                            tappedJumpSettled = false
+                                            tappedJumpTarget = idx to line.timeMs
                                             isAutoScrollPaused = false
+                                            userHasDragged = false
                                             resumeSyncTrigger++
                                             onSeekToMs(line.timeMs)
                                         }
@@ -838,7 +905,7 @@ fun LyricsScreen(
                         } else {
                             itemsIndexed(
                                 items = linesToShow,
-                                key = { idx, _ -> "static_$idx" },
+                                key = { idx, _ -> "${lyricsContent.trackKey}_static_$idx" },
                                 contentType = { _, _ -> "static_lyric" }
                             ) { _, line ->
                                 Text(
@@ -1008,7 +1075,11 @@ fun LyricsScreen(
 
                     LyricsFloatingSeekDock(
                         playbackState = playbackState,
-                        onSeekToMs = onSeekToMs
+                        onSeekToMs = { targetMs ->
+                            tappedJumpTarget = null
+                            tappedJumpSettled = false
+                            onSeekToMs(targetMs)
+                        }
                     )
                 }
             }
@@ -1193,6 +1264,22 @@ private fun WebLyricsQuickLinks(
             )
         }
     }
+}
+
+internal fun findActiveSyncedLineIndex(
+    lines: List<com.example.data.lyrics.SyncedLyricLine>,
+    positionMs: Long,
+    lookaheadMs: Long = 180L
+): Int {
+    if (lines.isEmpty() || positionMs < 0L) return -1
+    val threshold = positionMs + lookaheadMs
+    var candidate = -1
+    for (i in lines.indices) {
+        if (lines[i].timeMs <= threshold) {
+            candidate = i
+        }
+    }
+    return candidate
 }
 
 

@@ -2,6 +2,7 @@ package com.example.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.SystemClock
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -68,6 +69,8 @@ class PlaybackController(
     private var mediaController: MediaController? = null
     private var progressJob: Job? = null
     private var lastRecordedSongId: Long = -1L
+    private var pendingSeekTargetMs: Long? = null
+    private var pendingSeekUntilMs: Long = 0L
 
     private var pendingQueue: List<SongEntity>? = null
     private var pendingStartIndex: Int = 0
@@ -87,6 +90,8 @@ class PlaybackController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            pendingSeekTargetMs = null
+            pendingSeekUntilMs = 0L
             val controller = mediaController ?: return
             val index = controller.currentMediaItemIndex
             val queue = _state.value.queue
@@ -106,6 +111,27 @@ class PlaybackController(
                 scope.launch { repository.recordPlay(song.id) }
             }
             EchoXWidgetProvider.updateAllWidgets(context, song, _state.value.isPlaying)
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK ||
+                reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+            ) {
+                val target = pendingSeekTargetMs
+                val settledPos = newPosition.positionMs.coerceAtLeast(0L)
+                if (target == null ||
+                    kotlin.math.abs(settledPos - target) <= 600L ||
+                    SystemClock.elapsedRealtime() >= pendingSeekUntilMs
+                ) {
+                    pendingSeekTargetMs = null
+                    pendingSeekUntilMs = 0L
+                    syncPositionFromPlayer()
+                }
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -139,12 +165,26 @@ class PlaybackController(
     }
 
     fun connect() {
-        if (controllerFuture != null) return
+        if (controllerFuture != null || mediaController != null) return
         val sessionToken = SessionToken(
             context,
             ComponentName(context, PlaybackService::class.java)
         )
-        val future = MediaController.Builder(context, sessionToken).buildAsync()
+        val future = MediaController.Builder(context, sessionToken)
+            .setListener(
+                object : MediaController.Listener {
+                    override fun onDisconnected(controller: MediaController) {
+                        controller.removeListener(playerListener)
+                        if (mediaController === controller) {
+                            mediaController = null
+                        }
+                        controllerFuture = null
+                        progressJob?.cancel()
+                        _state.update { it.copy(isPlaying = false) }
+                    }
+                }
+            )
+            .buildAsync()
         controllerFuture = future
         future.addListener(
             {
@@ -222,7 +262,16 @@ class PlaybackController(
     }
 
     fun togglePlayPause() {
-        val controller = mediaController ?: return
+        val controller = mediaController ?: run {
+            val currentQueue = _state.value.queue
+            if (currentQueue.isNotEmpty()) {
+                val idx = _state.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
+                playQueue(currentQueue, idx)
+            } else {
+                connect()
+            }
+            return
+        }
         if (controller.isPlaying) {
             controller.pause()
         } else {
@@ -268,7 +317,10 @@ class PlaybackController(
     }
 
     fun skipNext() {
-        val controller = mediaController ?: return
+        val controller = mediaController ?: run {
+            connect()
+            return
+        }
         if (controller.hasNextMediaItem()) {
             controller.seekToNextMediaItem()
         } else if (controller.mediaItemCount > 0) {
@@ -277,7 +329,10 @@ class PlaybackController(
     }
 
     fun skipPrevious() {
-        val controller = mediaController ?: return
+        val controller = mediaController ?: run {
+            connect()
+            return
+        }
         if (controller.currentPosition > 3000L) {
             controller.seekTo(0L)
         } else if (controller.hasPreviousMediaItem()) {
@@ -288,8 +343,13 @@ class PlaybackController(
     }
 
     fun seekTo(positionMs: Long) {
-        val controller = mediaController ?: return
+        val controller = mediaController ?: run {
+            connect()
+            return
+        }
         val clamped = positionMs.coerceAtLeast(0L)
+        pendingSeekTargetMs = clamped
+        pendingSeekUntilMs = SystemClock.elapsedRealtime() + 850L
         controller.seekTo(clamped)
         val duration = _progressState.value.durationMs.takeIf { it > 0L } ?: _state.value.durationMs
         _progressState.value = PlaybackProgress(positionMs = clamped, durationMs = duration)
@@ -297,8 +357,13 @@ class PlaybackController(
     }
 
     fun skipToQueueIndex(index: Int) {
-        val controller = mediaController ?: return
+        val controller = mediaController ?: run {
+            connect()
+            return
+        }
         if (index in 0 until controller.mediaItemCount) {
+            pendingSeekTargetMs = null
+            pendingSeekUntilMs = 0L
             controller.seekTo(index, 0L)
             if (!controller.isPlaying) {
                 controller.play()
@@ -478,6 +543,16 @@ class PlaybackController(
     private fun syncPositionFromPlayer() {
         val controller = mediaController ?: return
         val pos = controller.currentPosition.coerceAtLeast(0L)
+        val pendingTarget = pendingSeekTargetMs
+        if (pendingTarget != null) {
+            val settled = kotlin.math.abs(pos - pendingTarget) <= 450L
+            val expired = SystemClock.elapsedRealtime() >= pendingSeekUntilMs
+            if (!settled && !expired) {
+                return
+            }
+            pendingSeekTargetMs = null
+            pendingSeekUntilMs = 0L
+        }
         val duration = controller.duration.takeIf { it > 0L } ?: _state.value.currentSong?.durationMs ?: 0L
         val currentProgress = _progressState.value
         if (currentProgress.positionMs != pos || currentProgress.durationMs != duration) {

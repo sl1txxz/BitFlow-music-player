@@ -3,6 +3,7 @@ package com.example.data.preferences
 import android.content.Context
 import androidx.compose.ui.Alignment
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -27,7 +28,8 @@ import org.json.JSONObject
 import java.io.IOException
 
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "echox_preferences"
+    name = "echox_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 enum class NowPlayingControlsPlacement(val label: String) {
@@ -110,7 +112,8 @@ data class UserPreferences(
     val showTrackBadge: Boolean = false,
     val showHeaderThemeToggle: Boolean = true,
     val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
-    val cardStyleFullWidthSeekBar: Boolean = true
+    val cardStyleFullWidthSeekBar: Boolean = true,
+    val backgroundUsagePromptDismissed: Boolean = false
 )
 
 object SettingsBackupCodec {
@@ -163,6 +166,7 @@ object SettingsBackupCodec {
             put("showHeaderThemeToggle", prefs.showHeaderThemeToggle)
             put("nowPlayingAccentMode", prefs.nowPlayingAccentMode.name)
             put("cardStyleFullWidthSeekBar", prefs.cardStyleFullWidthSeekBar)
+            put("backgroundUsagePromptDismissed", prefs.backgroundUsagePromptDismissed)
         }.toString(2)
     }
 
@@ -235,7 +239,8 @@ object SettingsBackupCodec {
             showTrackBadge = obj.optBoolean("showTrackBadge", false),
             showHeaderThemeToggle = obj.optBoolean("showHeaderThemeToggle", true),
             nowPlayingAccentMode = parseEnum(obj.optString("nowPlayingAccentMode"), NowPlayingAccentMode.ALBUM_ART),
-            cardStyleFullWidthSeekBar = obj.optBoolean("cardStyleFullWidthSeekBar", true)
+            cardStyleFullWidthSeekBar = obj.optBoolean("cardStyleFullWidthSeekBar", true),
+            backgroundUsagePromptDismissed = obj.optBoolean("backgroundUsagePromptDismissed", false)
         )
     }
 
@@ -293,6 +298,7 @@ class UserPreferencesRepository(private val context: Context) {
         val SHOW_HEADER_THEME_TOGGLE = booleanPreferencesKey("show_header_theme_toggle")
         val NOW_PLAYING_ACCENT_MODE = stringPreferencesKey("now_playing_accent_mode")
         val CARD_STYLE_FULL_WIDTH_SEEK_BAR = booleanPreferencesKey("card_style_full_width_seek_bar")
+        val BACKGROUND_USAGE_PROMPT_DISMISSED = booleanPreferencesKey("background_usage_prompt_dismissed")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -350,6 +356,9 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setShowHeaderThemeToggle(value: Boolean) = edit { it[Keys.SHOW_HEADER_THEME_TOGGLE] = value }
     suspend fun setNowPlayingAccentMode(value: NowPlayingAccentMode) = edit { it[Keys.NOW_PLAYING_ACCENT_MODE] = value.name }
     suspend fun setCardStyleFullWidthSeekBar(value: Boolean) = edit { it[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = value }
+    suspend fun setBackgroundUsagePromptDismissed(value: Boolean) = edit {
+        it[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] = value
+    }
 
     suspend fun restorePreferences(snapshot: UserPreferences) {
         edit { prefs ->
@@ -396,6 +405,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_HEADER_THEME_TOGGLE] = snapshot.showHeaderThemeToggle
             prefs[Keys.NOW_PLAYING_ACCENT_MODE] = snapshot.nowPlayingAccentMode.name
             prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = snapshot.cardStyleFullWidthSeekBar
+            prefs[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] = snapshot.backgroundUsagePromptDismissed
         }
     }
 
@@ -470,7 +480,8 @@ class UserPreferencesRepository(private val context: Context) {
             showTrackBadge = prefs[Keys.SHOW_TRACK_BADGE] ?: false,
             showHeaderThemeToggle = prefs[Keys.SHOW_HEADER_THEME_TOGGLE] ?: true,
             nowPlayingAccentMode = parseEnum(prefs[Keys.NOW_PLAYING_ACCENT_MODE], NowPlayingAccentMode.ALBUM_ART),
-            cardStyleFullWidthSeekBar = prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] ?: true
+            cardStyleFullWidthSeekBar = prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] ?: true,
+            backgroundUsagePromptDismissed = prefs[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] ?: false
         )
     }
 

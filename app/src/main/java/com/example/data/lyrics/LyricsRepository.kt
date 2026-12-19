@@ -2,7 +2,11 @@ package com.example.data.lyrics
 
 import com.example.data.local.LyricsEntity
 import com.example.data.local.MusicDao
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -619,6 +623,7 @@ class LyricsRepository internal constructor(
 
         val errorTracker = ErrorTracker()
         for (candidate in sourcesToTry) {
+            currentCoroutineContext().ensureActive()
             val fetched = when (candidate) {
                 LyricsSource.LRCLIB -> fetchFromLrcLib(normalized, cleanAlbum, durationSec, errorTracker)
                 LyricsSource.NETEASE -> fetchFromNetease(normalized, durationSec, errorTracker)
@@ -628,6 +633,7 @@ class LyricsRepository internal constructor(
                 LyricsSource.LYRIST -> fetchFromLyrist(normalized, errorTracker)
                 LyricsSource.AUTO -> null
             }
+            currentCoroutineContext().ensureActive()
             if (fetched != null) {
                 val trackKey = buildLyricsTrackKey(title, artist)
                 val primaryEntity = LyricsEntity(
@@ -669,7 +675,7 @@ class LyricsRepository internal constructor(
         Result.failure(NoSuchElementException(errorMessage))
     }
 
-    private fun fetchFromLrcLib(
+    private suspend fun fetchFromLrcLib(
         query: NormalizedTrackQuery,
         album: String,
         durationSec: Long,
@@ -754,7 +760,7 @@ class LyricsRepository internal constructor(
         )
     }
 
-    private fun fetchFromNetease(
+    private suspend fun fetchFromNetease(
         query: NormalizedTrackQuery,
         durationSec: Long,
         errorTracker: ErrorTracker
@@ -784,7 +790,7 @@ class LyricsRepository internal constructor(
         return parseNeteaseLyricsResponse(lyricBody)
     }
 
-    private fun fetchFromLyricsOvh(
+    private suspend fun fetchFromLyricsOvh(
         query: NormalizedTrackQuery,
         errorTracker: ErrorTracker
     ): RemoteLyricsPayload? {
@@ -826,7 +832,7 @@ class LyricsRepository internal constructor(
         return null
     }
 
-    private fun fetchFromLyrist(
+    private suspend fun fetchFromLyrist(
         query: NormalizedTrackQuery,
         errorTracker: ErrorTracker
     ): RemoteLyricsPayload? {
@@ -863,7 +869,7 @@ class LyricsRepository internal constructor(
         return null
     }
 
-    private fun fetchFromGenius(
+    private suspend fun fetchFromGenius(
         query: NormalizedTrackQuery,
         errorTracker: ErrorTracker
     ): RemoteLyricsPayload? {
@@ -931,7 +937,7 @@ class LyricsRepository internal constructor(
         return cleanFetchedLyricsText(joined)
     }
 
-    private fun fetchFromAzLyrics(
+    private suspend fun fetchFromAzLyrics(
         query: NormalizedTrackQuery,
         errorTracker: ErrorTracker
     ): RemoteLyricsPayload? {
@@ -970,11 +976,12 @@ class LyricsRepository internal constructor(
             .trim()
     }
 
-    private fun executeGet(
+    private suspend fun executeGet(
         url: String,
         errorTracker: ErrorTracker,
         headers: Map<String, String> = emptyMap()
     ): String? {
+        currentCoroutineContext().ensureActive()
         val result = httpFetcher?.invoke(url) ?: executeOkHttpGet(url, headers)
         return when (result) {
             is HttpFetchResult.Success -> {
@@ -995,7 +1002,7 @@ class LyricsRepository internal constructor(
         }
     }
 
-    private fun executeOkHttpGet(
+    private suspend fun executeOkHttpGet(
         url: String,
         headers: Map<String, String> = emptyMap()
     ): HttpFetchResult {
@@ -1003,19 +1010,30 @@ class LyricsRepository internal constructor(
             .url(url)
             .header("User-Agent", "EchoXMusicPlayer/1.0 (Android)")
         headers.forEach { (name, value) -> reqBuilder.header(name, value) }
-        val req = reqBuilder.build()
+        val call = client.newCall(reqBuilder.build())
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                call.cancel()
+            }
+        }
         return try {
-            client.newCall(req).execute().use { resp ->
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) {
                     HttpFetchResult.HttpError(resp.code)
                 } else {
                     HttpFetchResult.Success(resp.body?.string().orEmpty())
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
+            currentCoroutineContext().ensureActive()
             HttpFetchResult.NetworkError(e.message ?: "Network error")
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             HttpFetchResult.NetworkError(e.message ?: "Request failed")
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 

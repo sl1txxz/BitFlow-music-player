@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.Manifest
+import android.os.Build
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -98,7 +100,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.local.SongEntity
 import com.example.data.sync.DeviceMusicScanner
+import com.example.player.BackgroundPlaybackHelper
 import com.example.ui.components.AddToPlaylistDialog
+import com.example.ui.components.BackgroundUsagePromptDialog
 import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.components.FloatingPillNavBar
 import com.example.ui.screens.AlbumDetailScreen
@@ -227,6 +231,19 @@ fun SonoraApp(viewModel: MusicViewModel) {
         viewModel.onPermissionResult(granted)
     }
 
+    var pendingBatteryPromptAfterNotification by remember { mutableStateOf(false) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onNotificationPermissionResult(granted)
+        if (pendingBatteryPromptAfterNotification) {
+            pendingBatteryPromptAfterNotification = false
+            if (!BackgroundPlaybackHelper.isIgnoringBatteryOptimizations(context)) {
+                BackgroundPlaybackHelper.launchBackgroundUsageRequest(context)
+            }
+        }
+    }
+
     val importFilesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
@@ -267,6 +284,20 @@ fun SonoraApp(viewModel: MusicViewModel) {
 
     val requestAudioPermission = remember(audioPermissionLauncher) {
         { audioPermissionLauncher.launch(DeviceMusicScanner.requiredAudioPermission()) }
+    }
+    val requestBackgroundUsage: () -> Unit = remember(context, notificationPermissionLauncher) {
+        {
+            val needsNotification = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !BackgroundPlaybackHelper.hasNotificationPermission(context)
+            if (needsNotification) {
+                pendingBatteryPromptAfterNotification = true
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (!BackgroundPlaybackHelper.isIgnoringBatteryOptimizations(context)) {
+                BackgroundPlaybackHelper.launchBackgroundUsageRequest(context)
+            } else {
+                BackgroundPlaybackHelper.openBatterySettings(context)
+            }
+        }
     }
     val launchFilesPicker = remember(importFilesLauncher) {
         { importFilesLauncher.launch(arrayOf("audio/*")) }
@@ -1012,6 +1043,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onCustomBackgroundCardOpacityChange = viewModel::setCustomBackgroundCardOpacity,
                     onCustomBackgroundApplyToNowPlayingChange = viewModel::setCustomBackgroundApplyToNowPlaying,
                     onResetPlayerLayout = viewModel::resetNowPlayingCustomization,
+                    onRequestBackgroundUsage = requestBackgroundUsage,
+                    onOpenBatterySettings = { BackgroundPlaybackHelper.openBatterySettings(context) },
                     onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
                     onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
                     onClearLyricsCache = viewModel::clearAllCachedLyrics,
@@ -1032,6 +1065,23 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 )
                             }
                         }
+                    }
+                )
+            }
+
+            if (uiState.preferencesLoaded &&
+                !uiState.backgroundUsagePromptDismissed &&
+                (!uiState.isIgnoringBatteryOptimizations || !uiState.hasNotificationPermission)
+            ) {
+                BackgroundUsagePromptDialog(
+                    isIgnoringBatteryOptimizations = uiState.isIgnoringBatteryOptimizations,
+                    hasNotificationPermission = uiState.hasNotificationPermission,
+                    onAllow = {
+                        viewModel.setBackgroundUsagePromptDismissed(true)
+                        requestBackgroundUsage()
+                    },
+                    onDismiss = {
+                        viewModel.setBackgroundUsagePromptDismissed(true)
                     }
                 )
             }

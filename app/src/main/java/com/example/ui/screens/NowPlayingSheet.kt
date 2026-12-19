@@ -965,7 +965,8 @@ fun NowPlayingOverlay(
                         onSaveCustomLyrics = onSaveCustomLyrics,
                         onClearLyrics = onClearLyrics,
                         onEditTrackInfo = { showEditTrackInfoDialog = true },
-                        transparentBackground = true
+                        transparentBackground = true,
+                        lyricsSongId = lyricsState.songId
                     )
                 }
             } else {
@@ -1745,7 +1746,9 @@ fun NowPlayingOverlay(
                     val showDefaultLyricPreview = showLyricsPreview && (hasMatchingLyricsForSong(
                         lyricsContent = lyricsState.lyricsContent,
                         queryTitle = lyricsState.queryTitle,
-                        songTitle = song.title
+                        songTitle = song.title,
+                        lyricsSongId = lyricsState.songId,
+                        songId = song.id
                     ) || lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
                     val reservedVertical = (if (compactHeight) 182.dp else 224.dp) + if (showDefaultLyricPreview) 54.dp else 0.dp
                     val maxArtAllowed = minOf(maxWidth * 0.98f, (maxHeight - 150.dp).coerceAtLeast(130.dp))
@@ -3742,17 +3745,22 @@ internal fun resolveCurrentLyricLine(
     lyricsContent: LyricsContent?,
     queryTitle: String,
     songTitle: String,
-    positionMs: Long
+    positionMs: Long,
+    lyricsSongId: Long? = null,
+    songId: Long? = null
 ): String? {
     val content = lyricsContent ?: return null
-    val titleMatches = queryTitle.isBlank() ||
-        queryTitle.trim().equals(songTitle.trim(), ignoreCase = true) ||
-        content.title.trim().equals(songTitle.trim(), ignoreCase = true)
+    if (lyricsSongId != null && songId != null && lyricsSongId != songId) return null
+    val cleanSongTitle = songTitle.trim()
+    val titleMatches = cleanSongTitle.isNotEmpty() && (
+        queryTitle.trim().equals(cleanSongTitle, ignoreCase = true) ||
+            content.title.trim().equals(cleanSongTitle, ignoreCase = true)
+        )
     if (!titleMatches) return null
 
     val synced = content.syncedLines
     if (synced.isNotEmpty()) {
-        val active = synced.lastOrNull { it.timeMs <= positionMs + 250L && it.text.isNotBlank() }
+        val active = synced.lastOrNull { it.timeMs <= positionMs + 180L && it.text.isNotBlank() }
             ?: synced.firstOrNull { it.text.isNotBlank() }
         return active?.text?.trim()?.takeIf { it.isNotEmpty() }
     }
@@ -4011,8 +4019,10 @@ internal fun LiveLyricPreviewBox(
 ) {
     val liveProgress = rememberLivePlaybackProgress(playbackState)
     val currentLyricPreview = remember(
+        lyricsState.songId,
         lyricsState.lyricsContent,
         lyricsState.queryTitle,
+        playbackState.currentSong?.id,
         songTitle,
         liveProgress.positionMs
     ) {
@@ -4020,7 +4030,9 @@ internal fun LiveLyricPreviewBox(
             lyricsContent = lyricsState.lyricsContent,
             queryTitle = lyricsState.queryTitle,
             songTitle = songTitle,
-            positionMs = liveProgress.positionMs
+            positionMs = liveProgress.positionMs,
+            lyricsSongId = lyricsState.songId,
+            songId = playbackState.currentSong?.id
         )
     }
 
@@ -4038,12 +4050,17 @@ internal fun LiveLyricPreviewBox(
 internal fun hasMatchingLyricsForSong(
     lyricsContent: LyricsContent?,
     queryTitle: String,
-    songTitle: String
+    songTitle: String,
+    lyricsSongId: Long? = null,
+    songId: Long? = null
 ): Boolean {
     val content = lyricsContent ?: return false
-    val titleMatches = queryTitle.isBlank() ||
-        queryTitle.trim().equals(songTitle.trim(), ignoreCase = true) ||
-        content.title.trim().equals(songTitle.trim(), ignoreCase = true)
+    if (lyricsSongId != null && songId != null && lyricsSongId != songId) return false
+    val cleanSongTitle = songTitle.trim()
+    val titleMatches = cleanSongTitle.isNotEmpty() && (
+        queryTitle.trim().equals(cleanSongTitle, ignoreCase = true) ||
+            content.title.trim().equals(cleanSongTitle, ignoreCase = true)
+        )
     if (!titleMatches) return false
     return content.syncedLines.any { it.text.isNotBlank() } || content.plainLyrics.isNotBlank()
 }

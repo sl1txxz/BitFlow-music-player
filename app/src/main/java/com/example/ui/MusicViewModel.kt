@@ -26,6 +26,7 @@ import com.example.data.preferences.SettingsBackupCodec
 import com.example.ui.components.clearPersistedCustomBackground
 import com.example.ui.components.persistCustomBackgroundImage
 import com.example.data.preferences.UserPreferences
+import com.example.player.BackgroundPlaybackHelper
 import com.example.player.PlaybackProgress
 import com.example.player.PlaybackUiState
 import com.example.ui.theme.AnimationIntensity
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -106,10 +108,15 @@ data class MusicLibraryUiState(
     val showTrackBadge: Boolean = false,
     val showHeaderThemeToggle: Boolean = true,
     val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
-    val cardStyleFullWidthSeekBar: Boolean = true
+    val cardStyleFullWidthSeekBar: Boolean = true,
+    val preferencesLoaded: Boolean = false,
+    val backgroundUsagePromptDismissed: Boolean = false,
+    val isIgnoringBatteryOptimizations: Boolean = false,
+    val hasNotificationPermission: Boolean = true
 )
 
 data class LyricsUiState(
+    val songId: Long? = null,
     val queryTitle: String = "",
     val queryArtist: String = "",
     val selectedSource: LyricsSource = LyricsSource.AUTO,
@@ -129,11 +136,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     private val _isSyncing = MutableStateFlow(false)
     private val _hasPermission = MutableStateFlow(repository.hasAudioPermission())
+    private val _backgroundStatus = MutableStateFlow(readBackgroundStatus())
     private val _lastSyncResult = MutableStateFlow<SyncResult?>(null)
 
     private val _lyricsState = MutableStateFlow(LyricsUiState())
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
     private var lyricsFetchJob: Job? = null
+    private var lyricsRequestToken: Long = 0L
+    private var activeTrackEpoch: Long = 0L
 
     val cachedLyricsCount: StateFlow<Int> = repository.observeLyricsCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
@@ -173,8 +183,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         baseLibraryFlow,
         _isSyncing,
         _hasPermission,
+        _backgroundStatus,
         _lastSyncResult
-    ) { inter, isSyncing, hasPermission, syncResult ->
+    ) { inter, isSyncing, hasPermission, bgStatus, syncResult ->
         val grouped = inter.grouped
         val filtered = filterSongs(grouped.songs, inter.query)
         val sorted = sortSongs(filtered, inter.prefs.sortOrder)
@@ -233,12 +244,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             showTrackBadge = inter.prefs.showTrackBadge,
             showHeaderThemeToggle = inter.prefs.showHeaderThemeToggle,
             nowPlayingAccentMode = inter.prefs.nowPlayingAccentMode,
-            cardStyleFullWidthSeekBar = inter.prefs.cardStyleFullWidthSeekBar
+            cardStyleFullWidthSeekBar = inter.prefs.cardStyleFullWidthSeekBar,
+            preferencesLoaded = true,
+            backgroundUsagePromptDismissed = inter.prefs.backgroundUsagePromptDismissed,
+            isIgnoringBatteryOptimizations = bgStatus.isIgnoringBatteryOptimizations,
+            hasNotificationPermission = bgStatus.hasNotificationPermission
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MusicLibraryUiState(hasAudioPermission = repository.hasAudioPermission())
+        initialValue = MusicLibraryUiState(
+            hasAudioPermission = repository.hasAudioPermission(),
+            isIgnoringBatteryOptimizations = BackgroundPlaybackHelper.isIgnoringBatteryOptimizations(app),
+            hasNotificationPermission = BackgroundPlaybackHelper.hasNotificationPermission(app)
+        )
     )
 
     init {
@@ -288,9 +307,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged { a, b ->
                     a?.id == b?.id && a?.title == b?.title && a?.artist == b?.artist
                 }
-                .collect { song ->
+                .collectLatest { song ->
+                    activeTrackEpoch++
+                    lyricsRequestToken++
+                    lyricsFetchJob?.cancel()
                     if (song != null) {
                         loadCachedAndAutoFetchLyrics(song)
+                    } else {
+                        _lyricsState.update {
+                            LyricsUiState(selectedSource = it.selectedSource)
+                        }
                     }
                 }
         }
@@ -301,11 +327,32 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     // Device Library Sync & Permissions
     fun refreshPermissionState() {
+        _backgroundStatus.value = readBackgroundStatus()
         val granted = repository.hasAudioPermission()
         _hasPermission.value = granted
         if (granted) {
             syncDeviceMusic(runMediaScanner = false, silentIfNoChanges = true)
         }
+    }
+
+    fun onNotificationPermissionResult(granted: Boolean) {
+        _backgroundStatus.value = readBackgroundStatus()
+        if (!granted) {
+            viewModelScope.launch {
+                _events.emit("Notifications blocked. Enable them in Settings to keep media controls visible.")
+            }
+        }
+    }
+
+    fun setBackgroundUsagePromptDismissed(dismissed: Boolean) {
+        viewModelScope.launch { prefsRepository.setBackgroundUsagePromptDismissed(dismissed) }
+    }
+
+    private fun readBackgroundStatus(): BackgroundStatusSnapshot {
+        return BackgroundStatusSnapshot(
+            isIgnoringBatteryOptimizations = BackgroundPlaybackHelper.isIgnoringBatteryOptimizations(app),
+            hasNotificationPermission = BackgroundPlaybackHelper.hasNotificationPermission(app)
+        )
     }
 
     fun onPermissionResult(granted: Boolean) {
@@ -394,6 +441,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             playbackController.updateCurrentSongMetadata(songId, cleanTitle, cleanArtist, cleanAlbum)
             _lyricsState.update {
                 it.copy(
+                    songId = songId,
                     queryTitle = cleanTitle,
                     queryArtist = cleanArtistName(cleanArtist),
                     lyricsContent = null,
@@ -525,6 +573,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun useCurrentTrackForLyrics() {
         val song = playbackState.value.currentSong ?: return
+        activeTrackEpoch++
+        lyricsRequestToken++
+        lyricsFetchJob?.cancel()
         viewModelScope.launch {
             loadCachedAndAutoFetchLyrics(song)
         }
@@ -535,33 +586,48 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cleanedArtist = cleanArtistName(song.artist)
             val current = _lyricsState.value
-            val sameTrack = current.queryTitle.trim().equals(song.title.trim(), ignoreCase = true) &&
+            val sameSongId = current.songId == null || current.songId == song.id
+            val sameTrack = sameSongId &&
+                current.queryTitle.trim().equals(song.title.trim(), ignoreCase = true) &&
                 current.queryArtist.trim().equals(cleanedArtist, ignoreCase = true)
 
             if (!sameTrack) {
+                activeTrackEpoch++
+                lyricsRequestToken++
+                lyricsFetchJob?.cancel()
                 loadCachedAndAutoFetchLyrics(song)
             } else if (current.lyricsContent == null && !current.isFetching && current.queryTitle.isNotBlank()) {
-                fetchLyrics()
+                fetchLyricsInternal(expectedSongId = song.id, expectedEpoch = activeTrackEpoch)
             }
         }
     }
 
     fun fetchLyrics() {
+        fetchLyricsInternal(
+            expectedSongId = _lyricsState.value.songId ?: playbackState.value.currentSong?.id,
+            expectedEpoch = activeTrackEpoch
+        )
+    }
+
+    private fun fetchLyricsInternal(expectedSongId: Long?, expectedEpoch: Long) {
         val state = _lyricsState.value
         val title = state.queryTitle.trim()
         val artist = state.queryArtist.trim()
         if (title.isBlank()) return
 
         val activeSong = playbackState.value.currentSong
-        val matchesActiveSong = activeSong != null && (
+        val matchesActiveSong = activeSong != null &&
+            (expectedSongId == null || activeSong.id == expectedSongId) && (
             activeSong.title.equals(title, ignoreCase = true) ||
                 cleanTrackTitle(activeSong.title).equals(cleanTrackTitle(title), ignoreCase = true)
             )
         val album = if (activeSong != null && matchesActiveSong) activeSong.album else ""
         val durationSec = if (activeSong != null && matchesActiveSong) activeSong.durationMs / 1000L else 0L
 
+        val requestToken = ++lyricsRequestToken
         lyricsFetchJob?.cancel()
         lyricsFetchJob = viewModelScope.launch {
+            if (requestToken != lyricsRequestToken || expectedEpoch != activeTrackEpoch) return@launch
             _lyricsState.update {
                 it.copy(
                     isFetching = true,
@@ -575,6 +641,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 durationSec = durationSec,
                 source = state.selectedSource
             )
+            if (requestToken != lyricsRequestToken || expectedEpoch != activeTrackEpoch) {
+                return@launch
+            }
             result.fold(
                 onSuccess = { content ->
                     _lyricsState.update {
@@ -600,17 +669,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCustomLyrics(rawText: String) {
         val state = _lyricsState.value
         if (state.queryTitle.isBlank()) return
+        val expectedSongId = state.songId
         viewModelScope.launch {
             val saved = lyricsRepository.saveCustomLyrics(
                 title = state.queryTitle,
                 artist = state.queryArtist,
                 rawText = rawText
             )
-            _lyricsState.update {
-                it.copy(
-                    lyricsContent = saved,
-                    errorMessage = null
-                )
+            if (_lyricsState.value.songId == expectedSongId) {
+                _lyricsState.update {
+                    it.copy(
+                        lyricsContent = saved,
+                        errorMessage = null
+                    )
+                }
             }
             _events.emit("Saved lyrics for \"${saved.title}\"")
         }
@@ -619,23 +691,43 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun clearCachedLyrics() {
         val state = _lyricsState.value
         if (state.queryTitle.isBlank()) return
+        val expectedSongId = state.songId
         viewModelScope.launch {
             lyricsRepository.clearCachedLyrics(state.queryTitle, state.queryArtist)
-            _lyricsState.update {
-                it.copy(
-                    lyricsContent = null,
-                    errorMessage = null
-                )
+            if (_lyricsState.value.songId == expectedSongId) {
+                _lyricsState.update {
+                    it.copy(
+                        lyricsContent = null,
+                        errorMessage = null
+                    )
+                }
             }
         }
     }
 
     private suspend fun loadCachedAndAutoFetchLyrics(song: SongEntity) {
+        val epochAtStart = activeTrackEpoch
         lyricsFetchJob?.cancel()
         val cleanArtist = cleanArtistName(song.artist)
-        val cached = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
+        // Clear any stale lyrics from the previous track immediately before async Room/network I/O
         _lyricsState.update {
             it.copy(
+                songId = song.id,
+                queryTitle = song.title,
+                queryArtist = cleanArtist,
+                lyricsContent = null,
+                isFetching = false,
+                errorMessage = null
+            )
+        }
+        val cached = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
+        if (epochAtStart != activeTrackEpoch) return
+        val latestSong = playbackState.value.currentSong
+        if (latestSong != null && latestSong.id != song.id) return
+
+        _lyricsState.update {
+            it.copy(
+                songId = song.id,
                 queryTitle = song.title,
                 queryArtist = cleanArtist,
                 lyricsContent = cached,
@@ -644,7 +736,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         if (cached == null && uiState.value.autoFetchLyrics && song.title.isNotBlank()) {
-            fetchLyrics()
+            fetchLyricsInternal(expectedSongId = song.id, expectedEpoch = epochAtStart)
         }
     }
 
@@ -980,6 +1072,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val artists: List<ArtistGroup>,
         val recentSongs: List<SongEntity>,
         val mostPlayedSongs: List<SongEntity>
+    )
+
+    private data class BackgroundStatusSnapshot(
+        val isIgnoringBatteryOptimizations: Boolean,
+        val hasNotificationPermission: Boolean
     )
 
     private data class LibraryIntermediate(

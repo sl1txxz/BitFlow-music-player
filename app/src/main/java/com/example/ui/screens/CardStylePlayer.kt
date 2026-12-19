@@ -840,7 +840,9 @@ internal fun CardStyleNowPlayingContent(
                 val hasMatchingLyrics = hasMatchingLyricsForSong(
                     lyricsContent = lyricsState.lyricsContent,
                     queryTitle = lyricsState.queryTitle,
-                    songTitle = song.title
+                    songTitle = song.title,
+                    lyricsSongId = lyricsState.songId,
+                    songId = song.id
                 )
                 if (hasMatchingLyrics || lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR) {
                     LiveLyricPreviewBox(

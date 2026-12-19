@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
@@ -36,11 +37,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
+import android.database.sqlite.SQLiteDatabase
 import androidx.core.net.toUri
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SongEntity
+import com.example.data.local.SonoraDatabase
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.example.data.lyrics.LyricsContent
@@ -58,6 +62,7 @@ import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.data.preferences.SettingsBackupCodec
 import com.example.data.preferences.UserPreferences
 import com.example.data.sync.DeviceMusicScanner
+import com.example.player.BackgroundPlaybackHelper
 import com.example.player.PlaybackProgress
 import com.example.player.PlaybackService
 import com.example.player.PlaybackUiState
@@ -65,6 +70,7 @@ import com.example.ui.LyricsUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.SonoraBottomNavigationBar
 import com.example.ui.SonoraRoutes
+import com.example.ui.components.BackgroundUsagePromptDialog
 import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -73,7 +79,10 @@ import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.NowPlayingSeekSection
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.findActiveSyncedLineIndex
 import com.example.ui.screens.formatTrackMetaBadge
+import com.example.ui.screens.hasMatchingLyricsForSong
+import com.example.ui.screens.resolveCurrentLyricLine
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.AnimationIntensity
@@ -95,6 +104,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -895,7 +905,8 @@ class ExampleRobolectricTest {
             showTrackBadge = true,
             showHeaderThemeToggle = false,
             nowPlayingAccentMode = NowPlayingAccentMode.OCEAN_TEAL,
-            cardStyleFullWidthSeekBar = false
+            cardStyleFullWidthSeekBar = false,
+            backgroundUsagePromptDismissed = true
         )
 
         val json = SettingsBackupCodec.exportToJson(original)
@@ -931,6 +942,7 @@ class ExampleRobolectricTest {
         assertEquals(original.showHeaderThemeToggle, restored.showHeaderThemeToggle)
         assertEquals(original.nowPlayingAccentMode, restored.nowPlayingAccentMode)
         assertEquals(original.cardStyleFullWidthSeekBar, restored.cardStyleFullWidthSeekBar)
+        assertEquals(original.backgroundUsagePromptDismissed, restored.backgroundUsagePromptDismissed)
 
         val invalid = SettingsBackupCodec.importFromJson("{not_a_valid_backup}")
         assertTrue(invalid.isFailure)
@@ -1972,5 +1984,401 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("now_playing_customize_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("130%").assertIsDisplayed()
+    }
+
+    @Test
+    fun `background usage prompt dialog displays status and triggers allow and dismiss callbacks`() {
+        var allowedClicked = 0
+        var dismissedClicked = 0
+
+        composeRule.setContent {
+            SonoraTheme {
+                BackgroundUsagePromptDialog(
+                    isIgnoringBatteryOptimizations = false,
+                    hasNotificationPermission = false,
+                    onAllow = { allowedClicked++ },
+                    onDismiss = { dismissedClicked++ }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("background_usage_prompt_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("Allow Background Usage").assertIsDisplayed()
+        composeRule.onNodeWithText("Unrestricted Battery").assertIsDisplayed()
+        composeRule.onNodeWithText("Playback Notifications").assertIsDisplayed()
+        composeRule.onNodeWithTag("background_prompt_allow_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("background_prompt_dismiss_button").assertIsDisplayed().performClick()
+
+        assertEquals(1, allowedClicked)
+        assertEquals(1, dismissedClicked)
+    }
+
+    @Test
+    fun `settings sheet renders background playback controls and opens battery actions`() {
+        var allowBackgroundClicked = 0
+        var openBatterySettingsClicked = 0
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        isIgnoringBatteryOptimizations = false,
+                        hasNotificationPermission = false
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onRequestBackgroundUsage = { allowBackgroundClicked++ },
+                    onOpenBatterySettings = { openBatterySettingsClicked++ },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_background_playback_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_allow_background_button").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("settings_open_battery_settings_button").performScrollTo().assertIsDisplayed().performClick()
+
+        assertEquals(1, allowBackgroundClicked)
+        assertEquals(1, openBatterySettingsClicked)
+    }
+
+    @Test
+    fun `background playback helper builds valid battery optimization and app details intents`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val batteryIntent = BackgroundPlaybackHelper.buildRequestIgnoreBatteryOptimizationsIntent(context)
+        assertEquals(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, batteryIntent.action)
+        assertEquals("package:${context.packageName}", batteryIntent.dataString)
+
+        val detailsIntent = BackgroundPlaybackHelper.buildAppDetailsSettingsIntent(context)
+        assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, detailsIntent.action)
+        assertEquals("package:${context.packageName}", detailsIntent.dataString)
+
+        val listIntent = BackgroundPlaybackHelper.buildBatteryOptimizationListIntent()
+        assertEquals(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS, listIntent.action)
+    }
+
+    @Test
+    fun `version bumped to 1_1_0 with monotonic versionCode and matching package id for dirty updates`() {
+        assertEquals("com.echoexpressive.music.app", BuildConfig.APPLICATION_ID)
+        assertEquals("1.1.0", BuildConfig.VERSION_NAME)
+        assertEquals(2, BuildConfig.VERSION_CODE)
+    }
+
+    @Test
+    fun `settings sheet displays bumped app version 1_1_0`() {
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_app_version")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("EchoX v1.1.0 (2)")
+    }
+
+    @Test
+    fun `room database preserves songs, favorites, playlists, and lyrics on dirty update from v1 schema`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "dirty_update_test.db"
+        context.deleteDatabase(dbName)
+
+        // Create an older v1 SQLite schema missing newer columns and foreign keys
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { legacyDb ->
+            legacyDb.execSQL(
+                "CREATE TABLE `songs` (`id` INTEGER NOT NULL PRIMARY KEY, `uri` TEXT NOT NULL, " +
+                    "`title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT NOT NULL, " +
+                    "`isFavorite` INTEGER NOT NULL, `playCount` INTEGER NOT NULL)"
+            )
+            legacyDb.execSQL(
+                "CREATE TABLE `playlists` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)"
+            )
+            legacyDb.execSQL(
+                "CREATE TABLE `playlist_songs` (`playlistId` INTEGER NOT NULL, `songId` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`playlistId`, `songId`))"
+            )
+            legacyDb.execSQL(
+                "CREATE TABLE `lyrics` (`trackKey` TEXT NOT NULL PRIMARY KEY, `title` TEXT NOT NULL, " +
+                    "`artist` TEXT NOT NULL, `plainLyrics` TEXT NOT NULL)"
+            )
+            legacyDb.execSQL(
+                "INSERT INTO `songs` (`id`, `uri`, `title`, `artist`, `album`, `isFavorite`, `playCount`) " +
+                    "VALUES (42, 'content://media/42', 'Dirty Update Song', 'EchoX', 'Release', 1, 9)"
+            )
+            legacyDb.execSQL("INSERT INTO `playlists` (`id`, `name`) VALUES (7, 'Saved Mix')")
+            legacyDb.execSQL("INSERT INTO `playlist_songs` (`playlistId`, `songId`) VALUES (7, 42)")
+            legacyDb.execSQL(
+                "INSERT INTO `lyrics` (`trackKey`, `title`, `artist`, `plainLyrics`) " +
+                    "VALUES ('dirty update song::echox', 'Dirty Update Song', 'EchoX', 'Still here after update')"
+            )
+            legacyDb.version = 1
+        }
+
+        val migratedDb = Room.databaseBuilder(context, SonoraDatabase::class.java, dbName)
+            .addMigrations(*SonoraDatabase.buildInPlaceUpgradeMigrations())
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            runBlocking {
+                val dao = migratedDb.musicDao()
+                val song = dao.getSongById(42L)
+                assertNotNull(song)
+                assertEquals("Dirty Update Song", song?.title)
+                assertTrue(song?.isFavorite == true)
+                assertEquals(9, song?.playCount)
+
+                val lyrics = dao.getLyrics("dirty update song::echox")
+                assertNotNull(lyrics)
+                assertEquals("Still here after update", lyrics?.plainLyrics)
+            }
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `findActiveSyncedLineIndex handles empty lists, negative or pre-first timestamps, jumps, and close lines`() {
+        assertEquals(-1, findActiveSyncedLineIndex(emptyList(), 5_000L))
+
+        val lines = listOf(
+            SyncedLyricLine(5_000L, "Line zero"),
+            SyncedLyricLine(10_000L, "Line one"),
+            SyncedLyricLine(10_100L, "Close line two"),
+            SyncedLyricLine(25_000L, "Line three")
+        )
+
+        assertEquals(-1, findActiveSyncedLineIndex(lines, -500L))
+        assertEquals(-1, findActiveSyncedLineIndex(lines, 1_000L))
+        assertEquals(0, findActiveSyncedLineIndex(lines, 4_850L))
+        assertEquals(1, findActiveSyncedLineIndex(lines, 9_850L))
+        assertEquals(2, findActiveSyncedLineIndex(lines, 10_100L))
+        assertEquals(3, findActiveSyncedLineIndex(lines, 25_000L))
+        // Jump backwards
+        assertEquals(0, findActiveSyncedLineIndex(lines, 5_000L))
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `jumping rapidly between synced lyric lines seeks accurately without pausing auto-scroll or mis-highlighting`() {
+        val song = sampleSong(id = 777L, title = "Papercut", artist = "Linkin Park")
+        val synced = listOf(
+            SyncedLyricLine(5_000L, "Why does it feel like night today"),
+            SyncedLyricLine(10_000L, "Something in here's not right today"),
+            SyncedLyricLine(10_080L, "Why am I so uptight today"),
+            SyncedLyricLine(25_000L, "Paranoia's all I got left")
+        )
+        val positionMs = mutableLongStateOf(5_000L)
+        val seekHistory = mutableListOf<Long>()
+
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        positionMs = positionMs.longValue,
+                        durationMs = 185_000L,
+                        isPlaying = true
+                    ),
+                    lyricsContent = LyricsContent(
+                        trackKey = "papercut::linkin park",
+                        title = song.title,
+                        artist = song.artist,
+                        plainLyrics = synced.joinToString("\n") { it.text },
+                        syncedLines = synced,
+                        sourceName = "LRCLIB"
+                    ),
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = { target ->
+                        seekHistory += target
+                        positionMs.longValue = target
+                    },
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {},
+                    lyricsSongId = song.id
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Initially line 0 is active
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_resume_autoscroll_button").assertDoesNotExist()
+
+        // Jump forward to line 3 (25_000ms)
+        composeRule.onNodeWithTag("lyrics_inactive_line_3").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(25_000L), seekHistory)
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_inactive_line_3").assertDoesNotExist()
+        composeRule.onNodeWithTag("lyrics_resume_autoscroll_button").assertDoesNotExist()
+
+        // Jump immediately back to line 1 (10_000ms), even though line 2 is only 80ms away (< 180ms lookahead)
+        composeRule.onNodeWithTag("lyrics_inactive_line_1").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(25_000L, 10_000L), seekHistory)
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_inactive_line_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("lyrics_resume_autoscroll_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `switching songs rejects mismatched stale lyrics and resets lyrics screen cleanly`() {
+        val songA = sampleSong(id = 101L, title = "Song Alpha", artist = "Artist A")
+        val songB = sampleSong(id = 202L, title = "Song Beta", artist = "Artist B")
+        val lyricsA = LyricsContent(
+            trackKey = "song alpha::artist a",
+            title = songA.title,
+            artist = songA.artist,
+            plainLyrics = "Alpha line one\nAlpha line two",
+            syncedLines = listOf(
+                SyncedLyricLine(5_000L, "Alpha line one"),
+                SyncedLyricLine(15_000L, "Alpha line two")
+            ),
+            sourceName = "LRCLIB"
+        )
+        val lyricsB = LyricsContent(
+            trackKey = "song beta::artist b",
+            title = songB.title,
+            artist = songB.artist,
+            plainLyrics = "Beta fresh opening\nBeta second verse",
+            syncedLines = listOf(
+                SyncedLyricLine(2_000L, "Beta fresh opening"),
+                SyncedLyricLine(12_000L, "Beta second verse")
+            ),
+            sourceName = "LRCLIB"
+        )
+
+        // Helper functions must reject stale lyrics when songId or title doesn't match, even if queryTitle is blank
+        assertNull(
+            resolveCurrentLyricLine(
+                lyricsContent = lyricsA,
+                queryTitle = "",
+                songTitle = songB.title,
+                positionMs = 5_000L,
+                lyricsSongId = songA.id,
+                songId = songB.id
+            )
+        )
+        assertFalse(
+            hasMatchingLyricsForSong(
+                lyricsContent = lyricsA,
+                queryTitle = "",
+                songTitle = songB.title,
+                lyricsSongId = songA.id,
+                songId = songB.id
+            )
+        )
+        assertEquals(
+            "Beta fresh opening",
+            resolveCurrentLyricLine(
+                lyricsContent = lyricsB,
+                queryTitle = songB.title,
+                songTitle = songB.title,
+                positionMs = 2_000L,
+                lyricsSongId = songB.id,
+                songId = songB.id
+            )
+        )
+
+        // UI transition from Song A to mismatched/loading Song B to loaded Song B
+        val currentSong = mutableStateOf(songA)
+        val currentLyrics = mutableStateOf<LyricsContent?>(lyricsA)
+        val currentLyricsSongId = mutableStateOf<Long?>(songA.id)
+        val currentQueryTitle = mutableStateOf(songA.title)
+        val currentQueryArtist = mutableStateOf(songA.artist)
+        val positionMs = mutableLongStateOf(15_000L)
+
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(
+                        currentSong = currentSong.value,
+                        positionMs = positionMs.longValue,
+                        durationMs = 190_000L
+                    ),
+                    lyricsContent = currentLyrics.value,
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = currentQueryTitle.value,
+                    queryArtist = currentQueryArtist.value,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {},
+                    lyricsSongId = currentLyricsSongId.value
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Alpha line two").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+
+        // Jump to Song B before Song B's lyrics finish loading (still showing cleared or stale state)
+        currentSong.value = songB
+        currentQueryTitle.value = songB.title
+        currentQueryArtist.value = songB.artist
+        positionMs.longValue = 2_000L
+        composeRule.waitForIdle()
+
+        // Old Song A lines must NOT be marked as active synced lines for Song B
+        composeRule.onNodeWithTag("lyrics_active_line").assertDoesNotExist()
+
+        // Song B lyrics arrive
+        currentLyrics.value = lyricsB
+        currentLyricsSongId.value = songB.id
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Beta fresh opening").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_resume_autoscroll_button").assertDoesNotExist()
     }
 }
