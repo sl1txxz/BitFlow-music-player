@@ -74,12 +74,14 @@ import com.example.ui.screens.NowPlayingSeekSection
 import com.example.ui.screens.SearchScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.example.ui.theme.AlbumArtPalette
+import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressivePlusTypography
 import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
 import com.example.ui.theme.GoogleSansRoundedFontFamily
 import com.example.ui.theme.GoogleSansRoundedThinFontFamily
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalPlaybackProgress
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
@@ -813,16 +815,21 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `expressive motion springs use restrained mini-bounce for spatial motion and non-bouncy effects`() {
-        val spatialDamping = ExpressiveMotion.spatialSpring<Float>().dampingRatio
-        val bouncyDamping = ExpressiveMotion.bouncySpatialSpring<Float>().dampingRatio
-        val expandSpec = ExpressiveMotion.expressiveExpandSpring<Float>(reducedMotion = false) as SpringSpec<Float>
-        val spatialFastSpec = ExpressiveMotion.spatialFast<Float>(reducedMotion = false) as SpringSpec<Float>
-        assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $spatialDamping", spatialDamping in 0.75f..0.88f)
-        assertTrue("Expected subtle mini-bounce damping in 0.75..0.88, was $bouncyDamping", bouncyDamping in 0.75f..0.88f)
-        assertTrue("Expected subtle expand damping in 0.75..0.88, was ${expandSpec.dampingRatio}", expandSpec.dampingRatio in 0.75f..0.88f)
-        assertTrue("Expected subtle spatialFast damping in 0.70..0.88, was ${spatialFastSpec.dampingRatio}", spatialFastSpec.dampingRatio in 0.70f..0.88f)
+    fun `expressive motion springs use balanced expressive bounce and adapt to animation intensity`() {
+        val balancedSpatial = ExpressiveMotion.spatialSpring<Float>(AnimationIntensity.BALANCED).dampingRatio
+        val balancedBouncy = ExpressiveMotion.bouncySpatialSpring<Float>(AnimationIntensity.BALANCED).dampingRatio
+        val expandSpec = ExpressiveMotion.expressiveExpandSpring<Float>(reducedMotion = false, intensity = AnimationIntensity.BALANCED) as SpringSpec<Float>
+        val spatialFastSpec = ExpressiveMotion.spatialFast<Float>(reducedMotion = false, intensity = AnimationIntensity.BALANCED) as SpringSpec<Float>
+        assertTrue("Expected expressive balanced damping in 0.50..0.72, was $balancedSpatial", balancedSpatial in 0.50f..0.72f)
+        assertTrue("Expected expressive bouncy damping in 0.45..0.68, was $balancedBouncy", balancedBouncy in 0.45f..0.68f)
+        assertTrue("Expected expressive expand damping in 0.55..0.72, was ${expandSpec.dampingRatio}", expandSpec.dampingRatio in 0.55f..0.72f)
+        assertTrue("Expected expressive spatialFast damping in 0.50..0.72, was ${spatialFastSpec.dampingRatio}", spatialFastSpec.dampingRatio in 0.50f..0.72f)
         assertEquals(Spring.DampingRatioNoBouncy, ExpressiveMotion.fastEffectsSpring<Float>().dampingRatio, 0.001f)
+
+        val calmDamping = ExpressiveMotion.spatialSpring<Float>(AnimationIntensity.CALM).dampingRatio
+        val extraBouncyDamping = ExpressiveMotion.spatialSpring<Float>(AnimationIntensity.EXTRA_BOUNCY).dampingRatio
+        assertTrue("Calm should be more damped than Balanced", calmDamping > balancedSpatial)
+        assertTrue("Extra Bouncy should be livelier than Balanced", extraBouncyDamping < balancedSpatial)
     }
 
     @Test
@@ -874,7 +881,11 @@ class ExampleRobolectricTest {
             buttonOrder = NowPlayingButtonOrder.PLAY_PREV_NEXT,
             controlsAlpha = 0.45f,
             lyricsPlacement = NowPlayingLyricsPlacement.BELOW_CONTROLS,
-            lyricsAlignment = NowPlayingControlsAlignment.CENTER
+            lyricsAlignment = NowPlayingControlsAlignment.CENTER,
+            ambientArtworkMotion = false,
+            animationIntensity = AnimationIntensity.EXTRA_BOUNCY,
+            hapticsEnabled = false,
+            hapticStrength = HapticStrength.STRONG
         )
 
         val json = SettingsBackupCodec.exportToJson(original)
@@ -899,6 +910,10 @@ class ExampleRobolectricTest {
         assertEquals(original.controlsAlpha, restored.controlsAlpha, 0.001f)
         assertEquals(original.lyricsPlacement, restored.lyricsPlacement)
         assertEquals(original.lyricsAlignment, restored.lyricsAlignment)
+        assertEquals(original.ambientArtworkMotion, restored.ambientArtworkMotion)
+        assertEquals(original.animationIntensity, restored.animationIntensity)
+        assertEquals(original.hapticsEnabled, restored.hapticsEnabled)
+        assertEquals(original.hapticStrength, restored.hapticStrength)
 
         val invalid = SettingsBackupCodec.importFromJson("{not_a_valid_backup}")
         assertTrue(invalid.isFailure)
@@ -1586,10 +1601,10 @@ class ExampleRobolectricTest {
 
     @Test
     fun `md3e bouncy page and pill spring specs have playful underdamped physics and respect reduced motion`() {
-        val pageSpring = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = false) as SpringSpec<Float>
-        val pillSpring = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = false) as SpringSpec<Float>
-        assertTrue(pageSpring.dampingRatio in 0.58f..0.75f)
-        assertTrue(pillSpring.dampingRatio in 0.58f..0.75f)
+        val pageSpring = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = false, intensity = AnimationIntensity.BALANCED) as SpringSpec<Float>
+        val pillSpring = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = false, intensity = AnimationIntensity.BALANCED) as SpringSpec<Float>
+        assertTrue("Expected pageSpring damping in 0.48..0.75, was ${pageSpring.dampingRatio}", pageSpring.dampingRatio in 0.48f..0.75f)
+        assertTrue("Expected pillSpring damping in 0.45..0.75, was ${pillSpring.dampingRatio}", pillSpring.dampingRatio in 0.45f..0.75f)
 
         val reducedPage = ExpressiveMotion.pageEnterSpring<Float>(reducedMotion = true)
         val reducedPill = ExpressiveMotion.pillSpatialSpring<Float>(reducedMotion = true)
@@ -1688,11 +1703,15 @@ class ExampleRobolectricTest {
             look.value = targetLook
             composeRule.waitForIdle()
 
-            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput { swipeLeft() }
+            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput {
+                swipeLeft(startX = right - 2f, endX = left + 2f, durationMillis = 80)
+            }
             composeRule.waitForIdle()
             assertEquals("Expected swipeLeft to skip next for $targetLook", index + 1, skipNextCount)
 
-            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput { swipeRight() }
+            composeRule.onNodeWithTag(artworkTag).assertIsDisplayed().performTouchInput {
+                swipeRight(startX = left + 2f, endX = right - 2f, durationMillis = 80)
+            }
             composeRule.waitForIdle()
             assertEquals("Expected swipeRight to skip previous for $targetLook", index + 1, skipPreviousCount)
         }
@@ -1729,5 +1748,58 @@ class ExampleRobolectricTest {
         progressFlow.value = PlaybackProgress(positionMs = 72_000L, durationMs = 180_000L)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("1:12").assertIsDisplayed()
+    }
+
+    @Test
+    fun `motion and feel settings preserve defaults on legacy backups and expose expected enums`() {
+        val legacyJson = """{"version": 2, "themeMode": "DARK", "sortOrder": "TITLE"}"""
+        val restored = SettingsBackupCodec.importFromJson(legacyJson).getOrThrow()
+        assertTrue(restored.ambientArtworkMotion)
+        assertEquals(AnimationIntensity.BALANCED, restored.animationIntensity)
+        assertTrue(restored.hapticsEnabled)
+        assertEquals(HapticStrength.MEDIUM, restored.hapticStrength)
+    }
+
+    @Test
+    fun `settings sheet renders motion and feel controls for floating artwork, animation intensity, and haptics`() {
+        var intensityChanged: AnimationIntensity? = null
+        var strengthChanged: HapticStrength? = null
+        var floatingChanged: Boolean? = null
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        ambientArtworkMotion = true,
+                        animationIntensity = AnimationIntensity.BALANCED,
+                        hapticsEnabled = true,
+                        hapticStrength = HapticStrength.MEDIUM
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onAmbientArtworkMotionChange = { floatingChanged = it },
+                    onAnimationIntensityChange = { intensityChanged = it },
+                    onHapticStrengthChange = { strengthChanged = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_ambient_artwork_motion_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_animation_intensity_EXTRA_BOUNCY").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_haptic_strength_STRONG").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(false, floatingChanged)
+        assertEquals(AnimationIntensity.EXTRA_BOUNCY, intensityChanged)
+        assertEquals(HapticStrength.STRONG, strengthChanged)
     }
 }

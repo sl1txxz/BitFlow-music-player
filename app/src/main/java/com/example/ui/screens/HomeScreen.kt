@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.repeatCount
 import com.example.R
 import com.example.data.local.SongEntity
 import com.example.player.PlaybackUiState
@@ -246,6 +247,14 @@ fun HomeScreen(
                                 ImageRequest.Builder(context)
                                     .data(R.raw.home_mascot)
                                     .crossfade(false)
+                                    .apply {
+                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                                            decoderFactory(coil.decode.ImageDecoderDecoder.Factory())
+                                        } else {
+                                            decoderFactory(coil.decode.GifDecoder.Factory())
+                                        }
+                                        repeatCount(-1)
+                                    }
                                     .build()
                             }
                             Surface(

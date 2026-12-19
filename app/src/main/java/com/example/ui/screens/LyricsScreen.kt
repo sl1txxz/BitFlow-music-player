@@ -14,7 +14,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -109,10 +112,12 @@ import com.example.data.lyrics.SyncedLyricWord
 import com.example.player.PlaybackUiState
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.formatDuration
+import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
 import com.example.ui.theme.GoogleSansRoundedFontFamily
 import com.example.ui.theme.GoogleSansRoundedThinFontFamily
+import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.LocalPlaybackProgress
 import com.example.ui.theme.LyricsBackCircleBg
 import com.example.ui.theme.LyricsFloatingDockBg
@@ -158,12 +163,16 @@ fun LyricsScreen(
 ) {
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
+    val echoXHaptics = LocalEchoXHaptics.current
     var showEditDialog by remember { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
     var searchPanelExpanded by rememberSaveable { mutableStateOf(false) }
     var viewMode by rememberSaveable { mutableStateOf(LyricsViewMode.SYNCED) }
+    var lyricsEntered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { lyricsEntered = true }
 
     val activeSong = playbackState.currentSong
+    val revealKey = lyricsEntered to (activeSong?.id ?: -1L)
     var extractedTint by remember(activeSong?.id) { mutableStateOf(NowPlayingBerryBase) }
     LaunchedEffect(activeSong?.artUri) {
         extractedTint = extractDarkTintFromArt(context, activeSong?.artUri) ?: NowPlayingBerryBase
@@ -272,6 +281,12 @@ fun LyricsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .staggeredSheetReveal(
+                        key = revealKey,
+                        delayMs = 0L,
+                        reducedMotion = reducedMotion,
+                        travelDp = 18f
+                    )
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Surface(
@@ -352,7 +367,10 @@ fun LyricsScreen(
                         DropdownMenu(
                             expanded = moreMenuExpanded,
                             onDismissRequest = { moreMenuExpanded = false },
-                            containerColor = NowPlayingDockBackground
+                            containerColor = NowPlayingDockBackground,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 12.dp,
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
                         ) {
                             if (onEditTrackInfo != null && activeSong != null) {
                                 DropdownMenuItem(
@@ -418,6 +436,12 @@ fun LyricsScreen(
                 unselectedContentColor = Color.White,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .staggeredSheetReveal(
+                        key = revealKey,
+                        delayMs = 55L,
+                        reducedMotion = reducedMotion,
+                        travelDp = 24f
+                    )
                     .padding(horizontal = 20.dp, vertical = 4.dp)
             )
 
@@ -691,11 +715,34 @@ fun LyricsScreen(
                 AnimatedContent(
                     targetState = viewMode,
                     transitionSpec = {
-                        fadeIn(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)) togetherWith
-                            fadeOut(ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion))
+                        if (reducedMotion) {
+                            fadeIn(ExpressiveMotion.snappyTween(140, reducedMotion = true)) togetherWith
+                                fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = true))
+                        } else {
+                            (slideInVertically(
+                                animationSpec = ExpressiveMotion.sheetRiseSpring(reducedMotion = false),
+                                initialOffsetY = { it / 14 }
+                            ) + scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = ExpressiveMotion.sheetRiseSpring(reducedMotion = false)
+                            ) + fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = false))) togetherWith (
+                                slideOutVertically(
+                                    animationSpec = ExpressiveMotion.sheetCloseTween(160, reducedMotion = false),
+                                    targetOffsetY = { -it / 18 }
+                                ) + fadeOut(ExpressiveMotion.snappyTween(140, reducedMotion = false))
+                            )
+                        }
                     },
                     label = "lyricsModeCrossfade",
-                    modifier = Modifier.weight(1f).fillMaxWidth()
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .staggeredSheetReveal(
+                            key = revealKey,
+                            delayMs = 105L,
+                            reducedMotion = reducedMotion,
+                            travelDp = 32f
+                        )
                 ) { activeMode ->
                     val linesToShow = remember(lyricsContent.trackKey, lyricsContent.plainLyrics, lyricsContent.syncedLines) {
                         if (lyricsContent.plainLyrics.isNotBlank()) {
@@ -725,31 +772,40 @@ fun LyricsScreen(
                             ) { idx, line ->
                                 val isActive = idx == activeLineIndex
                                 val lineColor by animateColorAsState(
-                                    targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.56f),
-                                    animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion),
+                                    targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.48f),
+                                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
                                     label = "lyricLineColor"
                                 )
                                 val lineScale by animateFloatAsState(
-                                    targetValue = if (isActive) 1.03f else 1f,
-                                    animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion),
+                                    targetValue = if (isActive) 1.07f else 0.97f,
+                                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = reducedMotion),
                                     label = "lyricLineScale"
                                 )
+                                val lineShiftDp by animateDpAsState(
+                                    targetValue = if (isActive) 6.dp else 0.dp,
+                                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = reducedMotion),
+                                    label = "lyricLineShift"
+                                )
                                 val highlightAlpha by animateFloatAsState(
-                                    targetValue = if (isActive) 0.11f else 0f,
-                                    animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = reducedMotion),
+                                    targetValue = if (isActive) 0.14f else 0f,
+                                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
                                     label = "lyricHighlightAlpha"
                                 )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .graphicsLayer {
+                                            translationX = lineShiftDp.toPx()
+                                        }
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(Color.White.copy(alpha = highlightAlpha))
                                         .clickable(enabled = isSameAsCurrentSong) {
+                                            echoXHaptics.perform(EchoXHapticAction.LYRIC_TAP)
                                             isAutoScrollPaused = false
                                             resumeSyncTrigger++
                                             onSeekToMs(line.timeMs)
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
                                         .testTag(if (isActive) "lyrics_active_line" else "lyrics_inactive_line_$idx")
                                 ) {
                                     if (isActive && line.words.isNotEmpty()) {
@@ -819,6 +875,12 @@ fun LyricsScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .staggeredSheetReveal(
+                        key = revealKey,
+                        delayMs = 155L,
+                        reducedMotion = reducedMotion,
+                        travelDp = 38f
+                    )
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(

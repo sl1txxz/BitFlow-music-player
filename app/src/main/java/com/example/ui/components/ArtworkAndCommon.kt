@@ -496,11 +496,22 @@ fun SongListItem(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
+    val customBg = LocalCustomBackgroundConfig.current
     val cardBg = if (isPlayingCurrent) {
-        MaterialTheme.colorScheme.secondaryContainer
+        if (customBg.isActive) {
+            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = (customBg.cardOpacity + 0.16f).coerceIn(0.32f, 0.95f))
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        }
     } else {
         extendedColors.songCardBg
     }
+    val cardBorder = if (customBg.isActive) {
+        androidx.compose.foundation.BorderStroke(
+            width = 0.75.dp,
+            color = Color.White.copy(alpha = if (isPlayingCurrent) 0.28f else 0.14f)
+        )
+    } else null
     val cardShape = when {
         pressed -> SongCardPressedShape
         isPlayingCurrent -> SongCardActiveShape
@@ -515,6 +526,7 @@ fun SongListItem(
     Surface(
         shape = cardShape,
         color = cardBg,
+        border = cardBorder,
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { itemCoords = it }

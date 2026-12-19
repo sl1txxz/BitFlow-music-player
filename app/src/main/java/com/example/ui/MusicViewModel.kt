@@ -21,11 +21,16 @@ import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.data.preferences.SettingsBackupCodec
+import com.example.ui.components.clearPersistedCustomBackground
+import com.example.ui.components.persistCustomBackgroundImage
 import com.example.data.preferences.UserPreferences
 import com.example.player.PlaybackProgress
 import com.example.player.PlaybackUiState
+import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.NowPlayingLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,7 +79,26 @@ data class MusicLibraryUiState(
     val buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
     val controlsAlpha: Float = 1.0f,
     val lyricsPlacement: NowPlayingLyricsPlacement = NowPlayingLyricsPlacement.BELOW_SEEK_BAR,
-    val lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
+    val lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT,
+    val artCornerRadiusDp: Float = 28f,
+    val showArtShadow: Boolean = true,
+    val titleAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
+    val showLyricsPreview: Boolean = true,
+    val showBottomDock: Boolean = true,
+    val showSeekTimes: Boolean = true,
+    val showAmbientGlow: Boolean = true,
+    val seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY,
+    val controlScale: Float = 1.0f,
+    val customBackgroundUri: String? = null,
+    val customBackgroundBlur: Boolean = false,
+    val customBackgroundBlurRadius: Float = 18f,
+    val customBackgroundDim: Float = 0.42f,
+    val customBackgroundCardOpacity: Float = 0.56f,
+    val customBackgroundApplyToNowPlaying: Boolean = false,
+    val ambientArtworkMotion: Boolean = true,
+    val animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
+    val hapticsEnabled: Boolean = true,
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM
 )
 
 data class LyricsUiState(
@@ -175,7 +199,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             buttonOrder = inter.prefs.buttonOrder,
             controlsAlpha = inter.prefs.controlsAlpha,
             lyricsPlacement = inter.prefs.lyricsPlacement,
-            lyricsAlignment = inter.prefs.lyricsAlignment
+            lyricsAlignment = inter.prefs.lyricsAlignment,
+            artCornerRadiusDp = inter.prefs.artCornerRadiusDp,
+            showArtShadow = inter.prefs.showArtShadow,
+            titleAlignment = inter.prefs.titleAlignment,
+            showLyricsPreview = inter.prefs.showLyricsPreview,
+            showBottomDock = inter.prefs.showBottomDock,
+            showSeekTimes = inter.prefs.showSeekTimes,
+            showAmbientGlow = inter.prefs.showAmbientGlow,
+            seekBarStyle = inter.prefs.seekBarStyle,
+            controlScale = inter.prefs.controlScale,
+            customBackgroundUri = inter.prefs.customBackgroundUri,
+            customBackgroundBlur = inter.prefs.customBackgroundBlur,
+            customBackgroundBlurRadius = inter.prefs.customBackgroundBlurRadius,
+            customBackgroundDim = inter.prefs.customBackgroundDim,
+            customBackgroundCardOpacity = inter.prefs.customBackgroundCardOpacity,
+            customBackgroundApplyToNowPlaying = inter.prefs.customBackgroundApplyToNowPlaying,
+            ambientArtworkMotion = inter.prefs.ambientArtworkMotion,
+            animationIntensity = inter.prefs.animationIntensity,
+            hapticsEnabled = inter.prefs.hapticsEnabled,
+            hapticStrength = inter.prefs.hapticStrength
         )
     }.stateIn(
         scope = viewModelScope,
@@ -672,6 +715,98 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setLyricsAlignment(alignment) }
     }
 
+    fun setArtCornerRadiusDp(radiusDp: Float) {
+        viewModelScope.launch { prefsRepository.setArtCornerRadiusDp(radiusDp) }
+    }
+
+    fun setShowArtShadow(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowArtShadow(show) }
+    }
+
+    fun setTitleAlignment(alignment: NowPlayingControlsAlignment) {
+        viewModelScope.launch { prefsRepository.setTitleAlignment(alignment) }
+    }
+
+    fun setShowLyricsPreview(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowLyricsPreview(show) }
+    }
+
+    fun setShowBottomDock(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowBottomDock(show) }
+    }
+
+    fun setShowSeekTimes(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowSeekTimes(show) }
+    }
+
+    fun setShowAmbientGlow(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowAmbientGlow(show) }
+    }
+
+    fun setSeekBarStyle(style: NowPlayingSeekBarStyle) {
+        viewModelScope.launch { prefsRepository.setSeekBarStyle(style) }
+    }
+
+    fun setControlScale(scale: Float) {
+        viewModelScope.launch { prefsRepository.setControlScale(scale) }
+    }
+
+    fun setCustomBackgroundPhoto(sourceUri: Uri) {
+        viewModelScope.launch {
+            val savedUri = persistCustomBackgroundImage(app, sourceUri)
+            if (savedUri != null) {
+                prefsRepository.setCustomBackgroundUri(savedUri)
+                _events.emit("Custom background applied")
+            } else {
+                _events.emit("Unable to load selected photo")
+            }
+        }
+    }
+
+    fun clearCustomBackground() {
+        viewModelScope.launch {
+            clearPersistedCustomBackground(app)
+            prefsRepository.setCustomBackgroundUri(null)
+            _events.emit("Custom background removed")
+        }
+    }
+
+    fun setCustomBackgroundBlur(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setCustomBackgroundBlur(enabled) }
+    }
+
+    fun setCustomBackgroundBlurRadius(radiusDp: Float) {
+        viewModelScope.launch { prefsRepository.setCustomBackgroundBlurRadius(radiusDp) }
+    }
+
+    fun setCustomBackgroundDim(dim: Float) {
+        viewModelScope.launch { prefsRepository.setCustomBackgroundDim(dim) }
+    }
+
+    fun setCustomBackgroundCardOpacity(opacity: Float) {
+        viewModelScope.launch { prefsRepository.setCustomBackgroundCardOpacity(opacity) }
+    }
+
+    fun setCustomBackgroundApplyToNowPlaying(apply: Boolean) {
+        viewModelScope.launch { prefsRepository.setCustomBackgroundApplyToNowPlaying(apply) }
+    }
+
+    fun setAmbientArtworkMotion(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setAmbientArtworkMotion(enabled) }
+    }
+
+    fun setAnimationIntensity(intensity: AnimationIntensity) {
+        viewModelScope.launch { prefsRepository.setAnimationIntensity(intensity) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setHapticsEnabled(enabled) }
+    }
+
+    fun setHapticStrength(strength: HapticStrength) {
+        viewModelScope.launch { prefsRepository.setHapticStrength(strength) }
+    }
+
     fun resetNowPlayingCustomization() {
         viewModelScope.launch {
             prefsRepository.setAlbumArtScale(1.0f)
@@ -681,6 +816,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepository.setControlsAlpha(1.0f)
             prefsRepository.setLyricsPlacement(NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
             prefsRepository.setLyricsAlignment(NowPlayingControlsAlignment.LEFT)
+            prefsRepository.setArtCornerRadiusDp(28f)
+            prefsRepository.setShowArtShadow(true)
+            prefsRepository.setTitleAlignment(NowPlayingControlsAlignment.CENTER)
+            prefsRepository.setShowLyricsPreview(true)
+            prefsRepository.setShowBottomDock(true)
+            prefsRepository.setShowSeekTimes(true)
+            prefsRepository.setShowAmbientGlow(true)
+            prefsRepository.setAmbientArtworkMotion(true)
+            prefsRepository.setSeekBarStyle(NowPlayingSeekBarStyle.WAVY)
+            prefsRepository.setControlScale(1.0f)
         }
     }
 

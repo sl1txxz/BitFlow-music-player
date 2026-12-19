@@ -105,22 +105,29 @@ private val SonoraLightColorScheme = lightColorScheme(
 
 /**
  * Material 3 Expressive physics-driven spring motion specs aligned with m3.material.io.
- * Uses restrained mini-bounce damping (0.78f–0.84f) for spatial movement and crisp
- * non-bouncy springs/tweens for opacity and color effects.
+ * Automatically adapts damping and stiffness to the user's [AnimationIntensity] setting
+ * (Calm, Balanced, or Extra Bouncy) while keeping opacity/color effects crisp and non-bouncy.
  */
 object ExpressiveMotion {
-    const val MINI_BOUNCE_DAMPING = 0.80f
-    const val TACTILE_BOUNCE_DAMPING = 0.78f
-    const val EXPAND_BOUNCE_DAMPING = 0.82f
+    const val MINI_BOUNCE_DAMPING = 0.62f
+    const val TACTILE_BOUNCE_DAMPING = 0.56f
+    const val EXPAND_BOUNCE_DAMPING = 0.64f
 
-    fun <T> spatialSpring() = spring<T>(
-        dampingRatio = MINI_BOUNCE_DAMPING,
-        stiffness = Spring.StiffnessMediumLow
+    @Volatile
+    var currentIntensity: AnimationIntensity = AnimationIntensity.BALANCED
+
+    fun <T> spatialSpring(
+        intensity: AnimationIntensity = currentIntensity
+    ) = spring<T>(
+        dampingRatio = intensity.resolveDamping(MINI_BOUNCE_DAMPING),
+        stiffness = intensity.resolveStiffness(Spring.StiffnessMediumLow)
     )
 
-    fun <T> bouncySpatialSpring() = spring<T>(
-        dampingRatio = MINI_BOUNCE_DAMPING,
-        stiffness = Spring.StiffnessMedium
+    fun <T> bouncySpatialSpring(
+        intensity: AnimationIntensity = currentIntensity
+    ) = spring<T>(
+        dampingRatio = intensity.resolveDamping(0.54f),
+        stiffness = intensity.resolveStiffness(Spring.StiffnessMedium)
     )
 
     fun <T> fastEffectsSpring() = spring<T>(
@@ -128,25 +135,34 @@ object ExpressiveMotion {
         stiffness = Spring.StiffnessMedium
     )
 
-    fun <T> spatialFast(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    fun <T> spatialFast(
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = 0.74f,
-            stiffness = 560f
+            dampingRatio = intensity.resolveDamping(0.58f),
+            stiffness = intensity.resolveStiffness(500f)
         )
 
-    fun <T> pageEnterSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    fun <T> pageEnterSpring(
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = 0.68f,
-            stiffness = 380f
+            dampingRatio = intensity.resolveDamping(0.58f),
+            stiffness = intensity.resolveStiffness(340f)
         )
 
-    fun <T> pillSpatialSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    fun <T> pillSpatialSpring(
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = 0.62f,
-            stiffness = 460f
+            dampingRatio = intensity.resolveDamping(0.50f),
+            stiffness = intensity.resolveStiffness(420f)
         )
 
     fun effectsFast(reducedMotion: Boolean = false): FiniteAnimationSpec<Color> =
@@ -166,53 +182,75 @@ object ExpressiveMotion {
     fun <T> miniBounceSpring(
         reducedMotion: Boolean = false,
         stiffness: Float = Spring.StiffnessMedium,
-        dampingRatio: Float = MINI_BOUNCE_DAMPING
+        dampingRatio: Float = MINI_BOUNCE_DAMPING,
+        intensity: AnimationIntensity = currentIntensity
     ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = dampingRatio,
-            stiffness = stiffness
+            dampingRatio = intensity.resolveDamping(dampingRatio),
+            stiffness = intensity.resolveStiffness(stiffness)
         )
 
-    fun <T> expressiveExpandSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    fun <T> expressiveExpandSpring(
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = EXPAND_BOUNCE_DAMPING,
-            stiffness = 430f
+            dampingRatio = intensity.resolveDamping(EXPAND_BOUNCE_DAMPING),
+            stiffness = intensity.resolveStiffness(380f)
         )
 
     fun <T> snappyTween(
         durationMs: Int = 220,
         delayMs: Int = 0,
-        reducedMotion: Boolean = false
-    ): TweenSpec<T> = tween(
-        durationMillis = if (reducedMotion) 0 else durationMs.coerceIn(0, 300),
-        delayMillis = if (reducedMotion) 0 else delayMs.coerceAtLeast(0),
-        easing = FastOutSlowInEasing
-    )
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): TweenSpec<T> {
+        val durationScale = when (intensity) {
+            AnimationIntensity.CALM -> 1.18f
+            AnimationIntensity.BALANCED -> 1.0f
+            AnimationIntensity.EXTRA_BOUNCY -> 0.88f
+        }
+        val scaledDuration = (durationMs * durationScale).toInt().coerceIn(0, 320)
+        return tween(
+            durationMillis = if (reducedMotion) 0 else scaledDuration,
+            delayMillis = if (reducedMotion) 0 else delayMs.coerceAtLeast(0),
+            easing = FastOutSlowInEasing
+        )
+    }
 
-    fun <T> tactileSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    fun <T> tactileSpring(
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = TACTILE_BOUNCE_DAMPING,
-            stiffness = 950f
+            dampingRatio = intensity.resolveDamping(TACTILE_BOUNCE_DAMPING),
+            stiffness = intensity.resolveStiffness(820f)
         )
 
-    fun <T> snappySpatialSpec(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    fun <T> snappySpatialSpec(
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = EXPAND_BOUNCE_DAMPING,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = intensity.resolveDamping(EXPAND_BOUNCE_DAMPING),
+            stiffness = intensity.resolveStiffness(400f)
         )
 
     /**
-     * Full-width upward slide-and-rise spring with a subtle touchdown cushion bounce.
+     * Full-width upward slide-and-rise spring with a lively touchdown cushion bounce.
      */
-    fun <T> sheetRiseSpring(reducedMotion: Boolean = false): FiniteAnimationSpec<T> =
+    fun <T> sheetRiseSpring(
+        reducedMotion: Boolean = false,
+        intensity: AnimationIntensity = currentIntensity
+    ): FiniteAnimationSpec<T> =
         if (reducedMotion) snap()
         else spring(
-            dampingRatio = 0.78f,
-            stiffness = 340f
+            dampingRatio = intensity.resolveDamping(0.62f),
+            stiffness = intensity.resolveStiffness(300f)
         )
 
     /**
@@ -282,9 +320,11 @@ data class AlbumArtPalette(
 private fun buildExtendedColors(
     colorScheme: ColorScheme,
     isDark: Boolean,
-    usingDynamicColor: Boolean
+    usingDynamicColor: Boolean,
+    customBackgroundActive: Boolean = false,
+    cardOpacity: Float = 0.56f
 ): EchoXExtendedColors {
-    return if (usingDynamicColor) {
+    val base = if (usingDynamicColor) {
         EchoXExtendedColors(
             shuffleCard = colorScheme.primaryContainer,
             shuffleCardContent = colorScheme.onPrimaryContainer,
@@ -351,6 +391,24 @@ private fun buildExtendedColors(
             pillTabInactiveBg = MistSurfaceContainer
         )
     }
+
+    if (!customBackgroundActive) return base
+    val a = cardOpacity.coerceIn(0.15f, 0.95f)
+    val accentA = (a + 0.14f).coerceIn(0.28f, 0.95f)
+    return base.copy(
+        shuffleCard = base.shuffleCard.copy(alpha = accentA),
+        recentCard = base.recentCard.copy(alpha = accentA),
+        favoritesCard = base.favoritesCard.copy(alpha = accentA),
+        mostPlayedCard = base.mostPlayedCard.copy(alpha = accentA),
+        syncActionBg = base.syncActionBg.copy(alpha = accentA),
+        addActionBg = base.addActionBg.copy(alpha = accentA),
+        libraryBgTop = Color.Transparent,
+        libraryBgBottom = Color.Transparent,
+        settingsButtonBg = base.settingsButtonBg.copy(alpha = accentA),
+        songCardBg = base.songCardBg.copy(alpha = a),
+        songCardMoreBg = base.songCardMoreBg.copy(alpha = (a + 0.10f).coerceIn(0.24f, 0.95f)),
+        pillTabInactiveBg = base.pillTabInactiveBg.copy(alpha = a)
+    )
 }
 
 val LocalEchoXExtendedColors = staticCompositionLocalOf {
@@ -383,6 +441,11 @@ fun SonoraTheme(
     dynamicColor: Boolean = true,
     albumArtTheme: Boolean = false,
     activeArtUri: String? = null,
+    customBackgroundActive: Boolean = false,
+    customBackgroundCardOpacity: Float = 0.56f,
+    animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
+    hapticsEnabled: Boolean = true,
+    hapticStrength: HapticStrength = HapticStrength.MEDIUM,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -437,19 +500,28 @@ fun SonoraTheme(
     )
 
     val usesDynamicPalette = usingDynamic || (albumArtTheme && extractedPalette != null)
-    val extendedColors = remember(colorScheme, isDark, usesDynamicPalette) {
+    val extendedColors = remember(colorScheme, isDark, usesDynamicPalette, customBackgroundActive, customBackgroundCardOpacity) {
         buildExtendedColors(
             colorScheme = colorScheme,
             isDark = isDark,
-            usingDynamicColor = usesDynamicPalette
+            usingDynamicColor = usesDynamicPalette,
+            customBackgroundActive = customBackgroundActive,
+            cardOpacity = customBackgroundCardOpacity
         )
     }
 
     val reducedMotion = remember(context) { isSystemReducedMotion(context) }
+    val echoXHaptics = rememberEchoXHaptics(
+        enabled = hapticsEnabled,
+        strength = hapticStrength
+    )
+    ExpressiveMotion.currentIntensity = animationIntensity
 
     CompositionLocalProvider(
         LocalEchoXExtendedColors provides extendedColors,
-        LocalReducedMotion provides reducedMotion
+        LocalReducedMotion provides reducedMotion,
+        LocalAnimationIntensity provides animationIntensity,
+        LocalEchoXHaptics provides echoXHaptics
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

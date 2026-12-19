@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.os.Build
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -82,16 +85,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.SongEntity
 import com.example.data.lyrics.LyricsSource
@@ -102,15 +112,21 @@ import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveLoadingIndicator
+import com.example.ui.components.LocalCustomBackgroundConfig
 import com.example.ui.components.SongListItem
+import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalEchoXExtendedColors
+import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.rememberReducedMotion
 import kotlin.math.roundToInt
@@ -165,10 +181,11 @@ fun LibraryScreen(
         Brush.verticalGradient(colors = listOf(libraryBgTop, libraryBgBottom))
     }
 
+    val customBgActive = LocalCustomBackgroundConfig.current.isActive
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgBrush)
+            .then(if (customBgActive) Modifier else Modifier.background(bgBrush))
             .testTag("library_screen")
     ) {
         Row(
@@ -766,6 +783,26 @@ fun EchoXSettingsSheet(
     onControlsAlphaChange: (Float) -> Unit = {},
     onLyricsPlacementChange: (NowPlayingLyricsPlacement) -> Unit = {},
     onLyricsAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
+    onArtCornerRadiusDpChange: (Float) -> Unit = {},
+    onShowArtShadowChange: (Boolean) -> Unit = {},
+    onTitleAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
+    onShowLyricsPreviewChange: (Boolean) -> Unit = {},
+    onShowBottomDockChange: (Boolean) -> Unit = {},
+    onShowSeekTimesChange: (Boolean) -> Unit = {},
+    onShowAmbientGlowChange: (Boolean) -> Unit = {},
+    onAmbientArtworkMotionChange: (Boolean) -> Unit = {},
+    onAnimationIntensityChange: (AnimationIntensity) -> Unit = {},
+    onHapticsEnabledChange: (Boolean) -> Unit = {},
+    onHapticStrengthChange: (HapticStrength) -> Unit = {},
+    onSeekBarStyleChange: (NowPlayingSeekBarStyle) -> Unit = {},
+    onControlScaleChange: (Float) -> Unit = {},
+    onPickCustomBackground: () -> Unit = {},
+    onClearCustomBackground: () -> Unit = {},
+    onCustomBackgroundBlurChange: (Boolean) -> Unit = {},
+    onCustomBackgroundBlurRadiusChange: (Float) -> Unit = {},
+    onCustomBackgroundDimChange: (Float) -> Unit = {},
+    onCustomBackgroundCardOpacityChange: (Float) -> Unit = {},
+    onCustomBackgroundApplyToNowPlayingChange: (Boolean) -> Unit = {},
     onResetPlayerLayout: () -> Unit = {},
     onSelectPreferredLyricsSource: (LyricsSource) -> Unit,
     onToggleAutoFetchLyrics: (Boolean) -> Unit,
@@ -775,6 +812,8 @@ fun EchoXSettingsSheet(
     onPinHomeWidget: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val echoXHaptics = LocalEchoXHaptics.current
+    val previewContextView = androidx.compose.ui.platform.LocalView.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -869,6 +908,244 @@ fun EchoXSettingsSheet(
                     unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Custom Background Photo (Full-bleed behind app UI with Sharp / Blur settings)
+            val context = LocalContext.current
+            val hasCustomBg = !uiState.customBackgroundUri.isNullOrBlank()
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text("Custom Background", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    text = "Set your own photo behind the app with frosted glass cards. Uses Android Photo Picker with no storage permission.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (hasCustomBg) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .testTag("settings_custom_bg_preview")
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            val blurMod = if (uiState.customBackgroundBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                Modifier.blur(
+                                    radius = (uiState.customBackgroundBlurRadius * 0.5f).coerceIn(2f, 16f).dp,
+                                    edgeTreatment = BlurredEdgeTreatment.Rectangle
+                                )
+                            } else Modifier
+                            AsyncImage(
+                                model = remember(context, uiState.customBackgroundUri) {
+                                    ImageRequest.Builder(context)
+                                        .data(uiState.customBackgroundUri)
+                                        .crossfade(180)
+                                        .build()
+                                },
+                                contentDescription = "Selected custom background preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize().then(blurMod)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = uiState.customBackgroundDim.coerceIn(0f, 0.85f) * 0.65f))
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = Color.Black.copy(alpha = 0.56f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = if (uiState.customBackgroundBlur) "Blurred" else "Original (Sharp)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onPickCustomBackground,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_pick_background_button")
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (hasCustomBg) "Change Photo" else "Choose Photo")
+                    }
+                    if (hasCustomBg) {
+                        OutlinedButton(
+                            onClick = onClearCustomBackground,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_clear_background_button")
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Remove")
+                        }
+                    }
+                }
+
+                // Separate setting 1: Blur the chosen photo
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Blur background photo", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Softly blur the chosen photo for calmer readability",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.customBackgroundBlur,
+                        onCheckedChange = { enabled -> onCustomBackgroundBlurChange(enabled) },
+                        modifier = Modifier.testTag("settings_bg_blur_switch")
+                    )
+                }
+
+                // Separate setting 2: Keep the chosen photo as it is (sharp / original)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Keep photo as it is (sharp)", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Display the selected photo unblurred with full crispness",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = !uiState.customBackgroundBlur,
+                        onCheckedChange = { keepOriginal -> onCustomBackgroundBlurChange(!keepOriginal) },
+                        modifier = Modifier.testTag("settings_bg_original_switch")
+                    )
+                }
+
+                if (uiState.customBackgroundBlur) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Blur Strength", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "${uiState.customBackgroundBlurRadius.roundToInt()} dp",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = uiState.customBackgroundBlurRadius.coerceIn(4f, 32f),
+                            onValueChange = { raw ->
+                                val snapped = (raw / 2f).roundToInt() * 2f
+                                onCustomBackgroundBlurRadiusChange(snapped.coerceIn(4f, 32f))
+                            },
+                            valueRange = 4f..32f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_bg_blur_radius_slider")
+                        )
+                    }
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Background Dim", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.customBackgroundDim.coerceIn(0f, 0.85f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.customBackgroundDim.coerceIn(0f, 0.85f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0f, 0.85f)
+                            onCustomBackgroundDimChange(stepped)
+                        },
+                        valueRange = 0f..0.85f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_bg_dim_slider")
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Glass Card Opacity", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.15f, 0.95f)
+                            onCustomBackgroundCardOpacityChange(stepped)
+                        },
+                        valueRange = 0.15f..0.95f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_bg_card_opacity_slider")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Apply to Now Playing", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Show the custom background behind the player screen too",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.customBackgroundApplyToNowPlaying,
+                        onCheckedChange = onCustomBackgroundApplyToNowPlayingChange,
+                        modifier = Modifier.testTag("settings_bg_apply_np_switch")
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1012,6 +1289,210 @@ fun EchoXSettingsSheet(
                             .fillMaxWidth()
                             .testTag("settings_controls_alpha_slider")
                     )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Control Button Size", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.controlScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.controlScale.coerceIn(0.85f, 1.15f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
+                            onControlScaleChange(stepped)
+                        },
+                        valueRange = 0.85f..1.15f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_control_scale_slider")
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Artwork Corner Radius", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${uiState.artCornerRadiusDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.artCornerRadiusDp.coerceIn(0f, 48f),
+                        onValueChange = { raw ->
+                            val snapped = (raw / 2f).roundToInt() * 2f
+                            onArtCornerRadiusDpChange(snapped.coerceIn(0f, 48f))
+                        },
+                        valueRange = 0f..48f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_corner_radius_slider")
+                    )
+                }
+
+                Text("Title Alignment", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingControlsAlignment.entries,
+                    selectedItem = uiState.titleAlignment,
+                    labelProvider = { it.label },
+                    onSelect = onTitleAlignmentChange,
+                    testTagProvider = { "settings_title_align_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text("Seek Bar Style", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingSeekBarStyle.entries,
+                    selectedItem = uiState.seekBarStyle,
+                    labelProvider = { it.label },
+                    onSelect = onSeekBarStyleChange,
+                    testTagProvider = { "settings_seek_style_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                SettingsSwitchRow(
+                    label = "Artwork Shadow",
+                    checked = uiState.showArtShadow,
+                    testTag = "settings_np_art_shadow_switch",
+                    onCheckedChange = onShowArtShadowChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Seek Timestamps",
+                    checked = uiState.showSeekTimes,
+                    testTag = "settings_np_seek_times_switch",
+                    onCheckedChange = onShowSeekTimesChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Lyrics Preview",
+                    checked = uiState.showLyricsPreview,
+                    testTag = "settings_np_lyrics_preview_switch",
+                    onCheckedChange = onShowLyricsPreviewChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Bottom Action Dock",
+                    checked = uiState.showBottomDock,
+                    testTag = "settings_np_bottom_dock_switch",
+                    onCheckedChange = onShowBottomDockChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Ambient Glow",
+                    checked = uiState.showAmbientGlow,
+                    testTag = "settings_np_ambient_glow_switch",
+                    onCheckedChange = onShowAmbientGlowChange
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Motion & Feel (Material 3 Expressive springs, floating artwork & haptics)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Vibration,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Motion & Feel",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                SettingsSwitchRow(
+                    label = "Floating Artwork Motion",
+                    checked = uiState.ambientArtworkMotion,
+                    testTag = "settings_ambient_artwork_motion_switch",
+                    onCheckedChange = { enabled ->
+                        echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
+                        onAmbientArtworkMotionChange(enabled)
+                    }
+                )
+                Text(
+                    text = "Gently floats the Now Playing cover and pulses its ambient glow while playing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Animation Intensity",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        text = "Tunes how snappy or bouncy Material 3 Expressive springs feel.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ExpressiveConnectedButtonGroup(
+                        items = AnimationIntensity.entries,
+                        selectedItem = uiState.animationIntensity,
+                        labelProvider = { it.label },
+                        onSelect = { selected ->
+                            echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
+                            onAnimationIntensityChange(selected)
+                        },
+                        testTagProvider = { "settings_animation_intensity_${it.name}" }
+                    )
+                }
+
+                SettingsSwitchRow(
+                    label = "Haptic Feedback",
+                    checked = uiState.hapticsEnabled,
+                    testTag = "settings_haptics_enabled_switch",
+                    onCheckedChange = { enabled ->
+                        onHapticsEnabledChange(enabled)
+                        if (enabled) {
+                            com.example.ui.theme.EchoXHaptics(
+                                enabled = true,
+                                strength = uiState.hapticStrength,
+                                view = previewContextView
+                            ).perform(EchoXHapticAction.PREVIEW)
+                        }
+                    }
+                )
+
+                if (uiState.hapticsEnabled) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Haptic Strength",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        ExpressiveConnectedButtonGroup(
+                            items = HapticStrength.entries,
+                            selectedItem = uiState.hapticStrength,
+                            labelProvider = { it.label },
+                            onSelect = { strength ->
+                                onHapticStrengthChange(strength)
+                                com.example.ui.theme.EchoXHaptics(
+                                    enabled = true,
+                                    strength = strength,
+                                    view = previewContextView
+                                ).perform(EchoXHapticAction.PREVIEW)
+                            },
+                            testTagProvider = { "settings_haptic_strength_${it.name}" }
+                        )
+                    }
                 }
             }
 
@@ -1219,4 +1700,29 @@ private fun PlaylistNameDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    label: String,
+    checked: Boolean,
+    testTag: String,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag)
+        )
+    }
 }

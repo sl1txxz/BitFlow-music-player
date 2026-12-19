@@ -66,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -74,6 +75,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -84,11 +86,14 @@ import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
+import com.example.ui.components.LocalCustomBackgroundConfig
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressivePlusTypography
+import com.example.ui.theme.rememberAmbientArtworkMotion
 import com.example.ui.theme.rememberReducedMotion
 
 private val ExpressivePlusNeutralMistTop = Color(0xFFE0D1D2)
@@ -112,6 +117,14 @@ internal fun ExpressivePlusNowPlayingContent(
     controlsAlpha: Float,
     lyricsPlacement: NowPlayingLyricsPlacement,
     lyricsAlignment: NowPlayingControlsAlignment,
+    artCornerRadiusDp: Float = 28f,
+    showArtShadow: Boolean = true,
+    titleAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
+    showLyricsPreview: Boolean = true,
+    showSeekTimes: Boolean = true,
+    seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY,
+    controlScale: Float = 1.0f,
+    ambientArtworkMotion: Boolean = true,
     audioMenuActive: Boolean,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
@@ -130,9 +143,17 @@ internal fun ExpressivePlusNowPlayingContent(
     onSkipNext: () -> Unit
 ) {
     val reducedMotion = rememberReducedMotion()
+    val floatMotion = rememberAmbientArtworkMotion(
+        enabled = ambientArtworkMotion,
+        isPlaying = playbackState.isPlaying,
+        reducedMotion = reducedMotion
+    )
     val context = LocalContext.current
+    val customBg = LocalCustomBackgroundConfig.current
+    val useCustomBgInPlayer = customBg.isActive && customBg.applyToNowPlaying
     val normalizedScale = liveArtScale.coerceIn(0.55f, 1.15f)
     val safeAlpha = controlsAlpha.coerceIn(0.15f, 1.0f)
+    val safeControlScale = controlScale.coerceIn(0.85f, 1.15f)
 
     val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
@@ -156,7 +177,7 @@ internal fun ExpressivePlusNowPlayingContent(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(if (useCustomBgInPlayer) Color.Black.copy(alpha = 0.24f) else Color.Black)
     ) {
         val availableHeight = maxHeight
         val compactHeight = availableHeight < 520.dp
@@ -173,10 +194,10 @@ internal fun ExpressivePlusNowPlayingContent(
             label = "expPlusArtPad"
         )
         val artCorner by animateDpAsState(
-            targetValue = if (normalizedScale < 0.98f) {
-                ((1f - normalizedScale) * 52f).coerceIn(10f, 28f).dp
-            } else {
-                0.dp
+            targetValue = when {
+                normalizedScale < 0.98f -> artCornerRadiusDp.coerceIn(0f, 48f).dp
+                artCornerRadiusDp != 28f -> artCornerRadiusDp.coerceIn(0f, 48f).dp
+                else -> 0.dp
             },
             animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
             label = "expPlusArtCorner"
@@ -189,13 +210,21 @@ internal fun ExpressivePlusNowPlayingContent(
 
         // Upper edge-to-edge album artwork fading into deep pure black below
         val artSwipeState = rememberHorizontalSwipeSkipState()
+        val artShape = RoundedCornerShape(artCorner)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = artTopPad, start = artHorizontalPad, end = artHorizontalPad)
                 .height(artHeight)
                 .then(artworkSharedModifier)
-                .clip(RoundedCornerShape(artCorner))
+                .then(
+                    if (showArtShadow && artCorner > 0.dp) {
+                        Modifier.shadow(elevation = 16.dp, shape = artShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clip(artShape)
                 .horizontalSwipeToSkip(
                     state = artSwipeState,
                     reducedMotion = reducedMotion,
@@ -217,7 +246,9 @@ internal fun ExpressivePlusNowPlayingContent(
                         val swipePx = artSwipeState.offsetX.value
                         val progress = artSwipeState.progress
                         translationX = swipePx * 0.55f
-                        rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 2.5f
+                        translationY = floatMotion.offsetYDp().dp.toPx() * 0.72f
+                        rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 2.5f +
+                            floatMotion.rotationDeg() * 0.65f
                         scaleX = 1f - progress * 0.03f
                         scaleY = 1f - progress * 0.03f
                         alpha = 1f - progress * 0.26f
@@ -260,9 +291,9 @@ internal fun ExpressivePlusNowPlayingContent(
                             colorStops = arrayOf(
                                 0.0f to Color.Black.copy(alpha = 0.08f),
                                 0.56f to Color.Transparent,
-                                0.78f to Color.Black.copy(alpha = 0.62f),
-                                0.94f to Color.Black.copy(alpha = 0.94f),
-                                1.0f to Color.Black
+                                0.78f to Color.Black.copy(alpha = if (useCustomBgInPlayer) 0.42f else 0.62f),
+                                0.94f to Color.Black.copy(alpha = if (useCustomBgInPlayer) 0.62f else 0.94f),
+                                1.0f to if (useCustomBgInPlayer) Color.Black.copy(alpha = 0.68f) else Color.Black
                             )
                         )
                     )
@@ -354,7 +385,20 @@ internal fun ExpressivePlusNowPlayingContent(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    val titleHorizontalAlignment = when (titleAlignment) {
+                        NowPlayingControlsAlignment.LEFT -> Alignment.Start
+                        NowPlayingControlsAlignment.CENTER -> Alignment.CenterHorizontally
+                        NowPlayingControlsAlignment.RIGHT -> Alignment.End
+                    }
+                    val titleTextAlign = when (titleAlignment) {
+                        NowPlayingControlsAlignment.LEFT -> TextAlign.Start
+                        NowPlayingControlsAlignment.CENTER -> TextAlign.Center
+                        NowPlayingControlsAlignment.RIGHT -> TextAlign.End
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = titleHorizontalAlignment
+                    ) {
                         Text(
                             text = song.title,
                             style = if (compactHeight) {
@@ -363,17 +407,22 @@ internal fun ExpressivePlusNowPlayingContent(
                                 MaterialTheme.typography.headlineMediumEmphasized
                             },
                             color = Color.White,
+                            textAlign = titleTextAlign,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("expressive_plus_title")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("expressive_plus_title")
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = song.artist,
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White.copy(alpha = 0.76f),
+                            textAlign = titleTextAlign,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -403,6 +452,8 @@ internal fun ExpressivePlusNowPlayingContent(
                         inactiveColor = Color.White.copy(alpha = 0.24f),
                         timeTextColor = Color.White.copy(alpha = 0.78f),
                         timeTextStyle = MaterialTheme.typography.labelMediumEmphasized,
+                        seekBarStyle = seekBarStyle,
+                        showSeekTimes = showSeekTimes,
                         onScrubStateChange = onScrubStateChange,
                         onSeekTo = onSeekTo,
                         modifier = Modifier.fillMaxWidth()
@@ -433,6 +484,7 @@ internal fun ExpressivePlusNowPlayingContent(
                         alignment = controlsAlignment,
                         buttonOrder = buttonOrder,
                         buttonAlpha = safeAlpha,
+                        controlScale = safeControlScale,
                         reducedMotion = reducedMotion,
                         onToggleShuffle = onToggleShuffle,
                         onCycleRepeat = onCycleRepeat,
@@ -452,7 +504,11 @@ internal fun ExpressivePlusNowPlayingContent(
                     blockOrder.forEach { block ->
                         when (block) {
                             NowPlayingContentBlock.SEEK_BAR -> seekBarBlock()
-                            NowPlayingContentBlock.LYRICS_PREVIEW -> lyricsPreviewBlock()
+                            NowPlayingContentBlock.LYRICS_PREVIEW -> {
+                                if (showLyricsPreview) {
+                                    lyricsPreviewBlock()
+                                }
+                            }
                             NowPlayingContentBlock.CONTROLS -> transportBlock()
                         }
                     }
@@ -504,9 +560,9 @@ private fun ExpressivePlusTopCircleButton(
     )
     val bgColor by animateColorAsState(
         targetValue = if (highlighted) {
-            Color.Black.copy(alpha = 0.56f)
+            Color.Black.copy(alpha = 0.66f)
         } else {
-            Color.Black.copy(alpha = 0.36f)
+            Color.Black.copy(alpha = 0.48f)
         },
         animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion),
         label = "expPlusTopBg"
@@ -595,6 +651,7 @@ private fun ExpressivePlusBottomTransportBar(
     alignment: NowPlayingControlsAlignment,
     buttonOrder: NowPlayingButtonOrder,
     buttonAlpha: Float,
+    controlScale: Float = 1.0f,
     reducedMotion: Boolean,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
@@ -603,8 +660,9 @@ private fun ExpressivePlusBottomTransportBar(
     onSkipNext: () -> Unit
 ) {
     val safeAlpha = buttonAlpha.coerceIn(0.15f, 1.0f)
-    val playSize = if (compactHeight) 58.dp else 68.dp
-    val sideButtonSize = 48.dp
+    val scaleFactor = controlScale.coerceIn(0.85f, 1.15f)
+    val playSize = (if (compactHeight) 58.dp else 68.dp) * scaleFactor
+    val sideButtonSize = (48.dp * scaleFactor).coerceAtLeast(48.dp)
 
     val playInteraction = remember { MutableInteractionSource() }
     val playPressed by playInteraction.collectIsPressedAsState()

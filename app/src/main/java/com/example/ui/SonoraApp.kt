@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -64,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -76,6 +78,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.example.ui.components.CustomBackgroundConfig
+import com.example.ui.components.CustomBackgroundLayer
+import com.example.ui.components.LocalCustomBackgroundConfig
 import com.example.ui.components.LocalSongLaunchOriginRecorder
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalPlaybackProgress
@@ -106,6 +111,8 @@ import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SmartCollectionType
+import com.example.ui.theme.EchoXHapticAction
+import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.SonoraTheme
 
 object SonoraRoutes {
@@ -244,6 +251,12 @@ fun SonoraApp(viewModel: MusicViewModel) {
         uri?.let { viewModel.restoreSettingsFromUri(it) }
     }
 
+    val pickBackgroundLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        uri?.let { viewModel.setCustomBackgroundPhoto(it) }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
@@ -259,13 +272,44 @@ fun SonoraApp(viewModel: MusicViewModel) {
     val launchFolderPicker = remember(importFolderLauncher) {
         { importFolderLauncher.launch(null) }
     }
+    val launchBackgroundPicker = remember(pickBackgroundLauncher) {
+        {
+            pickBackgroundLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
+
+    val customBgConfig = remember(
+        uiState.customBackgroundUri,
+        uiState.customBackgroundBlur,
+        uiState.customBackgroundBlurRadius,
+        uiState.customBackgroundDim,
+        uiState.customBackgroundCardOpacity,
+        uiState.customBackgroundApplyToNowPlaying
+    ) {
+        CustomBackgroundConfig(
+            uri = uiState.customBackgroundUri,
+            blurEnabled = uiState.customBackgroundBlur,
+            blurRadiusDp = uiState.customBackgroundBlurRadius,
+            dimAlpha = uiState.customBackgroundDim,
+            cardOpacity = uiState.customBackgroundCardOpacity,
+            applyToNowPlaying = uiState.customBackgroundApplyToNowPlaying
+        )
+    }
 
     SonoraTheme(
         themeMode = uiState.themeMode,
         dynamicColor = uiState.dynamicColor,
         albumArtTheme = uiState.albumArtTheme,
-        activeArtUri = playbackState.currentSong?.artUri
+        activeArtUri = playbackState.currentSong?.artUri,
+        customBackgroundActive = customBgConfig.isActive,
+        customBackgroundCardOpacity = customBgConfig.cardOpacity,
+        animationIntensity = uiState.animationIntensity,
+        hapticsEnabled = uiState.hapticsEnabled,
+        hapticStrength = uiState.hapticStrength
     ) {
+        val echoXHaptics = LocalEchoXHaptics.current
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
@@ -322,7 +366,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
 
         CompositionLocalProvider(
             LocalPlaybackProgress provides viewModel.playbackProgress,
-            LocalSongLaunchOriginRecorder provides recordSongOrigin
+            LocalSongLaunchOriginRecorder provides recordSongOrigin,
+            LocalCustomBackgroundConfig provides customBgConfig
         ) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -334,8 +379,17 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 navBarBottomInset + 82.dp + if (hasMiniPlayer) 78.dp else 0.dp
             }
 
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (customBgConfig.isActive) {
+                    CustomBackgroundLayer(
+                        config = customBgConfig,
+                        scrimColor = MaterialTheme.colorScheme.background,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = if (customBgConfig.isActive) Color.Transparent else MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets.safeDrawing.only(
                     WindowInsetsSides.Top + WindowInsetsSides.Horizontal
                 ),
@@ -356,7 +410,13 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 ) {
                     if (useRail) {
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            containerColor = if (customBgConfig.isActive) {
+                                MaterialTheme.colorScheme.surfaceContainer.copy(
+                                    alpha = customBgConfig.cardOpacity.coerceIn(0.28f, 0.90f)
+                                )
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .navigationBarsPadding()
@@ -364,20 +424,32 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             topLevelDestinations.forEach { dest ->
                                 val selected = isTopLevelSelected(currentRoute, dest.route)
                                 val railIconBounce = remember { Animatable(1f) }
+                                val railIconTilt = remember { Animatable(0f) }
                                 LaunchedEffect(selected) {
                                     if (selected && !reducedMotion) {
-                                        railIconBounce.snapTo(0.80f)
-                                        railIconBounce.animateTo(
-                                            targetValue = 1f,
+                                        railIconBounce.snapTo(0.68f)
+                                        railIconTilt.snapTo(-10f)
+                                        launch {
+                                            railIconBounce.animateTo(
+                                                targetValue = 1f,
+                                                animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
+                                            )
+                                        }
+                                        railIconTilt.animateTo(
+                                            targetValue = 0f,
                                             animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
                                         )
                                     } else {
                                         railIconBounce.snapTo(1f)
+                                        railIconTilt.snapTo(0f)
                                     }
                                 }
                                 NavigationRailItem(
                                     selected = selected,
-                                    onClick = { navigateTopLevel(dest.route) },
+                                    onClick = {
+                                        echoXHaptics.perform(EchoXHapticAction.TAB_SWITCH)
+                                        navigateTopLevel(dest.route)
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -385,6 +457,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                             modifier = Modifier.graphicsLayer {
                                                 scaleX = railIconBounce.value
                                                 scaleY = railIconBounce.value
+                                                rotationZ = railIconTilt.value
                                             }
                                         )
                                     },
@@ -421,18 +494,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         val dir = if (toOrder > fromOrder) 1 else -1
                                         slideInHorizontally(
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
-                                            initialOffsetX = { fullWidth -> (fullWidth * 0.22f * dir).toInt() }
+                                            initialOffsetX = { fullWidth -> (fullWidth * 0.30f * dir).toInt() }
                                         ) + scaleIn(
-                                            initialScale = 0.94f,
+                                            initialScale = 0.90f,
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
                                         ) + fadeIn(ExpressiveMotion.effectsFloatFast(reducedMotion = false))
                                     }
                                     else -> {
                                         slideInHorizontally(
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
-                                            initialOffsetX = { fullWidth -> (fullWidth * 0.28f).toInt() }
+                                            initialOffsetX = { fullWidth -> (fullWidth * 0.36f).toInt() }
                                         ) + scaleIn(
-                                            initialScale = 0.93f,
+                                            initialScale = 0.89f,
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
                                         ) + fadeIn(ExpressiveMotion.effectsFloatFast(reducedMotion = false))
                                     }
@@ -447,18 +520,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         val dir = if (toOrder > fromOrder) 1 else -1
                                         slideOutHorizontally(
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
-                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.16f * dir).toInt() }
+                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.22f * dir).toInt() }
                                         ) + scaleOut(
-                                            targetScale = 0.96f,
+                                            targetScale = 0.93f,
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
                                         ) + fadeOut(ExpressiveMotion.snappyTween(160))
                                     }
                                     else -> {
                                         slideOutHorizontally(
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
-                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.16f).toInt() }
+                                            targetOffsetX = { fullWidth -> (-fullWidth * 0.22f).toInt() }
                                         ) + scaleOut(
-                                            targetScale = 0.95f,
+                                            targetScale = 0.92f,
                                             animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
                                         ) + fadeOut(ExpressiveMotion.snappyTween(160))
                                     }
@@ -468,9 +541,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 if (reducedMotion) fadeIn(snap())
                                 else slideInHorizontally(
                                     animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
-                                    initialOffsetX = { fullWidth -> (-fullWidth * 0.18f).toInt() }
+                                    initialOffsetX = { fullWidth -> (-fullWidth * 0.24f).toInt() }
                                 ) + scaleIn(
-                                    initialScale = 0.95f,
+                                    initialScale = 0.91f,
                                     animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
                                 ) + fadeIn(ExpressiveMotion.effectsFloatFast(reducedMotion = false))
                             },
@@ -478,9 +551,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 if (reducedMotion) fadeOut(snap())
                                 else slideOutHorizontally(
                                     animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false),
-                                    targetOffsetX = { fullWidth -> (fullWidth * 0.26f).toInt() }
+                                    targetOffsetX = { fullWidth -> (fullWidth * 0.34f).toInt() }
                                 ) + scaleOut(
-                                    targetScale = 0.93f,
+                                    targetScale = 0.89f,
                                     animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
                                 ) + fadeOut(ExpressiveMotion.snappyTween(160))
                             },
@@ -760,6 +833,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     }
                 }
             }
+            }
 
             // Smooth backdrop veil synchronized with the Now Playing container morph / sheet rise
             AnimatedVisibility(
@@ -815,6 +889,26 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onLyricsPlacementChange = viewModel::setLyricsPlacement,
                     lyricsAlignment = uiState.lyricsAlignment,
                     onLyricsAlignmentChange = viewModel::setLyricsAlignment,
+                    artCornerRadiusDp = uiState.artCornerRadiusDp,
+                    onArtCornerRadiusDpChange = viewModel::setArtCornerRadiusDp,
+                    showArtShadow = uiState.showArtShadow,
+                    onShowArtShadowChange = viewModel::setShowArtShadow,
+                    titleAlignment = uiState.titleAlignment,
+                    onTitleAlignmentChange = viewModel::setTitleAlignment,
+                    showLyricsPreview = uiState.showLyricsPreview,
+                    onShowLyricsPreviewChange = viewModel::setShowLyricsPreview,
+                    showBottomDock = uiState.showBottomDock,
+                    onShowBottomDockChange = viewModel::setShowBottomDock,
+                    showSeekTimes = uiState.showSeekTimes,
+                    onShowSeekTimesChange = viewModel::setShowSeekTimes,
+                    showAmbientGlow = uiState.showAmbientGlow,
+                    onShowAmbientGlowChange = viewModel::setShowAmbientGlow,
+                    ambientArtworkMotion = uiState.ambientArtworkMotion,
+                    onAmbientArtworkMotionChange = viewModel::setAmbientArtworkMotion,
+                    seekBarStyle = uiState.seekBarStyle,
+                    onSeekBarStyleChange = viewModel::setSeekBarStyle,
+                    controlScale = uiState.controlScale,
+                    onControlScaleChange = viewModel::setControlScale,
                     onResetLayoutCustomization = viewModel::resetNowPlayingCustomization,
                     onCollapse = collapseNowPlaying,
                     onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
@@ -861,6 +955,26 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onControlsAlphaChange = viewModel::setControlsAlpha,
                     onLyricsPlacementChange = viewModel::setLyricsPlacement,
                     onLyricsAlignmentChange = viewModel::setLyricsAlignment,
+                    onArtCornerRadiusDpChange = viewModel::setArtCornerRadiusDp,
+                    onShowArtShadowChange = viewModel::setShowArtShadow,
+                    onTitleAlignmentChange = viewModel::setTitleAlignment,
+                    onShowLyricsPreviewChange = viewModel::setShowLyricsPreview,
+                    onShowBottomDockChange = viewModel::setShowBottomDock,
+                    onShowSeekTimesChange = viewModel::setShowSeekTimes,
+                    onShowAmbientGlowChange = viewModel::setShowAmbientGlow,
+                    onAmbientArtworkMotionChange = viewModel::setAmbientArtworkMotion,
+                    onAnimationIntensityChange = viewModel::setAnimationIntensity,
+                    onHapticsEnabledChange = viewModel::setHapticsEnabled,
+                    onHapticStrengthChange = viewModel::setHapticStrength,
+                    onSeekBarStyleChange = viewModel::setSeekBarStyle,
+                    onControlScaleChange = viewModel::setControlScale,
+                    onPickCustomBackground = launchBackgroundPicker,
+                    onClearCustomBackground = viewModel::clearCustomBackground,
+                    onCustomBackgroundBlurChange = viewModel::setCustomBackgroundBlur,
+                    onCustomBackgroundBlurRadiusChange = viewModel::setCustomBackgroundBlurRadius,
+                    onCustomBackgroundDimChange = viewModel::setCustomBackgroundDim,
+                    onCustomBackgroundCardOpacityChange = viewModel::setCustomBackgroundCardOpacity,
+                    onCustomBackgroundApplyToNowPlayingChange = viewModel::setCustomBackgroundApplyToNowPlaying,
                     onResetPlayerLayout = viewModel::resetNowPlayingCustomization,
                     onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
                     onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
@@ -1000,16 +1114,16 @@ private fun SongOriginMorphContainer(
                 } else {
                     h * 0.48f
                 }
-                val overshoot = (t - 1f).coerceIn(0f, 0.08f)
+                val overshoot = (t - 1f).coerceIn(0f, 0.14f)
                 translationX = 0f
-                translationY = lerp(riseStartOffset, 0f, clampedT) - (overshoot * 28f * density)
-                val cushionScale = lerp(0.955f, 1f, clampedT) + (overshoot * 0.12f)
+                translationY = lerp(riseStartOffset, 0f, clampedT) - (overshoot * 36f * density)
+                val cushionScale = lerp(0.90f, 1f, clampedT) + (overshoot * 0.16f)
                 scaleX = cushionScale
                 scaleY = cushionScale
                 transformOrigin = TransformOrigin(0.5f, 0.88f)
-                shape = RoundedCornerShape(lerp(28f, 0f, clampedT).dp)
+                shape = RoundedCornerShape(lerp(36f, 0f, clampedT).dp)
                 clip = clampedT < 0.999f
-                alpha = (clampedT * 2.6f).coerceIn(0f, 1f)
+                alpha = (clampedT * 2.2f).coerceIn(0f, 1f)
             }
     ) {
         content()

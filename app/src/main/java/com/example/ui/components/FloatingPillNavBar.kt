@@ -44,7 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.TopLevelDestination
 import com.example.ui.isTopLevelSelected
+import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
+import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.rememberReducedMotion
 
 @Composable
@@ -57,11 +59,12 @@ internal fun FloatingPillNavBar(
     applyNavigationBarsPadding: Boolean = true
 ) {
     val reducedMotion = rememberReducedMotion()
+    val echoXHaptics = LocalEchoXHaptics.current
     val scrollState = rememberScrollState()
     val capsuleBounce = remember { Animatable(1f) }
     LaunchedEffect(currentRoute) {
         if (!reducedMotion && currentRoute != null) {
-            capsuleBounce.snapTo(0.965f)
+            capsuleBounce.snapTo(0.93f)
             capsuleBounce.animateTo(
                 targetValue = 1f,
                 animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
@@ -101,14 +104,19 @@ internal fun FloatingPillNavBar(
             val activeHorizontalPad = if (isCompactWidth) 12.dp else 14.dp
             val inactiveHorizontalPad = if (isCompactWidth) 11.dp else 13.dp
 
+            val customBg = LocalCustomBackgroundConfig.current
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
+                color = if (customBg.isActive) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (customBg.cardOpacity + 0.22f).coerceIn(0.45f, 0.94f))
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                tonalElevation = if (customBg.isActive) 0.dp else 6.dp,
                 shadowElevation = 10.dp,
                 border = BorderStroke(
                     width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                    color = if (customBg.isActive) Color.White.copy(alpha = 0.20f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
                 ),
                 modifier = Modifier
                     .graphicsLayer {
@@ -148,9 +156,10 @@ internal fun FloatingPillNavBar(
                         )
                         val pillPop = remember { Animatable(1f) }
                         val iconBounce = remember { Animatable(1f) }
+                        val iconTilt = remember { Animatable(0f) }
                         LaunchedEffect(selected) {
                             if (selected && !reducedMotion) {
-                                pillPop.snapTo(0.91f)
+                                pillPop.snapTo(0.84f)
                                 pillPop.animateTo(
                                     targetValue = 1f,
                                     animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
@@ -161,7 +170,7 @@ internal fun FloatingPillNavBar(
                         }
                         LaunchedEffect(selected) {
                             if (selected && !reducedMotion) {
-                                iconBounce.snapTo(0.78f)
+                                iconBounce.snapTo(0.68f)
                                 iconBounce.animateTo(
                                     targetValue = 1f,
                                     animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
@@ -170,9 +179,23 @@ internal fun FloatingPillNavBar(
                                 iconBounce.snapTo(1f)
                             }
                         }
+                        LaunchedEffect(selected) {
+                            if (selected && !reducedMotion) {
+                                iconTilt.snapTo(-12f)
+                                iconTilt.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = false)
+                                )
+                            } else {
+                                iconTilt.snapTo(0f)
+                            }
+                        }
 
                         Surface(
-                            onClick = { onSelectRoute(tab.route) },
+                            onClick = {
+                                echoXHaptics.perform(EchoXHapticAction.TAB_SWITCH)
+                                onSelectRoute(tab.route)
+                            },
                             shape = CircleShape,
                             color = pillColor,
                             modifier = Modifier
@@ -202,6 +225,7 @@ internal fun FloatingPillNavBar(
                                         .graphicsLayer {
                                             scaleX = iconBounce.value
                                             scaleY = iconBounce.value
+                                            rotationZ = iconTilt.value
                                         }
                                 )
                                 AnimatedVisibility(

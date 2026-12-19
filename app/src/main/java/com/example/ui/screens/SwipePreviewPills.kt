@@ -150,7 +150,6 @@ internal fun MiniPlayerSwipePreviewPill(
         forNowPlaying = false
     ) ?: return
 
-    val p = state.progress.coerceIn(0f, 1f)
     val isPrevSide = state.isSwipingPrevious
 
     Surface(
@@ -160,6 +159,7 @@ internal fun MiniPlayerSwipePreviewPill(
         modifier = modifier
             .widthIn(min = 128.dp, max = 256.dp)
             .graphicsLayer {
+                val p = state.progress.coerceIn(0f, 1f)
                 alpha = (p * 1.4f).coerceIn(0f, 1f)
                 val s = 0.88f + p * 0.12f
                 scaleX = s
@@ -250,7 +250,6 @@ internal fun NowPlayingSwipePreviewPill(
         forNowPlaying = true
     ) ?: return
 
-    val p = state.progress.coerceIn(0f, 1f)
     val isPrevSide = state.isSwipingPrevious
 
     Box(
@@ -264,6 +263,7 @@ internal fun NowPlayingSwipePreviewPill(
             modifier = Modifier
                 .widthIn(max = 228.dp)
                 .graphicsLayer {
+                    val p = state.progress.coerceIn(0f, 1f)
                     alpha = (p * 1.45f).coerceIn(0f, 1f)
                     val s = 0.86f + p * 0.14f
                     scaleX = s
@@ -370,7 +370,10 @@ internal fun Modifier.staggeredSheetReveal(
     this.graphicsLayer {
         val t = progress.value
         val clamped = t.coerceIn(0f, 1f)
-        alpha = (clamped * 1.6f).coerceIn(0f, 1f)
+        val scale = 0.94f + (t * 0.06f)
+        alpha = (clamped * 1.45f).coerceIn(0f, 1f)
         translationY = (1f - t) * travelDp * density
+        scaleX = scale
+        scaleY = scale
     }
 }

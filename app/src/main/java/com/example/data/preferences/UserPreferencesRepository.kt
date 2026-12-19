@@ -14,7 +14,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.lyrics.LyricsSource
 import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
+import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.NowPlayingLook
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -56,6 +58,12 @@ enum class NowPlayingLyricsPlacement(val label: String) {
     BELOW_CONTROLS("Below Buttons")
 }
 
+enum class NowPlayingSeekBarStyle(val label: String) {
+    WAVY("Wavy"),
+    FLAT("Flat"),
+    THICK("Bold")
+}
+
 data class UserPreferences(
     val sortOrder: SortOrder = SortOrder.DATE_MODIFIED,
     val shuffleEnabled: Boolean = false,
@@ -75,11 +83,30 @@ data class UserPreferences(
     val buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
     val controlsAlpha: Float = 1.0f,
     val lyricsPlacement: NowPlayingLyricsPlacement = NowPlayingLyricsPlacement.BELOW_SEEK_BAR,
-    val lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
+    val lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT,
+    val artCornerRadiusDp: Float = 28f,
+    val showArtShadow: Boolean = true,
+    val titleAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
+    val showLyricsPreview: Boolean = true,
+    val showBottomDock: Boolean = true,
+    val showSeekTimes: Boolean = true,
+    val showAmbientGlow: Boolean = true,
+    val seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY,
+    val controlScale: Float = 1.0f,
+    val customBackgroundUri: String? = null,
+    val customBackgroundBlur: Boolean = false,
+    val customBackgroundBlurRadius: Float = 18f,
+    val customBackgroundDim: Float = 0.42f,
+    val customBackgroundCardOpacity: Float = 0.56f,
+    val customBackgroundApplyToNowPlaying: Boolean = false,
+    val ambientArtworkMotion: Boolean = true,
+    val animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
+    val hapticsEnabled: Boolean = true,
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM
 )
 
 object SettingsBackupCodec {
-    private const val BACKUP_FORMAT_VERSION = 1
+    private const val BACKUP_FORMAT_VERSION = 3
 
     fun exportToJson(prefs: UserPreferences): String {
         return JSONObject().apply {
@@ -103,6 +130,24 @@ object SettingsBackupCodec {
             put("controlsAlpha", prefs.controlsAlpha.toDouble())
             put("lyricsPlacement", prefs.lyricsPlacement.name)
             put("lyricsAlignment", prefs.lyricsAlignment.name)
+            put("artCornerRadiusDp", prefs.artCornerRadiusDp.toDouble())
+            put("showArtShadow", prefs.showArtShadow)
+            put("titleAlignment", prefs.titleAlignment.name)
+            put("showLyricsPreview", prefs.showLyricsPreview)
+            put("showBottomDock", prefs.showBottomDock)
+            put("showSeekTimes", prefs.showSeekTimes)
+            put("showAmbientGlow", prefs.showAmbientGlow)
+            put("seekBarStyle", prefs.seekBarStyle.name)
+            put("controlScale", prefs.controlScale.toDouble())
+            put("customBackgroundBlur", prefs.customBackgroundBlur)
+            put("customBackgroundBlurRadius", prefs.customBackgroundBlurRadius.toDouble())
+            put("customBackgroundDim", prefs.customBackgroundDim.toDouble())
+            put("customBackgroundCardOpacity", prefs.customBackgroundCardOpacity.toDouble())
+            put("customBackgroundApplyToNowPlaying", prefs.customBackgroundApplyToNowPlaying)
+            put("ambientArtworkMotion", prefs.ambientArtworkMotion)
+            put("animationIntensity", prefs.animationIntensity.name)
+            put("hapticsEnabled", prefs.hapticsEnabled)
+            put("hapticStrength", prefs.hapticStrength.name)
         }.toString(2)
     }
 
@@ -136,7 +181,7 @@ object SettingsBackupCodec {
                 obj.optString("buttonOrder"),
                 NowPlayingButtonOrder.PREV_PLAY_NEXT
             ),
-            controlsAlpha = obj.optDouble("controlsAlpha", 1.0).toFloat().coerceIn(0.25f, 1.0f),
+            controlsAlpha = obj.optDouble("controlsAlpha", 1.0).toFloat().coerceIn(0.15f, 1.0f),
             lyricsPlacement = parseEnum(
                 obj.optString("lyricsPlacement"),
                 NowPlayingLyricsPlacement.BELOW_SEEK_BAR
@@ -144,7 +189,31 @@ object SettingsBackupCodec {
             lyricsAlignment = parseEnum(
                 obj.optString("lyricsAlignment"),
                 NowPlayingControlsAlignment.LEFT
-            )
+            ),
+            artCornerRadiusDp = obj.optDouble("artCornerRadiusDp", 28.0).toFloat().coerceIn(0f, 48f),
+            showArtShadow = obj.optBoolean("showArtShadow", true),
+            titleAlignment = parseEnum(
+                obj.optString("titleAlignment"),
+                NowPlayingControlsAlignment.CENTER
+            ),
+            showLyricsPreview = obj.optBoolean("showLyricsPreview", true),
+            showBottomDock = obj.optBoolean("showBottomDock", true),
+            showSeekTimes = obj.optBoolean("showSeekTimes", true),
+            showAmbientGlow = obj.optBoolean("showAmbientGlow", true),
+            seekBarStyle = parseEnum(
+                obj.optString("seekBarStyle"),
+                NowPlayingSeekBarStyle.WAVY
+            ),
+            controlScale = obj.optDouble("controlScale", 1.0).toFloat().coerceIn(0.85f, 1.15f),
+            customBackgroundBlur = obj.optBoolean("customBackgroundBlur", false),
+            customBackgroundBlurRadius = obj.optDouble("customBackgroundBlurRadius", 18.0).toFloat().coerceIn(4f, 32f),
+            customBackgroundDim = obj.optDouble("customBackgroundDim", 0.42).toFloat().coerceIn(0f, 0.85f),
+            customBackgroundCardOpacity = obj.optDouble("customBackgroundCardOpacity", 0.56).toFloat().coerceIn(0.15f, 0.95f),
+            customBackgroundApplyToNowPlaying = obj.optBoolean("customBackgroundApplyToNowPlaying", false),
+            ambientArtworkMotion = obj.optBoolean("ambientArtworkMotion", true),
+            animationIntensity = parseEnum(obj.optString("animationIntensity"), AnimationIntensity.BALANCED),
+            hapticsEnabled = obj.optBoolean("hapticsEnabled", true),
+            hapticStrength = parseEnum(obj.optString("hapticStrength"), HapticStrength.MEDIUM)
         )
     }
 
@@ -176,6 +245,25 @@ class UserPreferencesRepository(private val context: Context) {
         val CONTROLS_ALPHA = floatPreferencesKey("controls_alpha")
         val LYRICS_PLACEMENT = stringPreferencesKey("lyrics_placement")
         val LYRICS_ALIGNMENT = stringPreferencesKey("lyrics_alignment")
+        val ART_CORNER_RADIUS_DP = floatPreferencesKey("art_corner_radius_dp")
+        val SHOW_ART_SHADOW = booleanPreferencesKey("show_art_shadow")
+        val TITLE_ALIGNMENT = stringPreferencesKey("title_alignment")
+        val SHOW_LYRICS_PREVIEW = booleanPreferencesKey("show_lyrics_preview")
+        val SHOW_BOTTOM_DOCK = booleanPreferencesKey("show_bottom_dock")
+        val SHOW_SEEK_TIMES = booleanPreferencesKey("show_seek_times")
+        val SHOW_AMBIENT_GLOW = booleanPreferencesKey("show_ambient_glow")
+        val SEEK_BAR_STYLE = stringPreferencesKey("seek_bar_style")
+        val CONTROL_SCALE = floatPreferencesKey("control_scale")
+        val CUSTOM_BG_URI = stringPreferencesKey("custom_bg_uri")
+        val CUSTOM_BG_BLUR = booleanPreferencesKey("custom_bg_blur")
+        val CUSTOM_BG_BLUR_RADIUS = floatPreferencesKey("custom_bg_blur_radius")
+        val CUSTOM_BG_DIM = floatPreferencesKey("custom_bg_dim")
+        val CUSTOM_BG_CARD_OPACITY = floatPreferencesKey("custom_bg_card_opacity")
+        val CUSTOM_BG_APPLY_NP = booleanPreferencesKey("custom_bg_apply_np")
+        val AMBIENT_ARTWORK_MOTION = booleanPreferencesKey("ambient_artwork_motion")
+        val ANIMATION_INTENSITY = stringPreferencesKey("animation_intensity")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val HAPTIC_STRENGTH = stringPreferencesKey("haptic_strength")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -202,9 +290,30 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setControlsPlacement(value: NowPlayingControlsPlacement) = edit { it[Keys.CONTROLS_PLACEMENT] = value.name }
     suspend fun setControlsAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.CONTROLS_ALIGNMENT] = value.name }
     suspend fun setButtonOrder(value: NowPlayingButtonOrder) = edit { it[Keys.BUTTON_ORDER] = value.name }
-    suspend fun setControlsAlpha(value: Float) = edit { it[Keys.CONTROLS_ALPHA] = value.coerceIn(0.25f, 1.0f) }
+    suspend fun setControlsAlpha(value: Float) = edit { it[Keys.CONTROLS_ALPHA] = value.coerceIn(0.15f, 1.0f) }
     suspend fun setLyricsPlacement(value: NowPlayingLyricsPlacement) = edit { it[Keys.LYRICS_PLACEMENT] = value.name }
     suspend fun setLyricsAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.LYRICS_ALIGNMENT] = value.name }
+    suspend fun setArtCornerRadiusDp(value: Float) = edit { it[Keys.ART_CORNER_RADIUS_DP] = value.coerceIn(0f, 48f) }
+    suspend fun setShowArtShadow(value: Boolean) = edit { it[Keys.SHOW_ART_SHADOW] = value }
+    suspend fun setTitleAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.TITLE_ALIGNMENT] = value.name }
+    suspend fun setShowLyricsPreview(value: Boolean) = edit { it[Keys.SHOW_LYRICS_PREVIEW] = value }
+    suspend fun setShowBottomDock(value: Boolean) = edit { it[Keys.SHOW_BOTTOM_DOCK] = value }
+    suspend fun setShowSeekTimes(value: Boolean) = edit { it[Keys.SHOW_SEEK_TIMES] = value }
+    suspend fun setShowAmbientGlow(value: Boolean) = edit { it[Keys.SHOW_AMBIENT_GLOW] = value }
+    suspend fun setSeekBarStyle(value: NowPlayingSeekBarStyle) = edit { it[Keys.SEEK_BAR_STYLE] = value.name }
+    suspend fun setControlScale(value: Float) = edit { it[Keys.CONTROL_SCALE] = value.coerceIn(0.85f, 1.15f) }
+    suspend fun setCustomBackgroundUri(uri: String?) = edit {
+        if (uri.isNullOrBlank()) it.remove(Keys.CUSTOM_BG_URI) else it[Keys.CUSTOM_BG_URI] = uri
+    }
+    suspend fun setCustomBackgroundBlur(value: Boolean) = edit { it[Keys.CUSTOM_BG_BLUR] = value }
+    suspend fun setCustomBackgroundBlurRadius(value: Float) = edit { it[Keys.CUSTOM_BG_BLUR_RADIUS] = value.coerceIn(4f, 32f) }
+    suspend fun setCustomBackgroundDim(value: Float) = edit { it[Keys.CUSTOM_BG_DIM] = value.coerceIn(0f, 0.85f) }
+    suspend fun setCustomBackgroundCardOpacity(value: Float) = edit { it[Keys.CUSTOM_BG_CARD_OPACITY] = value.coerceIn(0.15f, 0.95f) }
+    suspend fun setCustomBackgroundApplyToNowPlaying(value: Boolean) = edit { it[Keys.CUSTOM_BG_APPLY_NP] = value }
+    suspend fun setAmbientArtworkMotion(value: Boolean) = edit { it[Keys.AMBIENT_ARTWORK_MOTION] = value }
+    suspend fun setAnimationIntensity(value: AnimationIntensity) = edit { it[Keys.ANIMATION_INTENSITY] = value.name }
+    suspend fun setHapticsEnabled(value: Boolean) = edit { it[Keys.HAPTICS_ENABLED] = value }
+    suspend fun setHapticStrength(value: HapticStrength) = edit { it[Keys.HAPTIC_STRENGTH] = value.name }
 
     suspend fun restorePreferences(snapshot: UserPreferences) {
         edit { prefs ->
@@ -223,9 +332,27 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.CONTROLS_PLACEMENT] = snapshot.controlsPlacement.name
             prefs[Keys.CONTROLS_ALIGNMENT] = snapshot.controlsAlignment.name
             prefs[Keys.BUTTON_ORDER] = snapshot.buttonOrder.name
-            prefs[Keys.CONTROLS_ALPHA] = snapshot.controlsAlpha.coerceIn(0.25f, 1.0f)
+            prefs[Keys.CONTROLS_ALPHA] = snapshot.controlsAlpha.coerceIn(0.15f, 1.0f)
             prefs[Keys.LYRICS_PLACEMENT] = snapshot.lyricsPlacement.name
             prefs[Keys.LYRICS_ALIGNMENT] = snapshot.lyricsAlignment.name
+            prefs[Keys.ART_CORNER_RADIUS_DP] = snapshot.artCornerRadiusDp.coerceIn(0f, 48f)
+            prefs[Keys.SHOW_ART_SHADOW] = snapshot.showArtShadow
+            prefs[Keys.TITLE_ALIGNMENT] = snapshot.titleAlignment.name
+            prefs[Keys.SHOW_LYRICS_PREVIEW] = snapshot.showLyricsPreview
+            prefs[Keys.SHOW_BOTTOM_DOCK] = snapshot.showBottomDock
+            prefs[Keys.SHOW_SEEK_TIMES] = snapshot.showSeekTimes
+            prefs[Keys.SHOW_AMBIENT_GLOW] = snapshot.showAmbientGlow
+            prefs[Keys.SEEK_BAR_STYLE] = snapshot.seekBarStyle.name
+            prefs[Keys.CONTROL_SCALE] = snapshot.controlScale.coerceIn(0.85f, 1.15f)
+            prefs[Keys.CUSTOM_BG_BLUR] = snapshot.customBackgroundBlur
+            prefs[Keys.CUSTOM_BG_BLUR_RADIUS] = snapshot.customBackgroundBlurRadius.coerceIn(4f, 32f)
+            prefs[Keys.CUSTOM_BG_DIM] = snapshot.customBackgroundDim.coerceIn(0f, 0.85f)
+            prefs[Keys.CUSTOM_BG_CARD_OPACITY] = snapshot.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f)
+            prefs[Keys.CUSTOM_BG_APPLY_NP] = snapshot.customBackgroundApplyToNowPlaying
+            prefs[Keys.AMBIENT_ARTWORK_MOTION] = snapshot.ambientArtworkMotion
+            prefs[Keys.ANIMATION_INTENSITY] = snapshot.animationIntensity.name
+            prefs[Keys.HAPTICS_ENABLED] = snapshot.hapticsEnabled
+            prefs[Keys.HAPTIC_STRENGTH] = snapshot.hapticStrength.name
         }
     }
 
@@ -268,7 +395,32 @@ class UserPreferencesRepository(private val context: Context) {
             lyricsAlignment = parseEnum(
                 prefs[Keys.LYRICS_ALIGNMENT],
                 NowPlayingControlsAlignment.LEFT
-            )
+            ),
+            artCornerRadiusDp = (prefs[Keys.ART_CORNER_RADIUS_DP] ?: 28f).coerceIn(0f, 48f),
+            showArtShadow = prefs[Keys.SHOW_ART_SHADOW] ?: true,
+            titleAlignment = parseEnum(
+                prefs[Keys.TITLE_ALIGNMENT],
+                NowPlayingControlsAlignment.CENTER
+            ),
+            showLyricsPreview = prefs[Keys.SHOW_LYRICS_PREVIEW] ?: true,
+            showBottomDock = prefs[Keys.SHOW_BOTTOM_DOCK] ?: true,
+            showSeekTimes = prefs[Keys.SHOW_SEEK_TIMES] ?: true,
+            showAmbientGlow = prefs[Keys.SHOW_AMBIENT_GLOW] ?: true,
+            seekBarStyle = parseEnum(
+                prefs[Keys.SEEK_BAR_STYLE],
+                NowPlayingSeekBarStyle.WAVY
+            ),
+            controlScale = (prefs[Keys.CONTROL_SCALE] ?: 1.0f).coerceIn(0.85f, 1.15f),
+            customBackgroundUri = prefs[Keys.CUSTOM_BG_URI],
+            customBackgroundBlur = prefs[Keys.CUSTOM_BG_BLUR] ?: false,
+            customBackgroundBlurRadius = (prefs[Keys.CUSTOM_BG_BLUR_RADIUS] ?: 18f).coerceIn(4f, 32f),
+            customBackgroundDim = (prefs[Keys.CUSTOM_BG_DIM] ?: 0.42f).coerceIn(0f, 0.85f),
+            customBackgroundCardOpacity = (prefs[Keys.CUSTOM_BG_CARD_OPACITY] ?: 0.56f).coerceIn(0.15f, 0.95f),
+            customBackgroundApplyToNowPlaying = prefs[Keys.CUSTOM_BG_APPLY_NP] ?: false,
+            ambientArtworkMotion = prefs[Keys.AMBIENT_ARTWORK_MOTION] ?: true,
+            animationIntensity = parseEnum(prefs[Keys.ANIMATION_INTENSITY], AnimationIntensity.BALANCED),
+            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+            hapticStrength = parseEnum(prefs[Keys.HAPTIC_STRENGTH], HapticStrength.MEDIUM)
         )
     }
 
