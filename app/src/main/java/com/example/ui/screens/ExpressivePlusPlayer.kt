@@ -39,9 +39,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -125,10 +127,17 @@ internal fun ExpressivePlusNowPlayingContent(
     seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY,
     controlScale: Float = 1.0f,
     ambientArtworkMotion: Boolean = true,
+    titleScale: Float = 1.0f,
+    elementSpacingDp: Float = 10f,
+    showAlbumName: Boolean = false,
+    showTrackBadge: Boolean = false,
+    showHeaderThemeToggle: Boolean = true,
+    isDarkTheme: Boolean = true,
     audioMenuActive: Boolean,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onCollapse: () -> Unit,
+    onToggleThemeMode: () -> Unit = {},
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenMoreMenu: () -> Unit,
@@ -151,9 +160,14 @@ internal fun ExpressivePlusNowPlayingContent(
     val context = LocalContext.current
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInPlayer = customBg.isActive && customBg.applyToNowPlaying
-    val normalizedScale = liveArtScale.coerceIn(0.55f, 1.15f)
+    val normalizedScale = liveArtScale.coerceIn(0.55f, 1.30f)
     val safeAlpha = controlsAlpha.coerceIn(0.15f, 1.0f)
     val safeControlScale = controlScale.coerceIn(0.85f, 1.15f)
+    val safeTitleScale = titleScale.coerceIn(0.85f, 1.25f)
+    val safeSpacing = elementSpacingDp.coerceIn(4f, 22f).dp
+    val trackBadge = remember(song.mimeType, song.displayName, song.year, song.sizeBytes, showTrackBadge) {
+        if (showTrackBadge) formatTrackMetaBadge(song) else null
+    }
 
     val artworkSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
@@ -184,7 +198,7 @@ internal fun ExpressivePlusNowPlayingContent(
         val maxUpperArtHeight = (availableHeight * if (compactHeight) 0.44f else 0.56f).coerceAtLeast(150.dp)
         val artHeight by animateDpAsState(
             targetValue = (maxUpperArtHeight * (0.45f + 0.55f * normalizedScale))
-                .coerceIn(110.dp, availableHeight * 0.64f),
+                .coerceIn(110.dp, availableHeight * 0.70f),
             animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
             label = "expPlusArtHeight"
         )
@@ -336,6 +350,15 @@ internal fun ExpressivePlusNowPlayingContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (showHeaderThemeToggle) {
+                        ExpressivePlusTopCircleButton(
+                            icon = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
+                            iconSize = 20.dp,
+                            onClick = onToggleThemeMode,
+                            modifier = Modifier.testTag("now_playing_theme_toggle")
+                        )
+                    }
                     ExpressivePlusTopCircleButton(
                         icon = Icons.Rounded.Lyrics,
                         contentDescription = "Open lyrics",
@@ -378,7 +401,7 @@ internal fun ExpressivePlusNowPlayingContent(
                     .then(lowerScrollModifier)
                     .padding(horizontal = 20.dp)
                     .padding(bottom = if (compactHeight) 10.dp else 18.dp),
-                verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp)
+                verticalArrangement = Arrangement.spacedBy(if (compactHeight) (safeSpacing * 0.8f).coerceAtLeast(4.dp) else safeSpacing)
             ) {
                 // Song Title & Artist on left, Heart & Inline Lyrics icon on right
                 Row(
@@ -399,13 +422,17 @@ internal fun ExpressivePlusNowPlayingContent(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = titleHorizontalAlignment
                     ) {
+                        val baseTitleStyle = if (compactHeight) {
+                            MaterialTheme.typography.headlineSmallEmphasized
+                        } else {
+                            MaterialTheme.typography.headlineMediumEmphasized
+                        }
                         Text(
                             text = song.title,
-                            style = if (compactHeight) {
-                                MaterialTheme.typography.headlineSmallEmphasized
-                            } else {
-                                MaterialTheme.typography.headlineMediumEmphasized
-                            },
+                            style = baseTitleStyle.copy(
+                                fontSize = baseTitleStyle.fontSize * safeTitleScale,
+                                lineHeight = baseTitleStyle.lineHeight * safeTitleScale
+                            ),
                             color = Color.White,
                             textAlign = titleTextAlign,
                             maxLines = 1,
@@ -415,8 +442,13 @@ internal fun ExpressivePlusNowPlayingContent(
                                 .testTag("expressive_plus_title")
                         )
                         Spacer(Modifier.height(2.dp))
+                        val subtitleLine = if (showAlbumName && song.album.isNotBlank()) {
+                            "${song.artist} • ${song.album}"
+                        } else {
+                            song.artist
+                        }
                         Text(
-                            text = song.artist,
+                            text = subtitleLine,
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White.copy(alpha = 0.76f),
                             textAlign = titleTextAlign,
@@ -424,6 +456,14 @@ internal fun ExpressivePlusNowPlayingContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        if (!trackBadge.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            TrackMetaBadgeChip(
+                                badgeText = trackBadge,
+                                containerColor = Color.White.copy(alpha = 0.14f),
+                                contentColor = Color.White.copy(alpha = 0.90f)
+                            )
+                        }
                     }
 
                     Spacer(Modifier.width(8.dp))
@@ -499,7 +539,7 @@ internal fun ExpressivePlusNowPlayingContent(
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(if (compactHeight) 8.dp else 12.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (compactHeight) (safeSpacing * 0.8f).coerceAtLeast(4.dp) else safeSpacing)
                 ) {
                     blockOrder.forEach { block ->
                         when (block) {

@@ -72,6 +72,7 @@ import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.NowPlayingSeekSection
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.formatTrackMetaBadge
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.AnimationIntensity
@@ -83,6 +84,7 @@ import com.example.ui.theme.GoogleSansRoundedFontFamily
 import com.example.ui.theme.GoogleSansRoundedThinFontFamily
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalPlaybackProgress
+import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
 import com.example.ui.theme.SonoraTypography
@@ -875,7 +877,7 @@ class ExampleRobolectricTest {
             nowPlayingLook = NowPlayingLook.EXPRESSIVE_PLUS,
             preferredLyricsSource = LyricsSource.LRCLIB,
             autoFetchLyrics = false,
-            albumArtScale = 0.70f,
+            albumArtScale = 1.30f,
             controlsPlacement = NowPlayingControlsPlacement.ABOVE_SEEK_BAR,
             controlsAlignment = NowPlayingControlsAlignment.RIGHT,
             buttonOrder = NowPlayingButtonOrder.PLAY_PREV_NEXT,
@@ -885,7 +887,15 @@ class ExampleRobolectricTest {
             ambientArtworkMotion = false,
             animationIntensity = AnimationIntensity.EXTRA_BOUNCY,
             hapticsEnabled = false,
-            hapticStrength = HapticStrength.STRONG
+            hapticStrength = HapticStrength.STRONG,
+            cardCornerRadiusDp = 16f,
+            elementSpacingDp = 14f,
+            titleScale = 1.15f,
+            showAlbumName = true,
+            showTrackBadge = true,
+            showHeaderThemeToggle = false,
+            nowPlayingAccentMode = NowPlayingAccentMode.OCEAN_TEAL,
+            cardStyleFullWidthSeekBar = false
         )
 
         val json = SettingsBackupCodec.exportToJson(original)
@@ -914,6 +924,14 @@ class ExampleRobolectricTest {
         assertEquals(original.animationIntensity, restored.animationIntensity)
         assertEquals(original.hapticsEnabled, restored.hapticsEnabled)
         assertEquals(original.hapticStrength, restored.hapticStrength)
+        assertEquals(original.cardCornerRadiusDp, restored.cardCornerRadiusDp, 0.001f)
+        assertEquals(original.elementSpacingDp, restored.elementSpacingDp, 0.001f)
+        assertEquals(original.titleScale, restored.titleScale, 0.001f)
+        assertEquals(original.showAlbumName, restored.showAlbumName)
+        assertEquals(original.showTrackBadge, restored.showTrackBadge)
+        assertEquals(original.showHeaderThemeToggle, restored.showHeaderThemeToggle)
+        assertEquals(original.nowPlayingAccentMode, restored.nowPlayingAccentMode)
+        assertEquals(original.cardStyleFullWidthSeekBar, restored.cardStyleFullWidthSeekBar)
 
         val invalid = SettingsBackupCodec.importFromJson("{not_a_valid_backup}")
         assertTrue(invalid.isFailure)
@@ -1696,7 +1714,8 @@ class ExampleRobolectricTest {
         val lookTags = listOf(
             NowPlayingLook.DEFAULT to "default_square_artwork",
             NowPlayingLook.EXPRESSIVE to "expressive_square_artwork",
-            NowPlayingLook.EXPRESSIVE_PLUS to "expressive_plus_artwork"
+            NowPlayingLook.EXPRESSIVE_PLUS to "expressive_plus_artwork",
+            NowPlayingLook.CARD_STYLE to "card_style_artwork"
         )
 
         lookTags.forEachIndexed { index, (targetLook, artworkTag) ->
@@ -1801,5 +1820,164 @@ class ExampleRobolectricTest {
         assertEquals(false, floatingChanged)
         assertEquals(AnimationIntensity.EXTRA_BOUNCY, intensityChanged)
         assertEquals(HapticStrength.STRONG, strengthChanged)
+    }
+
+    @Test
+    fun `formatTrackMetaBadge returns only real present metadata`() {
+        val flacSong = sampleSong(id = 1L, title = "Medusa", artist = "Zak Azoury").copy(
+            mimeType = "audio/flac",
+            displayName = "medusa.flac",
+            year = 2024,
+            sizeBytes = (28.4 * 1024 * 1024).toLong()
+        )
+        assertEquals("FLAC • 2024 • 28.4 MB", formatTrackMetaBadge(flacSong))
+
+        val minimalSong = sampleSong(id = 2L, title = "Minimal", artist = "Artist").copy(
+            mimeType = "",
+            displayName = "",
+            year = 0,
+            sizeBytes = 0L
+        )
+        assertEquals(null, formatTrackMetaBadge(minimalSong))
+    }
+
+    @Test
+    fun `card style player renders header pill, artwork, title card, chunky progress bar, transport, dock, and theme toggle`() {
+        val song = sampleSong(id = 88L, title = "Medusa", artist = "Zak Azoury").copy(
+            album = "Afterimage",
+            mimeType = "audio/flac",
+            displayName = "medusa.flac",
+            year = 2024,
+            sizeBytes = (24.0 * 1024 * 1024).toLong()
+        )
+        val darkMode = mutableStateOf(false)
+        var themeToggles = 0
+        var selectedLook = NowPlayingLook.CARD_STYLE
+
+        composeRule.setContent {
+            SonoraTheme(themeMode = if (darkMode.value) AppThemeMode.DARK else AppThemeMode.LIGHT) {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 55_000L,
+                        durationMs = 175_000L
+                    ),
+                    favoriteSong = false,
+                    nowPlayingLook = selectedLook,
+                    onNowPlayingLookChange = { selectedLook = it },
+                    showAlbumName = true,
+                    showTrackBadge = true,
+                    showHeaderThemeToggle = true,
+                    nowPlayingAccentMode = NowPlayingAccentMode.OCEAN_TEAL,
+                    cardStyleFullWidthSeekBar = true,
+                    isDarkTheme = darkMode.value,
+                    onToggleThemeMode = {
+                        themeToggles++
+                        darkMode.value = !darkMode.value
+                    },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("card_style_player").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_style_header_pill").assertIsDisplayed()
+        composeRule.onNodeWithText("NOW PLAYING").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_style_artwork").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_style_title_card").assertIsDisplayed()
+        composeRule.onNodeWithText("Zak Azoury • Afterimage").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_track_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_style_progress_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("0:55").assertIsDisplayed()
+        composeRule.onNodeWithText("2:55").assertIsDisplayed()
+        composeRule.onNodeWithTag("card_style_transport_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_bottom_dock").assertIsDisplayed()
+        composeRule.onNodeWithText("QUEUE").assertIsDisplayed()
+
+        // Toggle theme from Light -> Dark via the top card button
+        composeRule.onNodeWithTag("card_style_theme_toggle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, themeToggles)
+        assertTrue(darkMode.value)
+
+        // Open More menu and verify 2x2 look selector grid displays all 4 looks cleanly
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("np_menu_look_default").assertIsDisplayed()
+        composeRule.onNodeWithTag("np_menu_look_expressive").assertIsDisplayed()
+        composeRule.onNodeWithTag("np_menu_look_expressive_plus").assertIsDisplayed()
+        composeRule.onNodeWithTag("np_menu_look_card_style").assertIsDisplayed()
+    }
+
+    @Test
+    fun `legacy backup defaults new card style and now playing customization fields safely`() {
+        val legacyJson = """{"version": 3, "themeMode": "LIGHT", "nowPlayingLook": "CARD_STYLE"}"""
+        val restored = SettingsBackupCodec.importFromJson(legacyJson).getOrThrow()
+        assertEquals(NowPlayingLook.CARD_STYLE, restored.nowPlayingLook)
+        assertEquals(22f, restored.cardCornerRadiusDp, 0.001f)
+        assertEquals(10f, restored.elementSpacingDp, 0.001f)
+        assertEquals(1.0f, restored.titleScale, 0.001f)
+        assertFalse(restored.showAlbumName)
+        assertFalse(restored.showTrackBadge)
+        assertTrue(restored.showHeaderThemeToggle)
+        assertEquals(NowPlayingAccentMode.ALBUM_ART, restored.nowPlayingAccentMode)
+        assertTrue(restored.cardStyleFullWidthSeekBar)
+    }
+
+    @Test
+    fun `album art size extends up to 130 percent across backup, customize sheet, and player`() {
+        val song = sampleSong(id = 99L, title = "Supernova", artist = "Koda")
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 30_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = false,
+                    nowPlayingLook = NowPlayingLook.CARD_STYLE,
+                    albumArtScale = 1.30f,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("card_style_artwork").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("130%").assertIsDisplayed()
     }
 }

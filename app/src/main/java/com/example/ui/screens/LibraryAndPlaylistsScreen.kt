@@ -127,6 +127,7 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.LocalEchoXHaptics
+import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.rememberReducedMotion
 import kotlin.math.roundToInt
@@ -796,6 +797,14 @@ fun EchoXSettingsSheet(
     onHapticStrengthChange: (HapticStrength) -> Unit = {},
     onSeekBarStyleChange: (NowPlayingSeekBarStyle) -> Unit = {},
     onControlScaleChange: (Float) -> Unit = {},
+    onCardCornerRadiusDpChange: (Float) -> Unit = {},
+    onElementSpacingDpChange: (Float) -> Unit = {},
+    onTitleScaleChange: (Float) -> Unit = {},
+    onShowAlbumNameChange: (Boolean) -> Unit = {},
+    onShowTrackBadgeChange: (Boolean) -> Unit = {},
+    onShowHeaderThemeToggleChange: (Boolean) -> Unit = {},
+    onNowPlayingAccentModeChange: (NowPlayingAccentMode) -> Unit = {},
+    onCardStyleFullWidthSeekBarChange: (Boolean) -> Unit = {},
     onPickCustomBackground: () -> Unit = {},
     onClearCustomBackground: () -> Unit = {},
     onCustomBackgroundBlurChange: (Boolean) -> Unit = {},
@@ -897,10 +906,8 @@ fun EchoXSettingsSheet(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingLook.entries,
-                    selectedItem = uiState.nowPlayingLook,
-                    labelProvider = { it.label },
+                ExpressiveLookSelectorGrid(
+                    selectedLook = uiState.nowPlayingLook,
                     onSelect = onNowPlayingLookChange,
                     testTagProvider = { look -> "settings_np_look_${look.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1176,18 +1183,18 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Album Art Size", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.15f) * 100f).roundToInt()}%",
+                            text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.30f) * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.albumArtScale.coerceIn(0.55f, 1.15f),
+                        value = uiState.albumArtScale.coerceIn(0.55f, 1.30f),
                         onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.15f)
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
                             onAlbumArtScaleChange(stepped)
                         },
-                        valueRange = 0.55f..1.15f,
+                        valueRange = 0.55f..1.30f,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_art_size_slider")
@@ -1367,6 +1374,118 @@ fun EchoXSettingsSheet(
                     unselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
 
+                Text("Color Accent Palette", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingAccentMode.entries,
+                    selectedItem = uiState.nowPlayingAccentMode,
+                    labelProvider = { it.label },
+                    onSelect = onNowPlayingAccentModeChange,
+                    testTagProvider = { "settings_accent_mode_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Card Corner Radius", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${uiState.cardCornerRadiusDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.cardCornerRadiusDp.coerceIn(8f, 32f),
+                        onValueChange = { raw ->
+                            val snapped = (raw / 2f).roundToInt() * 2f
+                            onCardCornerRadiusDpChange(snapped.coerceIn(8f, 32f))
+                        },
+                        valueRange = 8f..32f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_card_radius_slider")
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Element Spacing", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${uiState.elementSpacingDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.elementSpacingDp.coerceIn(4f, 22f),
+                        onValueChange = { raw ->
+                            val snapped = (raw / 2f).roundToInt() * 2f
+                            onElementSpacingDpChange(snapped.coerceIn(4f, 22f))
+                        },
+                        valueRange = 4f..22f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_spacing_slider")
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Title Size", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.titleScale.coerceIn(0.85f, 1.25f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.titleScale.coerceIn(0.85f, 1.25f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
+                            onTitleScaleChange(stepped)
+                        },
+                        valueRange = 0.85f..1.25f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_title_scale_slider")
+                    )
+                }
+
+                SettingsSwitchRow(
+                    label = "Chunky Card Progress Bar",
+                    checked = uiState.cardStyleFullWidthSeekBar,
+                    testTag = "settings_np_card_seek_bar_switch",
+                    onCheckedChange = onCardStyleFullWidthSeekBarChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Album Name",
+                    checked = uiState.showAlbumName,
+                    testTag = "settings_np_album_name_switch",
+                    onCheckedChange = onShowAlbumNameChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Format & Size Badge",
+                    checked = uiState.showTrackBadge,
+                    testTag = "settings_np_track_badge_switch",
+                    onCheckedChange = onShowTrackBadgeChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Header Theme Toggle",
+                    checked = uiState.showHeaderThemeToggle,
+                    testTag = "settings_np_header_theme_switch",
+                    onCheckedChange = onShowHeaderThemeToggleChange
+                )
                 SettingsSwitchRow(
                     label = "Artwork Shadow",
                     checked = uiState.showArtShadow,

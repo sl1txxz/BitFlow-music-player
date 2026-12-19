@@ -31,6 +31,7 @@ import com.example.player.PlaybackUiState
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,7 +99,15 @@ data class MusicLibraryUiState(
     val ambientArtworkMotion: Boolean = true,
     val animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
     val hapticsEnabled: Boolean = true,
-    val hapticStrength: HapticStrength = HapticStrength.MEDIUM
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
+    val cardCornerRadiusDp: Float = 22f,
+    val elementSpacingDp: Float = 10f,
+    val titleScale: Float = 1.0f,
+    val showAlbumName: Boolean = false,
+    val showTrackBadge: Boolean = false,
+    val showHeaderThemeToggle: Boolean = true,
+    val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
+    val cardStyleFullWidthSeekBar: Boolean = true
 )
 
 data class LyricsUiState(
@@ -218,7 +227,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             ambientArtworkMotion = inter.prefs.ambientArtworkMotion,
             animationIntensity = inter.prefs.animationIntensity,
             hapticsEnabled = inter.prefs.hapticsEnabled,
-            hapticStrength = inter.prefs.hapticStrength
+            hapticStrength = inter.prefs.hapticStrength,
+            cardCornerRadiusDp = inter.prefs.cardCornerRadiusDp,
+            elementSpacingDp = inter.prefs.elementSpacingDp,
+            titleScale = inter.prefs.titleScale,
+            showAlbumName = inter.prefs.showAlbumName,
+            showTrackBadge = inter.prefs.showTrackBadge,
+            showHeaderThemeToggle = inter.prefs.showHeaderThemeToggle,
+            nowPlayingAccentMode = inter.prefs.nowPlayingAccentMode,
+            cardStyleFullWidthSeekBar = inter.prefs.cardStyleFullWidthSeekBar
         )
     }.stateIn(
         scope = viewModelScope,
@@ -807,6 +824,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setHapticStrength(strength) }
     }
 
+    fun setCardCornerRadiusDp(radiusDp: Float) {
+        viewModelScope.launch { prefsRepository.setCardCornerRadiusDp(radiusDp) }
+    }
+
+    fun setElementSpacingDp(spacingDp: Float) {
+        viewModelScope.launch { prefsRepository.setElementSpacingDp(spacingDp) }
+    }
+
+    fun setTitleScale(scale: Float) {
+        viewModelScope.launch { prefsRepository.setTitleScale(scale) }
+    }
+
+    fun setShowAlbumName(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowAlbumName(show) }
+    }
+
+    fun setShowTrackBadge(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowTrackBadge(show) }
+    }
+
+    fun setShowHeaderThemeToggle(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowHeaderThemeToggle(show) }
+    }
+
+    fun setNowPlayingAccentMode(mode: NowPlayingAccentMode) {
+        viewModelScope.launch { prefsRepository.setNowPlayingAccentMode(mode) }
+    }
+
+    fun setCardStyleFullWidthSeekBar(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setCardStyleFullWidthSeekBar(enabled) }
+    }
+
     fun resetNowPlayingCustomization() {
         viewModelScope.launch {
             prefsRepository.setAlbumArtScale(1.0f)
@@ -826,6 +875,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepository.setAmbientArtworkMotion(true)
             prefsRepository.setSeekBarStyle(NowPlayingSeekBarStyle.WAVY)
             prefsRepository.setControlScale(1.0f)
+            prefsRepository.setCardCornerRadiusDp(22f)
+            prefsRepository.setElementSpacingDp(10f)
+            prefsRepository.setTitleScale(1.0f)
+            prefsRepository.setShowAlbumName(false)
+            prefsRepository.setShowTrackBadge(false)
+            prefsRepository.setShowHeaderThemeToggle(true)
+            prefsRepository.setNowPlayingAccentMode(NowPlayingAccentMode.ALBUM_ART)
+            prefsRepository.setCardStyleFullWidthSeekBar(true)
         }
     }
 

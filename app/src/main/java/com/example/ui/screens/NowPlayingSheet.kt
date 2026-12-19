@@ -68,10 +68,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
@@ -177,6 +179,7 @@ import com.example.ui.theme.NowPlayingBerryDeep
 import com.example.ui.theme.NowPlayingControlSurface
 import com.example.ui.theme.NowPlayingDockBackground
 import com.example.ui.theme.NowPlayingDockButton
+import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.NowPlayingPlayIcon
 import com.example.ui.theme.NowPlayingPlaySurface
@@ -503,6 +506,24 @@ fun NowPlayingOverlay(
     onSeekBarStyleChange: (NowPlayingSeekBarStyle) -> Unit = {},
     controlScale: Float = 1.0f,
     onControlScaleChange: (Float) -> Unit = {},
+    cardCornerRadiusDp: Float = 22f,
+    onCardCornerRadiusDpChange: (Float) -> Unit = {},
+    elementSpacingDp: Float = 10f,
+    onElementSpacingDpChange: (Float) -> Unit = {},
+    titleScale: Float = 1.0f,
+    onTitleScaleChange: (Float) -> Unit = {},
+    showAlbumName: Boolean = false,
+    onShowAlbumNameChange: (Boolean) -> Unit = {},
+    showTrackBadge: Boolean = false,
+    onShowTrackBadgeChange: (Boolean) -> Unit = {},
+    showHeaderThemeToggle: Boolean = true,
+    onShowHeaderThemeToggleChange: (Boolean) -> Unit = {},
+    nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
+    onNowPlayingAccentModeChange: (NowPlayingAccentMode) -> Unit = {},
+    cardStyleFullWidthSeekBar: Boolean = true,
+    onCardStyleFullWidthSeekBarChange: (Boolean) -> Unit = {},
+    isDarkTheme: Boolean = true,
+    onToggleThemeMode: () -> Unit = {},
     onResetLayoutCustomization: () -> Unit = {},
     onCollapse: () -> Unit,
     onPrepareLyrics: () -> Unit = {},
@@ -643,9 +664,9 @@ fun NowPlayingOverlay(
     var showEditTrackInfoDialog by remember { mutableStateOf(false) }
     var isScrubbingSeekBar by remember { mutableStateOf(false) }
 
-    var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.15f)) }
+    var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.30f)) }
     LaunchedEffect(albumArtScale) {
-        liveArtScale = albumArtScale.coerceIn(0.55f, 1.15f)
+        liveArtScale = albumArtScale.coerceIn(0.55f, 1.30f)
     }
 
     var extractedTint by remember(song.id) { mutableStateOf(NowPlayingBerryBase) }
@@ -670,8 +691,11 @@ fun NowPlayingOverlay(
     }
 
     val fallbackColorScheme = MaterialTheme.colorScheme
-    val rawExpressivePalette = remember(albumArtPalette, fallbackColorScheme) {
-        buildExpressiveNowPlayingPalette(albumArtPalette, fallbackColorScheme)
+    val rawExpressivePalette = remember(albumArtPalette, fallbackColorScheme, nowPlayingAccentMode) {
+        buildExpressiveNowPlayingPalette(albumArtPalette, fallbackColorScheme, nowPlayingAccentMode)
+    }
+    val rawCardStylePalette = remember(albumArtPalette, fallbackColorScheme, isDarkTheme, nowPlayingAccentMode) {
+        buildCardStylePalette(albumArtPalette, fallbackColorScheme, isDarkTheme, nowPlayingAccentMode)
     }
     val expBgTop by animateColorAsState(
         rawExpressivePalette.bgTop,
@@ -701,10 +725,20 @@ fun NowPlayingOverlay(
 
     val isExpressiveLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE
     val isExpressivePlusLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE_PLUS
+    val isCardStyleLook = nowPlayingLook == NowPlayingLook.CARD_STYLE
+    val isLightCardStyle = isCardStyleLook && !isDarkTheme
     val hasRichPaletteLook = isExpressiveLook || isExpressivePlusLook
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInNowPlaying = customBg.isActive && customBg.applyToNowPlaying
-    val bgBrush = remember(nowPlayingLook, expBgTop, expBgBottom, animatedBaseBg, deeperTint, useCustomBgInNowPlaying) {
+    val bgBrush = remember(
+        nowPlayingLook,
+        expBgTop,
+        expBgBottom,
+        animatedBaseBg,
+        deeperTint,
+        rawCardStylePalette.background,
+        useCustomBgInNowPlaying
+    ) {
         if (useCustomBgInNowPlaying) {
             when (nowPlayingLook) {
                 NowPlayingLook.EXPRESSIVE -> Brush.verticalGradient(
@@ -712,6 +746,12 @@ fun NowPlayingOverlay(
                 )
                 NowPlayingLook.EXPRESSIVE_PLUS -> Brush.verticalGradient(
                     colors = listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.58f))
+                )
+                NowPlayingLook.CARD_STYLE -> Brush.verticalGradient(
+                    colors = listOf(
+                        rawCardStylePalette.background.copy(alpha = 0.42f),
+                        rawCardStylePalette.background.copy(alpha = 0.58f)
+                    )
                 )
                 NowPlayingLook.DEFAULT -> Brush.verticalGradient(
                     colors = listOf(
@@ -725,6 +765,9 @@ fun NowPlayingOverlay(
             when (nowPlayingLook) {
                 NowPlayingLook.EXPRESSIVE -> Brush.verticalGradient(colors = listOf(expBgTop, expBgBottom))
                 NowPlayingLook.EXPRESSIVE_PLUS -> Brush.verticalGradient(colors = listOf(Color.Black, Color.Black))
+                NowPlayingLook.CARD_STYLE -> Brush.verticalGradient(
+                    colors = listOf(rawCardStylePalette.background, rawCardStylePalette.background)
+                )
                 NowPlayingLook.DEFAULT -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
             }
         }
@@ -732,10 +775,24 @@ fun NowPlayingOverlay(
     val topBarButtonBg = when (nowPlayingLook) {
         NowPlayingLook.EXPRESSIVE -> Color.Black.copy(alpha = 0.30f)
         NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.46f)
+        NowPlayingLook.CARD_STYLE -> rawCardStylePalette.cardSurface
         NowPlayingLook.DEFAULT -> NowPlayingControlSurface
     }
-    val menuAccentColor = if (hasRichPaletteLook) expPillAccent else NowPlayingPlaySurface
-    val menuOnAccentColor = if (hasRichPaletteLook) expOnPillAccent else NowPlayingPlayIcon
+    val menuAccentColor = when {
+        isCardStyleLook -> if (isLightCardStyle) lerp(rawCardStylePalette.playCard, Color.Black, 0.52f) else rawCardStylePalette.onActiveChipCard
+        hasRichPaletteLook -> expPillAccent
+        else -> NowPlayingPlaySurface
+    }
+    val menuOnAccentColor = when {
+        isCardStyleLook -> if (isLightCardStyle) Color.White else Color(0xFF062024)
+        hasRichPaletteLook -> expOnPillAccent
+        else -> NowPlayingPlayIcon
+    }
+    val menuTextColor = if (isLightCardStyle) Color(0xFF0E171A) else Color.White
+    val menuMutedTextColor = if (isLightCardStyle) Color(0xFF425459) else Color.White.copy(alpha = 0.78f)
+    val menuDividerColor = if (isLightCardStyle) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.12f)
+    val menuUnselectedBg = if (isLightCardStyle) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
+    val menuBorderColor = if (isLightCardStyle) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.10f)
 
     val dragProgress = if (containerHeightPx > 0f) {
         (dismissDragY.value / (containerHeightPx * 0.42f)).coerceIn(0f, 1f)
@@ -815,7 +872,7 @@ fun NowPlayingOverlay(
             )
         }
         // Ambient artwork glow bloom on sheet rise
-        if (!isExpressivePlusLook && showAmbientGlow) {
+        if (!isExpressivePlusLook && !isCardStyleLook && showAmbientGlow) {
             val glowColor = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface
             Box(
                 modifier = Modifier
@@ -916,6 +973,7 @@ fun NowPlayingOverlay(
             } else {
 
                 val menuContainerColor = when {
+                    isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
                     isExpressivePlusLook -> Color(0xFF18181C)
                     isExpressiveLook -> expMenuBg.copy(alpha = 1f)
                     else -> NowPlayingDockBackground
@@ -927,15 +985,15 @@ fun NowPlayingOverlay(
                         containerColor = menuContainerColor,
                         tonalElevation = 0.dp,
                         shadowElevation = 12.dp,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                        border = BorderStroke(1.dp, menuBorderColor),
                         shape = RoundedCornerShape(22.dp),
                         modifier = Modifier
-                            .widthIn(min = 286.dp, max = 324.dp)
+                            .widthIn(min = 296.dp, max = 336.dp)
                             .testTag("now_playing_audio_menu")
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -954,7 +1012,7 @@ fun NowPlayingOverlay(
                                         text = "Player & Audio",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = Color.White
+                                        color = menuTextColor
                                     )
                                 }
 
@@ -974,8 +1032,17 @@ fun NowPlayingOverlay(
                                     !showBottomDock ||
                                     !showSeekTimes ||
                                     !showAmbientGlow ||
+                                    !ambientArtworkMotion ||
                                     seekBarStyle != NowPlayingSeekBarStyle.WAVY ||
-                                    controlScale != 1.0f
+                                    controlScale != 1.0f ||
+                                    cardCornerRadiusDp != 22f ||
+                                    elementSpacingDp != 10f ||
+                                    titleScale != 1.0f ||
+                                    showAlbumName ||
+                                    showTrackBadge ||
+                                    !showHeaderThemeToggle ||
+                                    nowPlayingAccentMode != NowPlayingAccentMode.ALBUM_ART ||
+                                    !cardStyleFullWidthSeekBar
                                 TextButton(
                                     onClick = {
                                         onResetAudioParams()
@@ -988,85 +1055,103 @@ fun NowPlayingOverlay(
                                     Icon(
                                         imageVector = Icons.Rounded.Refresh,
                                         contentDescription = null,
-                                        tint = if (modified) menuAccentColor else Color.White.copy(alpha = 0.35f),
+                                        tint = if (modified) menuAccentColor else menuTextColor.copy(alpha = 0.35f),
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = "Reset",
-                                        color = if (modified) menuAccentColor else Color.White.copy(alpha = 0.35f)
+                                        color = if (modified) menuAccentColor else menuTextColor.copy(alpha = 0.35f)
                                     )
                                 }
                             }
 
-                            Text(
-                                text = "Player Look",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.78f)
-                            )
-                            ExpressiveConnectedButtonGroup(
-                                items = NowPlayingLook.entries,
-                                selectedItem = nowPlayingLook,
-                                labelProvider = { it.label },
+                            ExpressiveLookSelectorGrid(
+                                selectedLook = nowPlayingLook,
                                 onSelect = onNowPlayingLookChange,
                                 testTagProvider = { look -> "np_menu_look_${look.name.lowercase()}" },
                                 selectedContainerColor = menuAccentColor,
                                 selectedContentColor = menuOnAccentColor,
-                                unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                                unselectedContentColor = Color.White
+                                unselectedContainerColor = menuUnselectedBg,
+                                unselectedContentColor = menuTextColor
                             )
 
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
-
-                            TextButton(
-                                onClick = {
-                                    audioMenuExpanded = false
-                                    showCustomizeSheet = true
-                                },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("now_playing_customize_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ZoomOutMap,
-                                    contentDescription = null,
-                                    tint = menuAccentColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Customize Art & Buttons",
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = menuUnselectedBg,
+                                    onClick = {
+                                        audioMenuExpanded = false
+                                        showCustomizeSheet = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("now_playing_customize_button")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ZoomOutMap,
+                                            contentDescription = null,
+                                            tint = menuAccentColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Customize",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            color = menuTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = menuUnselectedBg,
+                                    onClick = {
+                                        audioMenuExpanded = false
+                                        showEditTrackInfoDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("now_playing_edit_track_info")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = null,
+                                            tint = menuAccentColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Track Info",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            color = menuTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
 
-                            TextButton(
-                                onClick = {
-                                    audioMenuExpanded = false
-                                    showEditTrackInfoDialog = true
-                                },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("now_playing_edit_track_info")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = null,
-                                    tint = menuAccentColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Search / Edit Track Info",
-                                    color = Color.White,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                            HorizontalDivider(color = menuDividerColor)
 
                             // Speed slider
                             Column {
@@ -1079,14 +1164,14 @@ fun NowPlayingOverlay(
                                         Icon(
                                             imageVector = Icons.Rounded.Speed,
                                             contentDescription = "Playback speed",
-                                            tint = Color.White.copy(alpha = 0.85f),
+                                            tint = menuMutedTextColor,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             text = "Speed",
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = Color.White
+                                            color = menuTextColor
                                         )
                                     }
                                     Text(
@@ -1106,7 +1191,7 @@ fun NowPlayingOverlay(
                                     colors = SliderDefaults.colors(
                                         thumbColor = menuAccentColor,
                                         activeTrackColor = menuAccentColor,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                                        inactiveTrackColor = menuUnselectedBg
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1125,14 +1210,14 @@ fun NowPlayingOverlay(
                                         Icon(
                                             imageVector = Icons.Rounded.Tune,
                                             contentDescription = "Playback pitch",
-                                            tint = Color.White.copy(alpha = 0.85f),
+                                            tint = menuMutedTextColor,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
                                             text = "Pitch",
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = Color.White
+                                            color = menuTextColor
                                         )
                                     }
                                     Text(
@@ -1152,7 +1237,7 @@ fun NowPlayingOverlay(
                                     colors = SliderDefaults.colors(
                                         thumbColor = menuAccentColor,
                                         activeTrackColor = menuAccentColor,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                                        inactiveTrackColor = menuUnselectedBg
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1163,7 +1248,58 @@ fun NowPlayingOverlay(
                     }
                 }
 
-                if (isExpressivePlusLook) {
+                if (isCardStyleLook) {
+                    CardStyleNowPlayingContent(
+                        song = song,
+                        playbackState = playbackState,
+                        favoriteSong = favoriteSong,
+                        lyricsState = lyricsState,
+                        palette = rawCardStylePalette,
+                        isDarkTheme = isDarkTheme,
+                        liveArtScale = liveArtScale,
+                        onLiveArtScaleChange = { liveArtScale = it },
+                        onAlbumArtScaleCommit = onAlbumArtScaleChange,
+                        controlsPlacement = controlsPlacement,
+                        controlsAlignment = controlsAlignment,
+                        buttonOrder = buttonOrder,
+                        controlsAlpha = controlsAlpha,
+                        lyricsPlacement = lyricsPlacement,
+                        lyricsAlignment = lyricsAlignment,
+                        artCornerRadiusDp = artCornerRadiusDp,
+                        showArtShadow = showArtShadow,
+                        titleAlignment = titleAlignment,
+                        titleScale = titleScale,
+                        showAlbumName = showAlbumName,
+                        showTrackBadge = showTrackBadge,
+                        showHeaderThemeToggle = showHeaderThemeToggle,
+                        showLyricsPreview = showLyricsPreview,
+                        showBottomDock = showBottomDock,
+                        showSeekTimes = showSeekTimes,
+                        seekBarStyle = seekBarStyle,
+                        cardStyleFullWidthSeekBar = cardStyleFullWidthSeekBar,
+                        cardCornerRadiusDp = cardCornerRadiusDp,
+                        elementSpacingDp = elementSpacingDp,
+                        controlScale = controlScale,
+                        ambientArtworkMotion = ambientArtworkMotion,
+                        audioMenuActive = audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        onCollapse = onCollapse,
+                        onToggleThemeMode = onToggleThemeMode,
+                        onOpenLyrics = { showLyricsPanel = true },
+                        onOpenQueue = { showQueueSheet = true },
+                        onOpenMoreMenu = { audioMenuExpanded = true },
+                        moreDropdownContent = playerMoreMenu,
+                        onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSeekTo = onSeekTo,
+                        onToggleFavorite = { onToggleFavorite(song) },
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onSkipPrevious = rawSkipPrevious,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = rawSkipNext
+                    )
+                } else if (isExpressivePlusLook) {
                     ExpressivePlusNowPlayingContent(
                         song = song,
                         playbackState = playbackState,
@@ -1186,10 +1322,17 @@ fun NowPlayingOverlay(
                         seekBarStyle = seekBarStyle,
                         controlScale = controlScale,
                         ambientArtworkMotion = ambientArtworkMotion,
+                        titleScale = titleScale,
+                        elementSpacingDp = elementSpacingDp,
+                        showAlbumName = showAlbumName,
+                        showTrackBadge = showTrackBadge,
+                        showHeaderThemeToggle = showHeaderThemeToggle,
+                        isDarkTheme = isDarkTheme,
                         audioMenuActive = audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
                         onCollapse = onCollapse,
+                        onToggleThemeMode = onToggleThemeMode,
                         onOpenLyrics = { showLyricsPanel = true },
                         onOpenQueue = { showQueueSheet = true },
                         onOpenMoreMenu = { audioMenuExpanded = true },
@@ -1253,6 +1396,32 @@ fun NowPlayingOverlay(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
+                if (showHeaderThemeToggle) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = topBarButtonBg,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable {
+                                echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
+                                onToggleThemeMode()
+                            }
+                            .testTag("now_playing_theme_toggle")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                contentDescription = if (isDarkTheme) "Switch to light theme" else "Switch to dark theme",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(6.dp))
+                }
 
                 // Lyrics button switches to integrated Lyrics view inside Now Playing
                 Surface(
@@ -1358,12 +1527,12 @@ fun NowPlayingOverlay(
 
                 if (isExpressiveLook) {
                     val buttonSize = (if (compactHeight) 48.dp else 62.dp) * safeControlScale
-                    val maxArtAllowed = minOf(maxWidth * 0.94f, (maxHeight - 170.dp).coerceAtLeast(130.dp))
-                    val minArtAllowed = if (compactHeight) 64.dp else 110.dp
+                    val maxArtAllowed = minOf(maxWidth * 0.98f, (maxHeight - 150.dp).coerceAtLeast(130.dp))
+                    val minArtAllowed = (if (compactHeight) 64.dp else 110.dp).coerceAtMost(maxArtAllowed)
                     val baseSquareSize = if (compactHeight) {
                         minOf(maxWidth * 0.72f, (maxHeight - 244.dp).coerceIn(72.dp, 180.dp))
                     } else {
-                        minOf(maxWidth * 0.90f, (maxHeight - 290.dp).coerceIn(190.dp, 326.dp))
+                        minOf(maxWidth * 0.78f, (maxHeight - 290.dp).coerceIn(190.dp, 316.dp))
                     }
                     val squareSize by animateDpAsState(
                         targetValue = (baseSquareSize * liveArtScale).coerceIn(minArtAllowed, maxArtAllowed),
@@ -1503,7 +1672,12 @@ fun NowPlayingOverlay(
                             )
                         }
 
-                        Spacer(Modifier.height(if (compactHeight) 4.dp else 12.dp))
+                        val safeTitleScale = titleScale.coerceIn(0.85f, 1.25f)
+                        val safeSpacing = elementSpacingDp.coerceIn(4f, 22f).dp
+                        val trackBadge = remember(song.mimeType, song.displayName, song.year, song.sizeBytes, showTrackBadge) {
+                            if (showTrackBadge) formatTrackMetaBadge(song) else null
+                        }
+                        Spacer(Modifier.height(if (compactHeight) 4.dp else safeSpacing))
 
                         Column(
                             modifier = Modifier
@@ -1519,8 +1693,8 @@ fun NowPlayingOverlay(
                                 fontFamily = PlayfairDisplayFontFamily,
                                 fontStyle = FontStyle.Italic,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = if (compactHeight) 26.sp else 40.sp,
-                                lineHeight = if (compactHeight) 30.sp else 44.sp,
+                                fontSize = ((if (compactHeight) 26f else 40f) * safeTitleScale).sp,
+                                lineHeight = ((if (compactHeight) 30f else 44f) * safeTitleScale).sp,
                                 color = expPillAccent,
                                 textAlign = resolvedTitleTextAlign,
                                 maxLines = 1,
@@ -1530,8 +1704,13 @@ fun NowPlayingOverlay(
                                     .testTag("expressive_title")
                             )
                             Spacer(Modifier.height(if (compactHeight) 1.dp else 2.dp))
+                            val expSubtitleLine = if (showAlbumName && song.album.isNotBlank()) {
+                                "${song.artist} • ${song.album}"
+                            } else {
+                                song.artist
+                            }
                             Text(
-                                text = song.artist,
+                                text = expSubtitleLine,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = Color.White.copy(alpha = 0.86f),
                                 textAlign = resolvedTitleTextAlign,
@@ -1539,9 +1718,17 @@ fun NowPlayingOverlay(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (!trackBadge.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                TrackMetaBadgeChip(
+                                    badgeText = trackBadge,
+                                    containerColor = Color.Black.copy(alpha = 0.28f),
+                                    contentColor = expPillAccent
+                                )
+                            }
                         }
 
-                        Spacer(Modifier.height(if (compactHeight) 4.dp else 12.dp))
+                        Spacer(Modifier.height(if (compactHeight) 4.dp else safeSpacing))
 
                         val blockOrder = remember(controlsPlacement, lyricsPlacement) {
                             orderedNowPlayingBlocks(controlsPlacement, lyricsPlacement)
@@ -1551,7 +1738,7 @@ fun NowPlayingOverlay(
                                 .fillMaxWidth()
                                 .staggeredSheetReveal(key = isExpanded to song.id, delayMs = 90L, reducedMotion = reducedMotion)
                                 .testTag("expressive_transport_grid"),
-                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else 10.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) 6.dp else safeSpacing)
                         ) {
                             blockOrder.forEach { block ->
                                 when (block) {
@@ -1573,12 +1760,12 @@ fun NowPlayingOverlay(
                         songTitle = song.title
                     ) || lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
                     val reservedVertical = (if (compactHeight) 182.dp else 224.dp) + if (showDefaultLyricPreview) 54.dp else 0.dp
-                    val maxArtAllowed = minOf(maxWidth * 0.96f, (maxHeight - 160.dp).coerceAtLeast(130.dp))
-                    val minArtAllowed = if (compactHeight) 64.dp else 110.dp
+                    val maxArtAllowed = minOf(maxWidth * 0.98f, (maxHeight - 150.dp).coerceAtLeast(130.dp))
+                    val minArtAllowed = (if (compactHeight) 64.dp else 110.dp).coerceAtMost(maxArtAllowed)
                     val baseArtSize = if (compactHeight) {
                         minOf(maxWidth * 0.80f, (maxHeight - reservedVertical).coerceIn(72.dp, 220.dp))
                     } else {
-                        minOf(maxWidth * 0.96f, (maxHeight - reservedVertical).coerceAtLeast(190.dp))
+                        minOf(maxWidth * 0.78f, (maxHeight - reservedVertical).coerceIn(190.dp, 324.dp))
                     }
                     val artSize by animateDpAsState(
                         targetValue = (baseArtSize * liveArtScale).coerceIn(minArtAllowed, maxArtAllowed),
@@ -1716,6 +1903,11 @@ fun NowPlayingOverlay(
                             )
                         }
 
+                        val safeTitleScale = titleScale.coerceIn(0.85f, 1.25f)
+                        val safeSpacing = elementSpacingDp.coerceIn(4f, 22f).dp
+                        val trackBadge = remember(song.mimeType, song.displayName, song.year, song.sizeBytes, showTrackBadge) {
+                            if (showTrackBadge) formatTrackMetaBadge(song) else null
+                        }
                         Spacer(Modifier.height(afterArtGap))
 
                         // Centered Song Title & Artist
@@ -1728,9 +1920,13 @@ fun NowPlayingOverlay(
                                 },
                             horizontalAlignment = resolvedTitleHorizAlign
                         ) {
+                            val baseDefaultTitleStyle = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall
                             Text(
                                 text = song.title,
-                                style = if (compactHeight) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                                style = baseDefaultTitleStyle.copy(
+                                    fontSize = baseDefaultTitleStyle.fontSize * safeTitleScale,
+                                    lineHeight = baseDefaultTitleStyle.lineHeight * safeTitleScale
+                                ),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 textAlign = resolvedTitleTextAlign,
@@ -1739,8 +1935,13 @@ fun NowPlayingOverlay(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
+                            val defSubtitleLine = if (showAlbumName && song.album.isNotBlank()) {
+                                "${song.artist} • ${song.album}"
+                            } else {
+                                song.artist
+                            }
                             Text(
-                                text = song.artist,
+                                text = defSubtitleLine,
                                 style = if (compactHeight) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
                                 color = Color.White.copy(alpha = 0.78f),
                                 textAlign = resolvedTitleTextAlign,
@@ -1748,9 +1949,17 @@ fun NowPlayingOverlay(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            if (!trackBadge.isNullOrBlank()) {
+                                Spacer(Modifier.height(5.dp))
+                                TrackMetaBadgeChip(
+                                    badgeText = trackBadge,
+                                    containerColor = NowPlayingControlSurface,
+                                    contentColor = Color.White.copy(alpha = 0.90f)
+                                )
+                            }
                         }
 
-                        Spacer(Modifier.height(beforeTransportGap))
+                        Spacer(Modifier.height(if (compactHeight) beforeTransportGap else safeSpacing))
 
                         val blockOrder = remember(controlsPlacement, lyricsPlacement) {
                             orderedNowPlayingBlocks(controlsPlacement, lyricsPlacement)
@@ -1759,7 +1968,7 @@ fun NowPlayingOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .staggeredSheetReveal(key = isExpanded to song.id, delayMs = 90L, reducedMotion = reducedMotion),
-                            verticalArrangement = Arrangement.spacedBy(afterTransportGap)
+                            verticalArrangement = Arrangement.spacedBy(if (compactHeight) afterTransportGap else safeSpacing)
                         ) {
                             blockOrder.forEach { block ->
                                 when (block) {
@@ -1938,6 +2147,7 @@ fun NowPlayingOverlay(
             onDismissRequest = { showCustomizeSheet = false },
             sheetState = customizeSheetState,
             containerColor = when {
+                isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
                 isExpressivePlusLook -> Color(0xFF18181C)
                 isExpressiveLook -> expMenuBg.copy(alpha = 1f)
                 else -> NowPlayingDockBackground
@@ -1960,7 +2170,7 @@ fun NowPlayingOverlay(
                         text = "Customize Art & Buttons",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = menuTextColor
                     )
                     TextButton(
                         onClick = {
@@ -1973,6 +2183,41 @@ fun NowPlayingOverlay(
                     }
                 }
 
+                // Player Look 2x2 selector inside Customize sheet as well
+                Text(
+                    text = "Player Look",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = menuMutedTextColor
+                )
+                ExpressiveLookSelectorGrid(
+                    selectedLook = nowPlayingLook,
+                    onSelect = onNowPlayingLookChange,
+                    testTagProvider = { look -> "np_customize_look_${look.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
+                )
+
+                Text(
+                    text = "Color Accent Palette",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = menuMutedTextColor
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingAccentMode.entries,
+                    selectedItem = nowPlayingAccentMode,
+                    labelProvider = { it.label },
+                    onSelect = onNowPlayingAccentModeChange,
+                    testTagProvider = { am -> "np_menu_accent_${am.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
+                )
+
+                HorizontalDivider(color = menuDividerColor)
+
                 // Album Art Size
                 Column {
                     Row(
@@ -1984,14 +2229,14 @@ fun NowPlayingOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.ZoomOutMap,
                                 contentDescription = "Album art size",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = menuMutedTextColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Album Art Size",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
+                                color = menuTextColor
                             )
                         }
                         Text(
@@ -2004,20 +2249,20 @@ fun NowPlayingOverlay(
                     Text(
                         text = "Tip: Pinch the album artwork directly to resize",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f)
+                        color = menuMutedTextColor
                     )
                     Slider(
-                        value = liveArtScale,
+                        value = liveArtScale.coerceIn(0.55f, 1.30f),
                         onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.15f)
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
                             liveArtScale = stepped
                             onAlbumArtScaleChange(stepped)
                         },
-                        valueRange = 0.55f..1.15f,
+                        valueRange = 0.55f..1.30f,
                         colors = SliderDefaults.colors(
                             thumbColor = menuAccentColor,
                             activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                            inactiveTrackColor = menuUnselectedBg
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2025,12 +2270,12 @@ fun NowPlayingOverlay(
                     )
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                HorizontalDivider(color = menuDividerColor)
 
                 Text(
                     text = "Controls Position",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = menuMutedTextColor
                 )
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsPlacement.entries,
@@ -2040,14 +2285,14 @@ fun NowPlayingOverlay(
                     testTagProvider = { p -> "np_menu_placement_${p.name.lowercase()}" },
                     selectedContainerColor = menuAccentColor,
                     selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unselectedContentColor = Color.White
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
                 )
 
                 Text(
                     text = "Horizontal Alignment",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = menuMutedTextColor
                 )
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsAlignment.entries,
@@ -2057,22 +2302,22 @@ fun NowPlayingOverlay(
                     testTagProvider = { a -> "np_menu_align_${a.name.lowercase()}" },
                     selectedContainerColor = menuAccentColor,
                     selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unselectedContentColor = Color.White
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.SwapHoriz,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.78f),
+                        tint = menuMutedTextColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "Button Order",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.78f)
+                        color = menuMutedTextColor
                     )
                 }
                 ExpressiveConnectedButtonGroup(
@@ -2089,24 +2334,24 @@ fun NowPlayingOverlay(
                     testTagProvider = { o -> "np_menu_order_${o.name.lowercase()}" },
                     selectedContainerColor = menuAccentColor,
                     selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unselectedContentColor = Color.White
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
                 )
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                HorizontalDivider(color = menuDividerColor)
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Rounded.Lyrics,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.78f),
+                        tint = menuMutedTextColor,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = "Lyrics Preview Position",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.78f)
+                        color = menuMutedTextColor
                     )
                 }
                 ExpressiveConnectedButtonGroup(
@@ -2117,14 +2362,14 @@ fun NowPlayingOverlay(
                     testTagProvider = { lp -> "np_menu_lyrics_placement_${lp.name.lowercase()}" },
                     selectedContainerColor = menuAccentColor,
                     selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unselectedContentColor = Color.White
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
                 )
 
                 Text(
                     text = "Lyrics Preview Alignment",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = menuMutedTextColor
                 )
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsAlignment.entries,
@@ -2134,11 +2379,11 @@ fun NowPlayingOverlay(
                     testTagProvider = { la -> "np_menu_lyrics_align_${la.name.lowercase()}" },
                     selectedContainerColor = menuAccentColor,
                     selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unselectedContentColor = Color.White
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
                 )
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                HorizontalDivider(color = menuDividerColor)
 
                 val transparencyPct = ((1f - controlsAlpha.coerceIn(0.15f, 1.0f)) * 100f).roundToInt()
                 Column {
@@ -2151,14 +2396,14 @@ fun NowPlayingOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.Visibility,
                                 contentDescription = "Button transparency",
-                                tint = Color.White.copy(alpha = 0.85f),
+                                tint = menuMutedTextColor,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Button Transparency",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
+                                color = menuTextColor
                             )
                         }
                         Text(
@@ -2178,7 +2423,7 @@ fun NowPlayingOverlay(
                         colors = SliderDefaults.colors(
                             thumbColor = menuAccentColor,
                             activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                            inactiveTrackColor = menuUnselectedBg
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2196,7 +2441,7 @@ fun NowPlayingOverlay(
                         Text(
                             text = "Control Button Size",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+                            color = menuTextColor
                         )
                         Text(
                             text = "${(controlScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()}%",
@@ -2215,7 +2460,7 @@ fun NowPlayingOverlay(
                         colors = SliderDefaults.colors(
                             thumbColor = menuAccentColor,
                             activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                            inactiveTrackColor = menuUnselectedBg
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2223,7 +2468,118 @@ fun NowPlayingOverlay(
                     )
                 }
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                // Card Corner Radius slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Card Corner Radius",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${cardCornerRadiusDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = cardCornerRadiusDp.coerceIn(8f, 32f),
+                        onValueChange = { raw ->
+                            val snapped = (raw / 2f).roundToInt() * 2f
+                            onCardCornerRadiusDpChange(snapped.coerceIn(8f, 32f))
+                        },
+                        valueRange = 8f..32f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_card_radius_slider")
+                    )
+                }
+
+                // Element Spacing slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Element Spacing",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${elementSpacingDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = elementSpacingDp.coerceIn(4f, 22f),
+                        onValueChange = { raw ->
+                            val snapped = (raw / 2f).roundToInt() * 2f
+                            onElementSpacingDpChange(snapped.coerceIn(4f, 22f))
+                        },
+                        valueRange = 4f..22f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_spacing_slider")
+                    )
+                }
+
+                // Title Size Scale slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Title Size",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${(titleScale.coerceIn(0.85f, 1.25f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = titleScale.coerceIn(0.85f, 1.25f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
+                            onTitleScaleChange(stepped)
+                        },
+                        valueRange = 0.85f..1.25f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_title_scale_slider")
+                    )
+                }
+
+                HorizontalDivider(color = menuDividerColor)
 
                 // Artwork Corner Radius slider
                 Column {
@@ -2235,7 +2591,7 @@ fun NowPlayingOverlay(
                         Text(
                             text = "Artwork Corner Radius",
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
+                            color = menuTextColor
                         )
                         Text(
                             text = "${artCornerRadiusDp.roundToInt()} dp",
@@ -2254,7 +2610,7 @@ fun NowPlayingOverlay(
                         colors = SliderDefaults.colors(
                             thumbColor = menuAccentColor,
                             activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                            inactiveTrackColor = menuUnselectedBg
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -2265,7 +2621,7 @@ fun NowPlayingOverlay(
                 Text(
                     text = "Title Alignment",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = menuMutedTextColor
                 )
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsAlignment.entries,
@@ -2275,14 +2631,14 @@ fun NowPlayingOverlay(
                     testTagProvider = { ta -> "np_menu_title_align_${ta.name.lowercase()}" },
                     selectedContainerColor = menuAccentColor,
                     selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unselectedContentColor = Color.White
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
                 )
 
                 Text(
                     text = "Seek Bar Style",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = menuMutedTextColor
                 )
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingSeekBarStyle.entries,
@@ -2292,18 +2648,55 @@ fun NowPlayingOverlay(
                     testTagProvider = { sb -> "np_menu_seek_style_${sb.name.lowercase()}" },
                     selectedContainerColor = menuAccentColor,
                     selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = Color.White.copy(alpha = 0.14f),
-                    unselectedContentColor = Color.White
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
                 )
 
-                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+                HorizontalDivider(color = menuDividerColor)
 
                 // Toggle switches for every Now Playing element
+                CustomizeSwitchRow(
+                    label = "Chunky Card Progress Bar",
+                    checked = cardStyleFullWidthSeekBar,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_card_seek_bar",
+                    onCheckedChange = onCardStyleFullWidthSeekBarChange
+                )
+                CustomizeSwitchRow(
+                    label = "Show Album Name",
+                    checked = showAlbumName,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_album_name",
+                    onCheckedChange = onShowAlbumNameChange
+                )
+                CustomizeSwitchRow(
+                    label = "Show Format & Size Badge",
+                    checked = showTrackBadge,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_track_badge",
+                    onCheckedChange = onShowTrackBadgeChange
+                )
+                CustomizeSwitchRow(
+                    label = "Show Header Theme Toggle",
+                    checked = showHeaderThemeToggle,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_header_theme",
+                    onCheckedChange = onShowHeaderThemeToggleChange
+                )
                 CustomizeSwitchRow(
                     label = "Artwork Shadow",
                     checked = showArtShadow,
                     accentColor = menuAccentColor,
                     onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
                     testTag = "np_toggle_art_shadow",
                     onCheckedChange = onShowArtShadowChange
                 )
@@ -2312,6 +2705,7 @@ fun NowPlayingOverlay(
                     checked = showSeekTimes,
                     accentColor = menuAccentColor,
                     onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
                     testTag = "np_toggle_seek_times",
                     onCheckedChange = onShowSeekTimesChange
                 )
@@ -2320,6 +2714,7 @@ fun NowPlayingOverlay(
                     checked = showLyricsPreview,
                     accentColor = menuAccentColor,
                     onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
                     testTag = "np_toggle_lyrics_preview",
                     onCheckedChange = onShowLyricsPreviewChange
                 )
@@ -2328,6 +2723,7 @@ fun NowPlayingOverlay(
                     checked = showBottomDock,
                     accentColor = menuAccentColor,
                     onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
                     testTag = "np_toggle_bottom_dock",
                     onCheckedChange = onShowBottomDockChange
                 )
@@ -2336,6 +2732,7 @@ fun NowPlayingOverlay(
                     checked = showAmbientGlow,
                     accentColor = menuAccentColor,
                     onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
                     testTag = "np_toggle_ambient_glow",
                     onCheckedChange = onShowAmbientGlowChange
                 )
@@ -2344,6 +2741,7 @@ fun NowPlayingOverlay(
                     checked = ambientArtworkMotion,
                     accentColor = menuAccentColor,
                     onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
                     testTag = "np_toggle_floating_artwork",
                     onCheckedChange = onAmbientArtworkMotionChange
                 )
@@ -2448,7 +2846,7 @@ internal fun Modifier.pinchToResizeArtwork(
                 val zoom = event.calculateZoom()
                 if (zoom != 1f) {
                     didPinch = true
-                    latestScale = (latestScale * zoom).coerceIn(0.55f, 1.15f)
+                    latestScale = (latestScale * zoom).coerceIn(0.55f, 1.30f)
                     onScaleChange(latestScale)
                     event.changes.forEach { if (it.pressed) it.consume() }
                 }
@@ -2456,7 +2854,7 @@ internal fun Modifier.pinchToResizeArtwork(
         } while (event.changes.any { it.pressed })
 
         if (didPinch) {
-            val snapped = ((latestScale * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.15f)
+            val snapped = ((latestScale * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
             onScaleChange(snapped)
             onScaleCommit(snapped)
         }
@@ -3594,6 +3992,7 @@ private fun CustomizeSwitchRow(
     accentColor: Color,
     onAccentColor: Color,
     testTag: String,
+    labelColor: Color = Color.White,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -3604,7 +4003,7 @@ private fun CustomizeSwitchRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White,
+            color = labelColor,
             modifier = Modifier.weight(1f)
         )
         Switch(
@@ -3613,8 +4012,8 @@ private fun CustomizeSwitchRow(
             colors = SwitchDefaults.colors(
                 checkedThumbColor = onAccentColor,
                 checkedTrackColor = accentColor,
-                uncheckedThumbColor = Color.White.copy(alpha = 0.85f),
-                uncheckedTrackColor = Color.White.copy(alpha = 0.18f)
+                uncheckedThumbColor = labelColor.copy(alpha = 0.72f),
+                uncheckedTrackColor = labelColor.copy(alpha = 0.16f)
             ),
             modifier = Modifier.testTag(testTag)
         )

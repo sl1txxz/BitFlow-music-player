@@ -111,6 +111,8 @@ import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SmartCollectionType
+import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.SonoraTheme
@@ -296,6 +298,17 @@ fun SonoraApp(viewModel: MusicViewModel) {
             cardOpacity = uiState.customBackgroundCardOpacity,
             applyToNowPlaying = uiState.customBackgroundApplyToNowPlaying
         )
+    }
+
+    val isDarkTheme = when (uiState.themeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val onToggleThemeMode = remember(isDarkTheme) {
+        {
+            viewModel.setThemeMode(if (isDarkTheme) AppThemeMode.LIGHT else AppThemeMode.DARK)
+        }
     }
 
     SonoraTheme(
@@ -909,6 +922,24 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onSeekBarStyleChange = viewModel::setSeekBarStyle,
                     controlScale = uiState.controlScale,
                     onControlScaleChange = viewModel::setControlScale,
+                    cardCornerRadiusDp = uiState.cardCornerRadiusDp,
+                    onCardCornerRadiusDpChange = viewModel::setCardCornerRadiusDp,
+                    elementSpacingDp = uiState.elementSpacingDp,
+                    onElementSpacingDpChange = viewModel::setElementSpacingDp,
+                    titleScale = uiState.titleScale,
+                    onTitleScaleChange = viewModel::setTitleScale,
+                    showAlbumName = uiState.showAlbumName,
+                    onShowAlbumNameChange = viewModel::setShowAlbumName,
+                    showTrackBadge = uiState.showTrackBadge,
+                    onShowTrackBadgeChange = viewModel::setShowTrackBadge,
+                    showHeaderThemeToggle = uiState.showHeaderThemeToggle,
+                    onShowHeaderThemeToggleChange = viewModel::setShowHeaderThemeToggle,
+                    nowPlayingAccentMode = uiState.nowPlayingAccentMode,
+                    onNowPlayingAccentModeChange = viewModel::setNowPlayingAccentMode,
+                    cardStyleFullWidthSeekBar = uiState.cardStyleFullWidthSeekBar,
+                    onCardStyleFullWidthSeekBarChange = viewModel::setCardStyleFullWidthSeekBar,
+                    isDarkTheme = isDarkTheme,
+                    onToggleThemeMode = onToggleThemeMode,
                     onResetLayoutCustomization = viewModel::resetNowPlayingCustomization,
                     onCollapse = collapseNowPlaying,
                     onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
@@ -968,6 +999,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onHapticStrengthChange = viewModel::setHapticStrength,
                     onSeekBarStyleChange = viewModel::setSeekBarStyle,
                     onControlScaleChange = viewModel::setControlScale,
+                    onCardCornerRadiusDpChange = viewModel::setCardCornerRadiusDp,
+                    onElementSpacingDpChange = viewModel::setElementSpacingDp,
+                    onTitleScaleChange = viewModel::setTitleScale,
+                    onShowAlbumNameChange = viewModel::setShowAlbumName,
+                    onShowTrackBadgeChange = viewModel::setShowTrackBadge,
+                    onShowHeaderThemeToggleChange = viewModel::setShowHeaderThemeToggle,
+                    onNowPlayingAccentModeChange = viewModel::setNowPlayingAccentMode,
+                    onCardStyleFullWidthSeekBarChange = viewModel::setCardStyleFullWidthSeekBar,
                     onPickCustomBackground = launchBackgroundPicker,
                     onClearCustomBackground = viewModel::clearCustomBackground,
                     onCustomBackgroundBlurChange = viewModel::setCustomBackgroundBlur,

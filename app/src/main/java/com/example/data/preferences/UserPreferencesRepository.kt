@@ -17,6 +17,7 @@ import com.example.data.model.SortOrder
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -102,11 +103,19 @@ data class UserPreferences(
     val ambientArtworkMotion: Boolean = true,
     val animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
     val hapticsEnabled: Boolean = true,
-    val hapticStrength: HapticStrength = HapticStrength.MEDIUM
+    val hapticStrength: HapticStrength = HapticStrength.MEDIUM,
+    val cardCornerRadiusDp: Float = 22f,
+    val elementSpacingDp: Float = 10f,
+    val titleScale: Float = 1.0f,
+    val showAlbumName: Boolean = false,
+    val showTrackBadge: Boolean = false,
+    val showHeaderThemeToggle: Boolean = true,
+    val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
+    val cardStyleFullWidthSeekBar: Boolean = true
 )
 
 object SettingsBackupCodec {
-    private const val BACKUP_FORMAT_VERSION = 3
+    private const val BACKUP_FORMAT_VERSION = 4
 
     fun exportToJson(prefs: UserPreferences): String {
         return JSONObject().apply {
@@ -148,6 +157,14 @@ object SettingsBackupCodec {
             put("animationIntensity", prefs.animationIntensity.name)
             put("hapticsEnabled", prefs.hapticsEnabled)
             put("hapticStrength", prefs.hapticStrength.name)
+            put("cardCornerRadiusDp", prefs.cardCornerRadiusDp.toDouble())
+            put("elementSpacingDp", prefs.elementSpacingDp.toDouble())
+            put("titleScale", prefs.titleScale.toDouble())
+            put("showAlbumName", prefs.showAlbumName)
+            put("showTrackBadge", prefs.showTrackBadge)
+            put("showHeaderThemeToggle", prefs.showHeaderThemeToggle)
+            put("nowPlayingAccentMode", prefs.nowPlayingAccentMode.name)
+            put("cardStyleFullWidthSeekBar", prefs.cardStyleFullWidthSeekBar)
         }.toString(2)
     }
 
@@ -168,7 +185,7 @@ object SettingsBackupCodec {
             nowPlayingLook = parseEnum(obj.optString("nowPlayingLook"), NowPlayingLook.DEFAULT),
             preferredLyricsSource = parseEnum(obj.optString("preferredLyricsSource"), LyricsSource.AUTO),
             autoFetchLyrics = obj.optBoolean("autoFetchLyrics", true),
-            albumArtScale = obj.optDouble("albumArtScale", 1.0).toFloat().coerceIn(0.55f, 1.25f),
+            albumArtScale = obj.optDouble("albumArtScale", 1.0).toFloat().coerceIn(0.55f, 1.30f),
             controlsPlacement = parseEnum(
                 obj.optString("controlsPlacement"),
                 NowPlayingControlsPlacement.BELOW_SEEK_BAR
@@ -213,7 +230,15 @@ object SettingsBackupCodec {
             ambientArtworkMotion = obj.optBoolean("ambientArtworkMotion", true),
             animationIntensity = parseEnum(obj.optString("animationIntensity"), AnimationIntensity.BALANCED),
             hapticsEnabled = obj.optBoolean("hapticsEnabled", true),
-            hapticStrength = parseEnum(obj.optString("hapticStrength"), HapticStrength.MEDIUM)
+            hapticStrength = parseEnum(obj.optString("hapticStrength"), HapticStrength.MEDIUM),
+            cardCornerRadiusDp = obj.optDouble("cardCornerRadiusDp", 22.0).toFloat().coerceIn(8f, 32f),
+            elementSpacingDp = obj.optDouble("elementSpacingDp", 10.0).toFloat().coerceIn(4f, 22f),
+            titleScale = obj.optDouble("titleScale", 1.0).toFloat().coerceIn(0.85f, 1.25f),
+            showAlbumName = obj.optBoolean("showAlbumName", false),
+            showTrackBadge = obj.optBoolean("showTrackBadge", false),
+            showHeaderThemeToggle = obj.optBoolean("showHeaderThemeToggle", true),
+            nowPlayingAccentMode = parseEnum(obj.optString("nowPlayingAccentMode"), NowPlayingAccentMode.ALBUM_ART),
+            cardStyleFullWidthSeekBar = obj.optBoolean("cardStyleFullWidthSeekBar", true)
         )
     }
 
@@ -264,6 +289,14 @@ class UserPreferencesRepository(private val context: Context) {
         val ANIMATION_INTENSITY = stringPreferencesKey("animation_intensity")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val HAPTIC_STRENGTH = stringPreferencesKey("haptic_strength")
+        val CARD_CORNER_RADIUS_DP = floatPreferencesKey("card_corner_radius_dp")
+        val ELEMENT_SPACING_DP = floatPreferencesKey("element_spacing_dp")
+        val TITLE_SCALE = floatPreferencesKey("title_scale")
+        val SHOW_ALBUM_NAME = booleanPreferencesKey("show_album_name")
+        val SHOW_TRACK_BADGE = booleanPreferencesKey("show_track_badge")
+        val SHOW_HEADER_THEME_TOGGLE = booleanPreferencesKey("show_header_theme_toggle")
+        val NOW_PLAYING_ACCENT_MODE = stringPreferencesKey("now_playing_accent_mode")
+        val CARD_STYLE_FULL_WIDTH_SEEK_BAR = booleanPreferencesKey("card_style_full_width_seek_bar")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -286,7 +319,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setNowPlayingLook(value: NowPlayingLook) = edit { it[Keys.NOW_PLAYING_LOOK] = value.name }
     suspend fun setPreferredLyricsSource(value: LyricsSource) = edit { it[Keys.PREFERRED_LYRICS_SOURCE] = value.name }
     suspend fun setAutoFetchLyrics(value: Boolean) = edit { it[Keys.AUTO_FETCH_LYRICS] = value }
-    suspend fun setAlbumArtScale(value: Float) = edit { it[Keys.ALBUM_ART_SCALE] = value.coerceIn(0.55f, 1.25f) }
+    suspend fun setAlbumArtScale(value: Float) = edit { it[Keys.ALBUM_ART_SCALE] = value.coerceIn(0.55f, 1.30f) }
     suspend fun setControlsPlacement(value: NowPlayingControlsPlacement) = edit { it[Keys.CONTROLS_PLACEMENT] = value.name }
     suspend fun setControlsAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.CONTROLS_ALIGNMENT] = value.name }
     suspend fun setButtonOrder(value: NowPlayingButtonOrder) = edit { it[Keys.BUTTON_ORDER] = value.name }
@@ -314,6 +347,14 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAnimationIntensity(value: AnimationIntensity) = edit { it[Keys.ANIMATION_INTENSITY] = value.name }
     suspend fun setHapticsEnabled(value: Boolean) = edit { it[Keys.HAPTICS_ENABLED] = value }
     suspend fun setHapticStrength(value: HapticStrength) = edit { it[Keys.HAPTIC_STRENGTH] = value.name }
+    suspend fun setCardCornerRadiusDp(value: Float) = edit { it[Keys.CARD_CORNER_RADIUS_DP] = value.coerceIn(8f, 32f) }
+    suspend fun setElementSpacingDp(value: Float) = edit { it[Keys.ELEMENT_SPACING_DP] = value.coerceIn(4f, 22f) }
+    suspend fun setTitleScale(value: Float) = edit { it[Keys.TITLE_SCALE] = value.coerceIn(0.85f, 1.25f) }
+    suspend fun setShowAlbumName(value: Boolean) = edit { it[Keys.SHOW_ALBUM_NAME] = value }
+    suspend fun setShowTrackBadge(value: Boolean) = edit { it[Keys.SHOW_TRACK_BADGE] = value }
+    suspend fun setShowHeaderThemeToggle(value: Boolean) = edit { it[Keys.SHOW_HEADER_THEME_TOGGLE] = value }
+    suspend fun setNowPlayingAccentMode(value: NowPlayingAccentMode) = edit { it[Keys.NOW_PLAYING_ACCENT_MODE] = value.name }
+    suspend fun setCardStyleFullWidthSeekBar(value: Boolean) = edit { it[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = value }
 
     suspend fun restorePreferences(snapshot: UserPreferences) {
         edit { prefs ->
@@ -328,7 +369,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.NOW_PLAYING_LOOK] = snapshot.nowPlayingLook.name
             prefs[Keys.PREFERRED_LYRICS_SOURCE] = snapshot.preferredLyricsSource.name
             prefs[Keys.AUTO_FETCH_LYRICS] = snapshot.autoFetchLyrics
-            prefs[Keys.ALBUM_ART_SCALE] = snapshot.albumArtScale.coerceIn(0.55f, 1.25f)
+            prefs[Keys.ALBUM_ART_SCALE] = snapshot.albumArtScale.coerceIn(0.55f, 1.30f)
             prefs[Keys.CONTROLS_PLACEMENT] = snapshot.controlsPlacement.name
             prefs[Keys.CONTROLS_ALIGNMENT] = snapshot.controlsAlignment.name
             prefs[Keys.BUTTON_ORDER] = snapshot.buttonOrder.name
@@ -353,6 +394,14 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.ANIMATION_INTENSITY] = snapshot.animationIntensity.name
             prefs[Keys.HAPTICS_ENABLED] = snapshot.hapticsEnabled
             prefs[Keys.HAPTIC_STRENGTH] = snapshot.hapticStrength.name
+            prefs[Keys.CARD_CORNER_RADIUS_DP] = snapshot.cardCornerRadiusDp.coerceIn(8f, 32f)
+            prefs[Keys.ELEMENT_SPACING_DP] = snapshot.elementSpacingDp.coerceIn(4f, 22f)
+            prefs[Keys.TITLE_SCALE] = snapshot.titleScale.coerceIn(0.85f, 1.25f)
+            prefs[Keys.SHOW_ALBUM_NAME] = snapshot.showAlbumName
+            prefs[Keys.SHOW_TRACK_BADGE] = snapshot.showTrackBadge
+            prefs[Keys.SHOW_HEADER_THEME_TOGGLE] = snapshot.showHeaderThemeToggle
+            prefs[Keys.NOW_PLAYING_ACCENT_MODE] = snapshot.nowPlayingAccentMode.name
+            prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = snapshot.cardStyleFullWidthSeekBar
         }
     }
 
@@ -374,7 +423,7 @@ class UserPreferencesRepository(private val context: Context) {
             nowPlayingLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT),
             preferredLyricsSource = parseEnum(prefs[Keys.PREFERRED_LYRICS_SOURCE], LyricsSource.AUTO),
             autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
-            albumArtScale = prefs[Keys.ALBUM_ART_SCALE] ?: 1.0f,
+            albumArtScale = (prefs[Keys.ALBUM_ART_SCALE] ?: 1.0f).coerceIn(0.55f, 1.30f),
             controlsPlacement = parseEnum(
                 prefs[Keys.CONTROLS_PLACEMENT],
                 NowPlayingControlsPlacement.BELOW_SEEK_BAR
@@ -420,7 +469,15 @@ class UserPreferencesRepository(private val context: Context) {
             ambientArtworkMotion = prefs[Keys.AMBIENT_ARTWORK_MOTION] ?: true,
             animationIntensity = parseEnum(prefs[Keys.ANIMATION_INTENSITY], AnimationIntensity.BALANCED),
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
-            hapticStrength = parseEnum(prefs[Keys.HAPTIC_STRENGTH], HapticStrength.MEDIUM)
+            hapticStrength = parseEnum(prefs[Keys.HAPTIC_STRENGTH], HapticStrength.MEDIUM),
+            cardCornerRadiusDp = (prefs[Keys.CARD_CORNER_RADIUS_DP] ?: 22f).coerceIn(8f, 32f),
+            elementSpacingDp = (prefs[Keys.ELEMENT_SPACING_DP] ?: 10f).coerceIn(4f, 22f),
+            titleScale = (prefs[Keys.TITLE_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+            showAlbumName = prefs[Keys.SHOW_ALBUM_NAME] ?: false,
+            showTrackBadge = prefs[Keys.SHOW_TRACK_BADGE] ?: false,
+            showHeaderThemeToggle = prefs[Keys.SHOW_HEADER_THEME_TOGGLE] ?: true,
+            nowPlayingAccentMode = parseEnum(prefs[Keys.NOW_PLAYING_ACCENT_MODE], NowPlayingAccentMode.ALBUM_ART),
+            cardStyleFullWidthSeekBar = prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] ?: true
         )
     }
 

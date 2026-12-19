@@ -432,7 +432,14 @@ enum class AppThemeMode(val label: String) {
 enum class NowPlayingLook(val label: String) {
     DEFAULT("Default"),
     EXPRESSIVE("Expressive"),
-    EXPRESSIVE_PLUS("Expressive+")
+    EXPRESSIVE_PLUS("Expressive+"),
+    CARD_STYLE("Card Style")
+}
+
+enum class NowPlayingAccentMode(val label: String) {
+    ALBUM_ART("Album Art"),
+    THEME("App Theme"),
+    OCEAN_TEAL("Ocean Teal")
 }
 
 @Composable
@@ -715,9 +722,14 @@ data class ExpressiveNowPlayingPalette(
 
 fun buildExpressiveNowPlayingPalette(
     albumArtPalette: AlbumArtPalette?,
-    fallbackColorScheme: ColorScheme
+    fallbackColorScheme: ColorScheme,
+    accentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART
 ): ExpressiveNowPlayingPalette {
-    val baseColor = albumArtPalette?.vibrant ?: fallbackColorScheme.primary
+    val baseColor = when (accentMode) {
+        NowPlayingAccentMode.ALBUM_ART -> albumArtPalette?.vibrant ?: fallbackColorScheme.primary
+        NowPlayingAccentMode.THEME -> fallbackColorScheme.primary
+        NowPlayingAccentMode.OCEAN_TEAL -> Color(0xFF0E8A96)
+    }
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(
         android.graphics.Color.rgb(
