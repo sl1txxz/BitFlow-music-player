@@ -682,9 +682,9 @@ fun NowPlayingOverlay(
         }
     }
 
-    var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.30f)) }
+    var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.50f)) }
     LaunchedEffect(albumArtScale) {
-        liveArtScale = albumArtScale.coerceIn(0.55f, 1.30f)
+        liveArtScale = albumArtScale.coerceIn(0.55f, 1.50f)
     }
 
     var extractedTint by remember(song.id) { mutableStateOf(NowPlayingBerryBase) }
@@ -904,7 +904,9 @@ fun NowPlayingOverlay(
             showVolumeSlider = showVolumeSlider,
             showBottomDock = showBottomDock,
             lyricsTextScale = lyricsTextScale,
-            playPauseArtZoom = playPauseArtZoom
+            playPauseArtZoom = playPauseArtZoom,
+            showLyricsPreview = showLyricsPreview,
+            lyricsAlignment = lyricsAlignment
         )
     } else {
     Box(
@@ -2390,13 +2392,13 @@ fun NowPlayingOverlay(
                         color = menuMutedTextColor
                     )
                     Slider(
-                        value = liveArtScale.coerceIn(0.55f, 1.30f),
+                        value = liveArtScale.coerceIn(0.55f, 1.50f),
                         onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
                             liveArtScale = stepped
                             onAlbumArtScaleChange(stepped)
                         },
-                        valueRange = 0.55f..1.30f,
+                        valueRange = 0.55f..1.50f,
                         colors = SliderDefaults.colors(
                             thumbColor = menuAccentColor,
                             activeTrackColor = menuAccentColor,
@@ -3102,7 +3104,7 @@ internal fun Modifier.pinchToResizeArtwork(
                 val zoom = event.calculateZoom()
                 if (zoom != 1f) {
                     didPinch = true
-                    latestScale = (latestScale * zoom).coerceIn(0.55f, 1.30f)
+                    latestScale = (latestScale * zoom).coerceIn(0.55f, 1.50f)
                     onScaleChange(latestScale)
                     event.changes.forEach { if (it.pressed) it.consume() }
                 }
@@ -3110,7 +3112,7 @@ internal fun Modifier.pinchToResizeArtwork(
         } while (event.changes.any { it.pressed })
 
         if (didPinch) {
-            val snapped = ((latestScale * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
+            val snapped = ((latestScale * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
             onScaleChange(snapped)
             onScaleCommit(snapped)
         }

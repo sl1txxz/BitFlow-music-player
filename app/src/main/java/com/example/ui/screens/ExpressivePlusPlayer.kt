@@ -160,7 +160,7 @@ internal fun ExpressivePlusNowPlayingContent(
     val context = LocalContext.current
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInPlayer = customBg.isActive && customBg.applyToNowPlaying
-    val normalizedScale = liveArtScale.coerceIn(0.55f, 1.30f)
+    val normalizedScale = liveArtScale.coerceIn(0.55f, 1.50f)
     val safeAlpha = controlsAlpha.coerceIn(0.15f, 1.0f)
     val safeControlScale = controlScale.coerceIn(0.85f, 1.15f)
     val safeTitleScale = titleScale.coerceIn(0.85f, 1.25f)

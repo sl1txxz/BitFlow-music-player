@@ -219,7 +219,7 @@ object SettingsBackupCodec {
             nowPlayingLook = parseEnum(obj.optString("nowPlayingLook"), NowPlayingLook.DEFAULT),
             preferredLyricsSource = parseEnum(obj.optString("preferredLyricsSource"), LyricsSource.AUTO),
             autoFetchLyrics = obj.optBoolean("autoFetchLyrics", true),
-            albumArtScale = obj.optDouble("albumArtScale", 1.0).toFloat().coerceIn(0.55f, 1.30f),
+            albumArtScale = obj.optDouble("albumArtScale", 1.0).toFloat().coerceIn(0.55f, 1.50f),
             controlsPlacement = parseEnum(
                 obj.optString("controlsPlacement"),
                 NowPlayingControlsPlacement.BELOW_SEEK_BAR
@@ -373,7 +373,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setNowPlayingLook(value: NowPlayingLook) = edit { it[Keys.NOW_PLAYING_LOOK] = value.name }
     suspend fun setPreferredLyricsSource(value: LyricsSource) = edit { it[Keys.PREFERRED_LYRICS_SOURCE] = value.name }
     suspend fun setAutoFetchLyrics(value: Boolean) = edit { it[Keys.AUTO_FETCH_LYRICS] = value }
-    suspend fun setAlbumArtScale(value: Float) = edit { it[Keys.ALBUM_ART_SCALE] = value.coerceIn(0.55f, 1.30f) }
+    suspend fun setAlbumArtScale(value: Float) = edit { it[Keys.ALBUM_ART_SCALE] = value.coerceIn(0.55f, 1.50f) }
     suspend fun setControlsPlacement(value: NowPlayingControlsPlacement) = edit { it[Keys.CONTROLS_PLACEMENT] = value.name }
     suspend fun setControlsAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.CONTROLS_ALIGNMENT] = value.name }
     suspend fun setButtonOrder(value: NowPlayingButtonOrder) = edit { it[Keys.BUTTON_ORDER] = value.name }
@@ -435,7 +435,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.NOW_PLAYING_LOOK] = snapshot.nowPlayingLook.name
             prefs[Keys.PREFERRED_LYRICS_SOURCE] = snapshot.preferredLyricsSource.name
             prefs[Keys.AUTO_FETCH_LYRICS] = snapshot.autoFetchLyrics
-            prefs[Keys.ALBUM_ART_SCALE] = snapshot.albumArtScale.coerceIn(0.55f, 1.30f)
+            prefs[Keys.ALBUM_ART_SCALE] = snapshot.albumArtScale.coerceIn(0.55f, 1.50f)
             prefs[Keys.CONTROLS_PLACEMENT] = snapshot.controlsPlacement.name
             prefs[Keys.CONTROLS_ALIGNMENT] = snapshot.controlsAlignment.name
             prefs[Keys.BUTTON_ORDER] = snapshot.buttonOrder.name
@@ -499,7 +499,7 @@ class UserPreferencesRepository(private val context: Context) {
             nowPlayingLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT),
             preferredLyricsSource = parseEnum(prefs[Keys.PREFERRED_LYRICS_SOURCE], LyricsSource.AUTO),
             autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
-            albumArtScale = (prefs[Keys.ALBUM_ART_SCALE] ?: 1.0f).coerceIn(0.55f, 1.30f),
+            albumArtScale = (prefs[Keys.ALBUM_ART_SCALE] ?: 1.0f).coerceIn(0.55f, 1.50f),
             controlsPlacement = parseEnum(
                 prefs[Keys.CONTROLS_PLACEMENT],
                 NowPlayingControlsPlacement.BELOW_SEEK_BAR

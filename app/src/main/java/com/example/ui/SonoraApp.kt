@@ -1042,7 +1042,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         showVolumeSlider = uiState.showVolumeSlider,
                         showBottomDock = uiState.showBottomDock,
                         lyricsTextScale = uiState.lyricsTextScale,
-                        playPauseArtZoom = uiState.playPauseArtZoom
+                        playPauseArtZoom = uiState.playPauseArtZoom,
+                        showLyricsPreview = uiState.showLyricsPreview,
+                        lyricsAlignment = uiState.lyricsAlignment
                     )
                 } else {
                     NowPlayingOverlay(
@@ -1181,6 +1183,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onShowVolumeSliderChange = viewModel::setShowVolumeSlider,
                     showBottomDock = uiState.showBottomDock,
                     onShowBottomDockChange = viewModel::setShowBottomDock,
+                    showLyricsPreview = uiState.showLyricsPreview,
+                    onShowLyricsPreviewChange = viewModel::setShowLyricsPreview,
                     onReset = viewModel::resetNowPlayingCustomization,
                     onDismiss = { showMiuixCustomizeSheet = false }
                 )

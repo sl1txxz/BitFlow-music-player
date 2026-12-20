@@ -141,6 +141,7 @@ import com.example.data.local.SongEntity
 import com.example.data.lyrics.LyricsSource
 import com.example.data.model.RepeatMode
 import com.example.data.preferences.NowPlayingBackdropStyle
+import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
@@ -222,7 +223,9 @@ fun MiuixAccordNowPlayingOverlay(
     showVolumeSlider: Boolean = true,
     showBottomDock: Boolean = true,
     lyricsTextScale: Float = 1.0f,
-    playPauseArtZoom: Boolean = true
+    playPauseArtZoom: Boolean = true,
+    showLyricsPreview: Boolean = true,
+    lyricsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER
 ) {
     val song = playbackState.currentSong ?: return
     val context = LocalContext.current
@@ -237,9 +240,9 @@ fun MiuixAccordNowPlayingOverlay(
     var showEditTrackInfoDialog by remember { mutableStateOf(false) }
     var isScrubbingSeek by remember { mutableStateOf(false) }
     var isScrubbingVolume by remember { mutableStateOf(false) }
-    var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.30f)) }
+    var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.50f)) }
     LaunchedEffect(albumArtScale) {
-        liveArtScale = albumArtScale.coerceIn(0.55f, 1.30f)
+        liveArtScale = albumArtScale.coerceIn(0.55f, 1.50f)
     }
 
     val dismissDragY = remember { Animatable(0f) }
@@ -544,7 +547,7 @@ fun MiuixAccordNowPlayingOverlay(
                     (availHeight - 94.dp).coerceAtLeast(48.dp)
                 ).coerceAtLeast(48.dp)
                 val minAllowedArtSize = 112.dp.coerceAtMost(maxAllowedArtSize)
-                val targetFullArtSize = (baseFullArtSize * liveArtScale.coerceIn(0.55f, 1.30f))
+                val targetFullArtSize = (baseFullArtSize * liveArtScale.coerceIn(0.55f, 1.50f))
                     .coerceIn(minAllowedArtSize, maxAllowedArtSize)
                 val fullArtSize by animateDpAsState(
                     targetValue = targetFullArtSize,
@@ -910,6 +913,37 @@ fun MiuixAccordNowPlayingOverlay(
                                         )
                                     }
                                     MiuixPlayerTab.PLAYER -> Unit
+                                }
+                            }
+                        }
+
+                        if (showLyricsPreview && safeTabProgress < 0.90f) {
+                            val previewAlpha = (1f - safeTabProgress * 2.2f).coerceIn(0f, 1f)
+                            if (previewAlpha > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 6.dp)
+                                        .graphicsLayer { alpha = previewAlpha }
+                                ) {
+                                    LiveLyricPreviewBox(
+                                        lyricsState = lyricsState,
+                                        songTitle = song.title,
+                                        playbackState = playbackState,
+                                        accentColor = Color.White,
+                                        containerColor = Color.White.copy(alpha = 0.12f),
+                                        alignment = lyricsAlignment,
+                                        textScale = lyricsTextScale,
+                                        onClick = {
+                                            echoXHaptics.perform(EchoXHapticAction.TAB_SWITCH)
+                                            onPrepareLyrics()
+                                            activeTab = MiuixPlayerTab.LYRICS
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("accord_lyrics_preview")
+                                    )
                                 }
                             }
                         }

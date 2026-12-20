@@ -62,6 +62,8 @@ fun MiuixPlayerCustomizeSheet(
     onShowVolumeSliderChange: (Boolean) -> Unit,
     showBottomDock: Boolean,
     onShowBottomDockChange: (Boolean) -> Unit,
+    showLyricsPreview: Boolean = true,
+    onShowLyricsPreviewChange: (Boolean) -> Unit = {},
     onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -125,11 +127,11 @@ fun MiuixPlayerCustomizeSheet(
 
             MiuixCustomizeSliderRow(
                 label = "Album Art Size",
-                valueLabel = "${(albumArtScale.coerceIn(0.55f, 1.30f) * 100f).roundToInt()}%",
-                value = albumArtScale.coerceIn(0.55f, 1.30f),
-                valueRange = 0.55f..1.30f,
+                valueLabel = "${(albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
+                value = albumArtScale.coerceIn(0.55f, 1.50f),
+                valueRange = 0.55f..1.50f,
                 onValueChange = { raw ->
-                    onAlbumArtScaleChange(((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f))
+                    onAlbumArtScaleChange(((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f))
                 },
                 testTag = "miuix_customize_art_size_slider"
             )
@@ -184,6 +186,7 @@ fun MiuixPlayerCustomizeSheet(
             MiuixCustomizeToggleRow("Show Remaining Time (-m:ss)", showRemainingTime, "miuix_toggle_remaining_time", onShowRemainingTimeChange)
             MiuixCustomizeToggleRow("Show Volume Slider", showVolumeSlider, "miuix_toggle_volume_slider", onShowVolumeSliderChange)
             MiuixCustomizeToggleRow("Show Bottom Action Dock", showBottomDock, "miuix_toggle_bottom_dock", onShowBottomDockChange)
+            MiuixCustomizeToggleRow("Show Lyrics Preview", showLyricsPreview, "miuix_toggle_lyrics_preview", onShowLyricsPreviewChange)
         }
     }
 }

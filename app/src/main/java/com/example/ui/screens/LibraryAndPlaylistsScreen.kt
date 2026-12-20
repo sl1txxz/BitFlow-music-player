@@ -1350,19 +1350,19 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Album Art Size", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.30f) * 100f).roundToInt()}%",
+                            text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.albumArtScale.coerceIn(0.55f, 1.30f),
+                        value = uiState.albumArtScale.coerceIn(0.55f, 1.50f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
                             onAlbumArtScaleChange(stepped)
                         },
-                        valueRange = 0.55f..1.30f,
+                        valueRange = 0.55f..1.50f,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("settings_art_size_slider")
@@ -1834,18 +1834,18 @@ fun EchoXSettingsSheet(
                         ) {
                             Text("Accord Album Art Size", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.30f) * 100f).roundToInt()}%",
+                                text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Slider(
-                            value = uiState.albumArtScale.coerceIn(0.55f, 1.30f),
+                            value = uiState.albumArtScale.coerceIn(0.55f, 1.50f),
                             onValueChange = { raw ->
-                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
+                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
                                 onAlbumArtScaleChange(stepped)
                             },
-                            valueRange = 0.55f..1.30f,
+                            valueRange = 0.55f..1.50f,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("settings_miuix_art_size_slider")
@@ -1903,6 +1903,12 @@ fun EchoXSettingsSheet(
                         checked = uiState.showAmbientGlow,
                         testTag = "settings_miuix_ambient_glow_switch",
                         onCheckedChange = onShowAmbientGlowChange
+                    )
+                    SettingsSwitchRow(
+                        label = "Show Lyrics Preview",
+                        checked = uiState.showLyricsPreview,
+                        testTag = "settings_miuix_lyrics_preview_switch",
+                        onCheckedChange = onShowLyricsPreviewChange
                     )
                 }
             }

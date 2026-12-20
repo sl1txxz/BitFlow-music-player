@@ -500,7 +500,7 @@ internal fun CardStyleNowPlayingContent(
     val safeAlpha = controlsAlpha.coerceIn(0.15f, 1.0f)
     val safeControlScale = controlScale.coerceIn(0.85f, 1.15f)
     val safeTitleScale = titleScale.coerceIn(0.85f, 1.25f)
-    val normalizedArtScale = liveArtScale.coerceIn(0.55f, 1.30f)
+    val normalizedArtScale = liveArtScale.coerceIn(0.55f, 1.50f)
 
     val cardBgAlpha = if (useCustomBgInPlayer) customBg.cardOpacity.coerceIn(0.45f, 0.92f) else 1f
     val cardSurface = palette.cardSurface.copy(alpha = cardBgAlpha)

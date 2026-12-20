@@ -3235,6 +3235,8 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         assertFalse(showVolume.value)
 
+        composeRule.onNodeWithTag("miuix_toggle_lyrics_preview").performScrollTo().assertIsDisplayed()
+
         composeRule.onNodeWithTag("miuix_customize_reset_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, resetCount.value)
@@ -3293,6 +3295,26 @@ class ExampleRobolectricTest {
             "Expected Accord artwork to shrink when albumArtScale is reduced ($shrunkWidth < $initialWidth)",
             shrunkWidth < initialWidth
         )
+
+        artScale.value = 1.50f
+        composeRule.waitForIdle()
+        repeat(10) { composeRule.mainClock.advanceTimeBy(40L) }
+        composeRule.waitForIdle()
+
+        val expandedWidth = composeRule.onNodeWithTag("miuix_player_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue(
+            "Expected Accord artwork to expand when albumArtScale is 150 percent ($expandedWidth > $initialWidth)",
+            expandedWidth > initialWidth
+        )
+    }
+
+    @Test
+    fun `album art scale up to 150 percent is supported in preferences and backup codec`() {
+        val original = UserPreferences(albumArtScale = 1.50f)
+        val json = SettingsBackupCodec.exportToJson(original)
+        val restored = SettingsBackupCodec.importFromJson(json).getOrThrow()
+        assertEquals(1.50f, restored.albumArtScale, 0.001f)
     }
 
     @Test
@@ -3336,6 +3358,135 @@ class ExampleRobolectricTest {
         assertFalse(showVolume.value)
 
         composeRule.onNodeWithTag("settings_miuix_art_size_slider").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("settings_miuix_lyrics_preview_switch").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `Accord look renders lyrics preview in Material 3 Expressive theme`() {
+        val song = sampleSong(id = 899L, title = "Electric Feel", artist = "MGMT").copy(durationMs = 229_000L)
+        val synced = listOf(
+            SyncedLyricLine(10_000L, "All along the Western front"),
+            SyncedLyricLine(25_000L, "People line up to receive")
+        )
+        val lyricsState = LyricsUiState(
+            songId = song.id,
+            queryTitle = song.title,
+            queryArtist = song.artist,
+            lyricsContent = LyricsContent(
+                trackKey = "electric feel::mgmt",
+                title = song.title,
+                artist = song.artist,
+                plainLyrics = synced.joinToString("\n") { it.text },
+                syncedLines = synced,
+                sourceName = "LRCLIB"
+            )
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 12_000L,
+                        durationMs = 229_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = lyricsState,
+                    nowPlayingLook = NowPlayingLook.ACCORD,
+                    showLyricsPreview = true,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("accord_lyrics_preview").assertIsDisplayed()
+        composeRule.onNodeWithText("All along the Western front").assertIsDisplayed()
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `Accord player renders lyrics preview in Miuix UI theme and tapping transitions to full lyrics`() {
+        val song = sampleSong(id = 900L, title = "Electric Feel", artist = "MGMT").copy(durationMs = 229_000L)
+        val synced = listOf(
+            SyncedLyricLine(10_000L, "All along the Western front"),
+            SyncedLyricLine(25_000L, "People line up to receive")
+        )
+        val lyricsState = LyricsUiState(
+            songId = song.id,
+            queryTitle = song.title,
+            queryArtist = song.artist,
+            lyricsContent = LyricsContent(
+                trackKey = "electric feel::mgmt",
+                title = song.title,
+                artist = song.artist,
+                plainLyrics = synced.joinToString("\n") { it.text },
+                syncedLines = synced,
+                sourceName = "LRCLIB"
+            )
+        )
+        val showPreview = mutableStateOf(true)
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                MiuixAccordNowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 12_000L,
+                        durationMs = 229_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = lyricsState,
+                    showLyricsPreview = showPreview.value,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("accord_lyrics_preview").assertIsDisplayed()
+        composeRule.onNodeWithText("All along the Western front").assertIsDisplayed()
+
+        // Tapping lyrics preview in Accord expands the full lyrics panel
+        composeRule.onNodeWithTag("accord_lyrics_preview").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_lyrics_view").assertIsDisplayed()
+
+        // When showLyricsPreview is disabled, preview strip is removed
+        showPreview.value = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("accord_lyrics_preview").assertDoesNotExist()
     }
 
     @Test
