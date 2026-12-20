@@ -822,7 +822,9 @@ fun EchoXSettingsSheet(
     onClearLyricsCache: () -> Unit,
     onBackupSettings: () -> Unit = {},
     onRestoreSettings: () -> Unit = {},
-    onPinHomeWidget: () -> Unit = {}
+    onPinHomeWidget: () -> Unit = {},
+    onPinControlsWidget: () -> Unit = {},
+    onPinLyricsWidget: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
@@ -1838,7 +1840,7 @@ fun EchoXSettingsSheet(
                     Text("Home Screen Widget", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
-                    text = "Add the album-tinted 3-card EchoX music widget directly to your phone's home screen.",
+                    text = "Add EchoX home screen widgets (2×2 circular, 4×1 controls bar, or 4×1 live lyrics pill) with live album art & Monet theming.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1851,7 +1853,29 @@ fun EchoXSettingsSheet(
                 ) {
                     Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Add EchoX Widget to Home Screen")
+                    Text("Add Circular Widget (2×2)")
+                }
+                OutlinedButton(
+                    onClick = onPinControlsWidget,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_pin_controls_widget_button")
+                ) {
+                    Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add EchoX Controls Bar (4×1)")
+                }
+                OutlinedButton(
+                    onClick = onPinLyricsWidget,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_pin_lyrics_widget_button")
+                ) {
+                    Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add EchoX Lyrics Pill (4×1)")
                 }
             }
 

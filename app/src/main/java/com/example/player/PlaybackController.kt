@@ -14,6 +14,7 @@ import androidx.media3.session.SessionToken
 import com.example.data.local.SongEntity
 import com.example.data.model.RepeatMode
 import com.example.data.repository.MusicRepository
+import com.example.widget.EchoXLyricsWidgetProvider
 import com.example.widget.EchoXWidgetProvider
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -354,6 +355,12 @@ class PlaybackController(
         val duration = _progressState.value.durationMs.takeIf { it > 0L } ?: _state.value.durationMs
         _progressState.value = PlaybackProgress(positionMs = clamped, durationMs = duration)
         _state.update { it.copy(positionMs = clamped) }
+        EchoXLyricsWidgetProvider.onPlaybackPositionTick(
+            context = context,
+            song = _state.value.currentSong,
+            isPlaying = _state.value.isPlaying,
+            positionMs = clamped
+        )
     }
 
     fun skipToQueueIndex(index: Int) {
@@ -437,6 +444,10 @@ class PlaybackController(
                 current.currentSong
             }
             current.copy(currentSong = updatedCurrent, queue = updatedQueue)
+        }
+        val after = _state.value
+        if (after.currentSong?.id == songId) {
+            EchoXWidgetProvider.updateAllWidgets(context, after.currentSong, after.isPlaying)
         }
     }
 
@@ -561,6 +572,12 @@ class PlaybackController(
         if (_state.value.durationMs != duration) {
             _state.update { it.copy(durationMs = duration) }
         }
+        EchoXLyricsWidgetProvider.onPlaybackPositionTick(
+            context = context,
+            song = _state.value.currentSong,
+            isPlaying = _state.value.isPlaying,
+            positionMs = pos
+        )
     }
 
     private fun startProgressLoop() {

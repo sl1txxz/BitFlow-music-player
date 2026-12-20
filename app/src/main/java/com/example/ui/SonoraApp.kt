@@ -88,6 +88,8 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalPlaybackProgress
 import com.example.ui.theme.NowPlayingBerryDeep
 import com.example.ui.theme.rememberReducedMotion
+import com.example.widget.EchoXControlsWidgetProvider
+import com.example.widget.EchoXLyricsWidgetProvider
 import com.example.widget.EchoXWidgetProvider
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1062,6 +1064,39 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             uiScope.launch {
                                 snackbarHostState.showSnackbar(
                                     "Long-press your home screen and choose Widgets -> EchoX"
+                                )
+                            }
+                        }
+                    },
+                    onPinControlsWidget = {
+                        val launched = EchoXControlsWidgetProvider.requestPinWidget(context)
+                        EchoXControlsWidgetProvider.updateAllWidgets(
+                            context = context,
+                            song = playbackState.currentSong,
+                            isPlaying = playbackState.isPlaying
+                        )
+                        if (!launched) {
+                            showSettingsSheet = false
+                            uiScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "Long-press your home screen and choose Widgets -> EchoX Controls"
+                                )
+                            }
+                        }
+                    },
+                    onPinLyricsWidget = {
+                        val launched = EchoXLyricsWidgetProvider.requestPinWidget(context)
+                        EchoXLyricsWidgetProvider.updateAllWidgets(
+                            context = context,
+                            song = playbackState.currentSong,
+                            isPlaying = playbackState.isPlaying,
+                            positionMs = viewModel.playbackProgress.value.positionMs
+                        )
+                        if (!launched) {
+                            showSettingsSheet = false
+                            uiScope.launch {
+                                snackbarHostState.showSnackbar(
+                                    "Long-press your home screen and choose Widgets -> EchoX Lyrics"
                                 )
                             }
                         }

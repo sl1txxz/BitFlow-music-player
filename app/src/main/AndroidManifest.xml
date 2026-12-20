@@ -65,11 +65,39 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE" />
+                <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_FAVORITE" />
                 <action android:name="com.echoexpressive.music.app.action.WIDGET_SKIP_NEXT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/echox_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.EchoXControlsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_echox_bar_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE" />
+                <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_FAVORITE" />
+                <action android:name="com.echoexpressive.music.app.action.WIDGET_SKIP_NEXT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echox_controls_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.EchoXLyricsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_echox_lyrics_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echox_lyrics_widget_info" />
         </receiver>
     </application>
 

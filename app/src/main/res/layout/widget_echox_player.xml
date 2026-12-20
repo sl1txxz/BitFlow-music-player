@@ -4,47 +4,41 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <ImageView
-        android:id="@+id/widget_bg_image"
+    <FrameLayout
+        android:id="@+id/widget_square_frame"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:contentDescription="@null"
-        android:scaleType="fitXY" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="10dp">
+        android:layout_gravity="center">
 
         <ImageView
-            android:id="@+id/widget_left_card"
-            android:layout_width="0dp"
+            android:id="@+id/widget_art_circle"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="56"
-            android:contentDescription="@string/app_name"
-            android:scaleType="fitXY" />
-
-        <ImageView
-            android:id="@+id/widget_play_pause_card"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="6dp"
-            android:layout_weight="24"
+            android:layout_gravity="center"
             android:contentDescription="@string/now_playing"
-            android:scaleType="fitXY" />
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_preview_circle" />
 
         <ImageView
-            android:id="@+id/widget_next_card"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="13"
-            android:contentDescription="@string/up_next"
-            android:scaleType="fitXY" />
-    </LinearLayout>
+            android:id="@+id/widget_favorite_button"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="top|end"
+            android:layout_marginTop="3dp"
+            android:layout_marginEnd="3dp"
+            android:contentDescription="@string/widget_toggle_favorite"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_preview_favorite" />
+
+        <ImageView
+            android:id="@+id/widget_play_pause_button"
+            android:layout_width="54dp"
+            android:layout_height="54dp"
+            android:layout_gravity="bottom|start"
+            android:layout_marginStart="3dp"
+            android:layout_marginBottom="3dp"
+            android:contentDescription="@string/widget_toggle_playback"
+            android:scaleType="fitCenter"
+            android:src="@drawable/widget_preview_play" />
+    </FrameLayout>
 </FrameLayout>

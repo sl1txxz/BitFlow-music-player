@@ -4,5 +4,13 @@
     <string name="now_playing">Now Playing</string>
     <string name="up_next">Up Next</string>
     <string name="widget_echox_name">EchoX Player</string>
-    <string name="widget_echox_description">EchoX album-tinted now playing widget with quick playback controls.</string>
+    <string name="widget_echox_description">Circular album art widget with quick play/pause and favorite controls.</string>
+    <string name="widget_toggle_favorite">Toggle favorite</string>
+    <string name="widget_toggle_playback">Play or pause</string>
+    <string name="widget_echox_bar_name">EchoX Controls</string>
+    <string name="widget_echox_bar_description">Track info bar with rounded thumbnail and stylized playback buttons.</string>
+    <string name="widget_next_track">Next track</string>
+    <string name="widget_echox_lyrics_name">EchoX Lyrics</string>
+    <string name="widget_echox_lyrics_description">Minimal live lyrics pill with album art and Monet theming.</string>
+    <string name="widget_lyrics_not_playing">not playing</string>
 </resources>

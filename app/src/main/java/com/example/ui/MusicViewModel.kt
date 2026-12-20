@@ -34,6 +34,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
+import com.example.widget.EchoXLyricsWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -653,6 +654,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             errorMessage = null
                         )
                     }
+                    if (matchesActiveSong && activeSong != null) {
+                        EchoXLyricsWidgetProvider.onLyricsUpdated(
+                            context = getApplication(),
+                            song = activeSong,
+                            lyricsContent = content,
+                            isPlaying = playbackState.value.isPlaying,
+                            positionMs = playbackProgress.value.positionMs
+                        )
+                    }
                 },
                 onFailure = { error ->
                     _lyricsState.update {
@@ -683,6 +693,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         errorMessage = null
                     )
                 }
+                playbackState.value.currentSong?.takeIf { it.id == expectedSongId }?.let { song ->
+                    EchoXLyricsWidgetProvider.onLyricsUpdated(
+                        context = getApplication(),
+                        song = song,
+                        lyricsContent = saved,
+                        isPlaying = playbackState.value.isPlaying,
+                        positionMs = playbackProgress.value.positionMs
+                    )
+                }
             }
             _events.emit("Saved lyrics for \"${saved.title}\"")
         }
@@ -699,6 +718,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         lyricsContent = null,
                         errorMessage = null
+                    )
+                }
+                playbackState.value.currentSong?.takeIf { it.id == expectedSongId }?.let { song ->
+                    EchoXLyricsWidgetProvider.onLyricsUpdated(
+                        context = getApplication(),
+                        song = song,
+                        lyricsContent = null,
+                        isPlaying = playbackState.value.isPlaying,
+                        positionMs = playbackProgress.value.positionMs
                     )
                 }
             }
@@ -735,6 +763,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 errorMessage = null
             )
         }
+        EchoXLyricsWidgetProvider.onLyricsUpdated(
+            context = getApplication(),
+            song = song,
+            lyricsContent = cached,
+            isPlaying = playbackState.value.isPlaying,
+            positionMs = playbackProgress.value.positionMs
+        )
         if (cached == null && uiState.value.autoFetchLyrics && song.title.isNotBlank()) {
             fetchLyricsInternal(expectedSongId = song.id, expectedEpoch = epochAtStart)
         }

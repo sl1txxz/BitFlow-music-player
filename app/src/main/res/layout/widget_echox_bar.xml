@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_bar_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <FrameLayout
+        android:id="@+id/widget_bar_card"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_gravity="center">
+
+        <ImageView
+            android:id="@+id/widget_bar_bg"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_bar_pill_bg"
+            android:tint="#FF6B021C" />
+
+        <LinearLayout
+            android:id="@+id/widget_bar_content"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="12dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="10dp">
+
+            <FrameLayout
+                android:id="@+id/widget_bar_thumb_frame"
+                android:layout_width="62dp"
+                android:layout_height="58dp">
+
+                <ImageView
+                    android:id="@+id/widget_bar_thumb"
+                    android:layout_width="56dp"
+                    android:layout_height="56dp"
+                    android:layout_gravity="top|start"
+                    android:contentDescription="@string/now_playing"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/widget_bar_preview_thumb" />
+
+                <ImageView
+                    android:id="@+id/widget_bar_badge"
+                    android:layout_width="21dp"
+                    android:layout_height="21dp"
+                    android:layout_gravity="bottom|end"
+                    android:contentDescription="@string/widget_toggle_favorite"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/widget_preview_favorite" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_bar_text_column"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="10dp"
+                android:layout_weight="1"
+                android:gravity="center_vertical"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/widget_bar_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="sans-serif-medium"
+                    android:maxLines="1"
+                    android:text="@string/widget_echox_name"
+                    android:textColor="#FFFCECEE"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/widget_bar_artist"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/now_playing"
+                    android:textColor="#D4FFDAD8"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_bar_play_pause"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:layout_marginEnd="6dp"
+                android:contentDescription="@string/widget_toggle_playback"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_bar_preview_play" />
+
+            <ImageView
+                android:id="@+id/widget_bar_next"
+                android:layout_width="38dp"
+                android:layout_height="54dp"
+                android:contentDescription="@string/widget_next_track"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_bar_preview_next" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

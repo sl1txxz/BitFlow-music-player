@@ -6,19 +6,23 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
-import android.graphics.LinearGradient
+import android.graphics.CornerPathEffect
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import android.os.Build
-import android.text.TextPaint
-import android.text.TextUtils
+import android.os.Bundle
+import android.util.TypedValue
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.net.toUri
 import com.example.MainActivity
 import com.example.R
 import com.example.SonoraApplication
@@ -30,211 +34,458 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class EchoXWidgetColors(
-    val containerBg: Int,
-    val leftCardBg: Int,
-    val playCardBg: Int,
-    val nextCardBg: Int,
-    val titleColor: Int,
-    val artistColor: Int,
-    val iconColor: Int
+    val circleBg: Int,
+    val playButtonBg: Int,
+    val playIconColor: Int,
+    val favoriteButtonBg: Int,
+    val favoriteIconColor: Int,
+    val favoriteActiveColor: Int,
+    val buttonRimColor: Int,
+    val emptyNoteColor: Int
 )
 
 data class EchoXWidgetBitmaps(
-    val background: Bitmap,
-    val leftCard: Bitmap,
-    val playPauseCard: Bitmap,
-    val nextCard: Bitmap
+    val albumCircle: Bitmap,
+    val playPauseButton: Bitmap,
+    val favoriteButton: Bitmap
 )
 
+data class SquareWidgetMetrics(
+    val sideDp: Float,
+    val padXPx: Int,
+    val padYPx: Int,
+    val playSizeDp: Float,
+    val favSizeDp: Float,
+    val edgeMarginDp: Float
+)
+
+object EchoXWidgetSizer {
+    fun computeSquareMetrics(
+        options: Bundle?,
+        density: Float,
+        isLandscape: Boolean
+    ): SquareWidgetMetrics {
+        val safeDensity = density.coerceAtLeast(1f)
+        val minW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+        val maxW = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0) ?: 0
+        val minH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+        val maxH = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
+
+        val widthDp = if (isLandscape) {
+            maxW.takeIf { it > 0 } ?: minW
+        } else {
+            minW.takeIf { it > 0 } ?: maxW
+        }
+        val heightDp = if (isLandscape) {
+            minH.takeIf { it > 0 } ?: maxH
+        } else {
+            maxH.takeIf { it > 0 } ?: minH
+        }
+
+        val sideDp: Float
+        val padXPx: Int
+        val padYPx: Int
+        if (widthDp > 0 && heightDp > 0) {
+            sideDp = min(widthDp, heightDp).toFloat().coerceAtLeast(96f)
+            padXPx = (((widthDp - sideDp) / 2f) * safeDensity).roundToInt().coerceAtLeast(0)
+            padYPx = (((heightDp - sideDp) / 2f) * safeDensity).roundToInt().coerceAtLeast(0)
+        } else {
+            sideDp = 160f
+            padXPx = 0
+            padYPx = 0
+        }
+
+        return SquareWidgetMetrics(
+            sideDp = sideDp,
+            padXPx = padXPx,
+            padYPx = padYPx,
+            playSizeDp = (sideDp * 0.325f).coerceIn(48f, 88f),
+            favSizeDp = (sideDp * 0.285f).coerceIn(44f, 76f),
+            edgeMarginDp = (sideDp * 0.025f).coerceIn(2f, 8f)
+        )
+    }
+}
+
 object EchoXWidgetRenderer {
-    fun resolveColors(palette: AlbumArtPalette?): EchoXWidgetColors {
+    fun resolveColors(
+        palette: AlbumArtPalette?,
+        context: Context? = null
+    ): EchoXWidgetColors {
         return if (palette != null) {
-            val base = palette.darkSurface.toArgb()
-            val accent = palette.vibrant.toArgb()
-            val alt = palette.accent.toArgb()
+            val baseDark = palette.darkSurface.toArgb()
+            val buttonBg = blendColor(0xFF14060A.toInt(), baseDark, 0.38f)
+            val iconTint = liftAccentForDarkSurface(
+                primary = palette.vibrant.toArgb(),
+                fallback = palette.seed.toArgb()
+            )
+            val circleBg = blendColor(baseDark, palette.vibrant.toArgb(), 0.22f)
             EchoXWidgetColors(
-                containerBg = blendColor(base, 0xFF120C0C.toInt(), 0.35f),
-                leftCardBg = blendColor(base, accent, 0.32f),
-                playCardBg = blendColor(accent, 0xFFFFFFFF.toInt(), 0.25f),
-                nextCardBg = blendColor(alt, 0xFFFFFFFF.toInt(), 0.18f),
-                titleColor = 0xFFFFFFFF.toInt(),
-                artistColor = 0xDDFFFFFF.toInt(),
-                iconColor = 0xFF181111.toInt()
+                circleBg = circleBg,
+                playButtonBg = buttonBg,
+                playIconColor = iconTint,
+                favoriteButtonBg = buttonBg,
+                favoriteIconColor = iconTint,
+                favoriteActiveColor = blendColor(0xFFFF5E7E.toInt(), iconTint, 0.20f),
+                buttonRimColor = blendColor(buttonBg, 0xFFFFFFFF.toInt(), 0.14f),
+                emptyNoteColor = resolveGrayedNoteColor(circleBg)
             )
         } else {
-            EchoXWidgetColors(
-                containerBg = 0xFF160D0C.toInt(),
-                leftCardBg = 0xFF2B1817.toInt(),
-                playCardBg = 0xFFFF8F85.toInt(),
-                nextCardBg = 0xFFD9B8FF.toInt(),
-                titleColor = 0xFFFFFFFF.toInt(),
-                artistColor = 0xCCFFDAD6.toInt(),
-                iconColor = 0xFF1F1211.toInt()
-            )
+            resolveMonetFallbackColors(context)
         }
+    }
+
+    private fun resolveMonetFallbackColors(context: Context?): EchoXWidgetColors {
+        if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val monetColors = runCatching {
+                val accent1Dark = context.getColor(android.R.color.system_accent1_800)
+                val accent1MidDark = context.getColor(android.R.color.system_accent1_700)
+                val circleBg = blendColor(accent1MidDark, accent1Dark, 0.25f)
+                val playBg = context.getColor(android.R.color.system_accent1_600)
+                val playFg = context.getColor(android.R.color.system_accent1_100)
+                val favBg = context.getColor(android.R.color.system_accent3_600)
+                val favFg = context.getColor(android.R.color.system_accent3_100)
+                EchoXWidgetColors(
+                    circleBg = circleBg,
+                    playButtonBg = playBg,
+                    playIconColor = playFg,
+                    favoriteButtonBg = favBg,
+                    favoriteIconColor = favFg,
+                    favoriteActiveColor = blendColor(0xFFFF5E7E.toInt(), favFg, 0.25f),
+                    buttonRimColor = 0x00000000,
+                    emptyNoteColor = resolveGrayedNoteColor(circleBg)
+                )
+            }.getOrNull()
+            if (monetColors != null) return monetColors
+        }
+        val fallbackCircleBg = 0xFF6B021C.toInt()
+        return EchoXWidgetColors(
+            circleBg = fallbackCircleBg,
+            playButtonBg = 0xFFA40007.toInt(),
+            playIconColor = 0xFFFFDAD8.toInt(),
+            favoriteButtonBg = 0xFF6A238C.toInt(),
+            favoriteIconColor = 0xFFF3DAFF.toInt(),
+            favoriteActiveColor = 0xFFFF6B88.toInt(),
+            buttonRimColor = 0x00000000,
+            emptyNoteColor = resolveGrayedNoteColor(fallbackCircleBg)
+        )
+    }
+
+    private fun resolveGrayedNoteColor(circleBg: Int): Int {
+        val r = android.graphics.Color.red(circleBg) / 255f
+        val g = android.graphics.Color.green(circleBg) / 255f
+        val b = android.graphics.Color.blue(circleBg) / 255f
+        val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+        return if (lum < 0.45f) {
+            0xCC9FA4AE.toInt()
+        } else {
+            0xCC5E636D.toInt()
+        }
+    }
+
+    fun decodeSampledAlbumArt(
+        context: Context,
+        artUri: String?,
+        targetSizePx: Int = 340
+    ): Bitmap? {
+        if (artUri.isNullOrBlank()) return null
+        val uri = artUri.toUri()
+        return runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) return@runCatching null
+
+            var sampleSize = 1
+            val minDim = min(srcW, srcH)
+            while (minDim / (sampleSize * 2) >= targetSizePx) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        }.getOrNull()
     }
 
     fun render(
         context: Context,
-        title: String,
-        artist: String,
+        albumArt: Bitmap?,
         isPlaying: Boolean,
-        palette: AlbumArtPalette?
+        isFavorite: Boolean,
+        palette: AlbumArtPalette?,
+        targetSideDp: Float = 160f
     ): EchoXWidgetBitmaps {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
-        val colors = resolveColors(palette)
-        val radius = 20f * density
+        val hasAlbumArt = albumArt != null && !albumArt.isRecycled && albumArt.width > 0 && albumArt.height > 0
+        val colors = resolveColors(if (hasAlbumArt) palette else null, context)
 
-        val bgBitmap = createRoundedCard(
-            width = (320f * density).toInt().coerceAtLeast(120),
-            height = (112f * density).toInt().coerceAtLeast(48),
-            topColor = colors.containerBg,
-            bottomColor = blendColor(colors.containerBg, 0xFF000000.toInt(), 0.22f),
-            radius = 26f * density
+        val circleSize = (targetSideDp * density).roundToInt().coerceIn(200, 360)
+        val circleBitmap = renderCircularAlbumArt(
+            size = circleSize,
+            albumArt = if (hasAlbumArt) albumArt else null,
+            colors = colors
         )
 
-        val leftW = (200f * density).toInt().coerceAtLeast(96)
-        val cardH = (92f * density).toInt().coerceAtLeast(48)
-        val leftBitmap = createRoundedCard(
-            width = leftW,
-            height = cardH,
-            topColor = colors.leftCardBg,
-            bottomColor = blendColor(colors.leftCardBg, 0xFF000000.toInt(), 0.18f),
-            radius = radius
-        ).also { bmp ->
-            val canvas = Canvas(bmp)
-            val padX = 14f * density
-            val textWidth = (bmp.width - padX * 2f).coerceAtLeast(24f)
+        val playSize = (circleSize * 0.325f).roundToInt().coerceIn(72, 128)
+        val playBitmap = renderPlayPauseSquircle(
+            size = playSize,
+            isPlaying = isPlaying,
+            colors = colors
+        )
 
-            val badgePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = blendColor(colors.artistColor, 0xFFFFFFFF.toInt(), 0.15f)
-                textSize = 10f * density
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            canvas.drawText(if (isPlaying) "PLAYING" else "ECHOX", padX, 24f * density, badgePaint)
-
-            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colors.titleColor
-                textSize = 15f * density
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val safeTitle = TextUtils.ellipsize(
-                title.ifBlank { "EchoX Player" },
-                titlePaint,
-                textWidth,
-                TextUtils.TruncateAt.END
-            ).toString()
-            canvas.drawText(safeTitle, padX, 50f * density, titlePaint)
-
-            val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colors.artistColor
-                textSize = 12f * density
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            }
-            val safeArtist = TextUtils.ellipsize(
-                artist.ifBlank { "Tap to open library" },
-                artistPaint,
-                textWidth,
-                TextUtils.TruncateAt.END
-            ).toString()
-            canvas.drawText(safeArtist, padX, 70f * density, artistPaint)
-        }
-
-        val playW = (86f * density).toInt().coerceAtLeast(52)
-        val playBitmap = createRoundedCard(
-            width = playW,
-            height = cardH,
-            topColor = colors.playCardBg,
-            bottomColor = blendColor(colors.playCardBg, 0xFF000000.toInt(), 0.10f),
-            radius = radius
-        ).also { bmp ->
-            val canvas = Canvas(bmp)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colors.iconColor
-                style = Paint.Style.FILL
-            }
-            val cx = bmp.width / 2f
-            val cy = bmp.height / 2f
-            val s = 12f * density
-            if (isPlaying) {
-                val barW = 5.5f * density
-                val gap = 4.5f * density
-                canvas.drawRoundRect(RectF(cx - gap - barW, cy - s, cx - gap, cy + s), 3f * density, 3f * density, paint)
-                canvas.drawRoundRect(RectF(cx + gap, cy - s, cx + gap + barW, cy + s), 3f * density, 3f * density, paint)
-            } else {
-                val path = Path().apply {
-                    moveTo(cx - s * 0.65f, cy - s)
-                    lineTo(cx + s * 0.95f, cy)
-                    lineTo(cx - s * 0.65f, cy + s)
-                    close()
-                }
-                canvas.drawPath(path, paint)
-            }
-        }
-
-        val nextW = (48f * density).toInt().coerceAtLeast(36)
-        val nextBitmap = createRoundedCard(
-            width = nextW,
-            height = cardH,
-            topColor = colors.nextCardBg,
-            bottomColor = blendColor(colors.nextCardBg, 0xFF000000.toInt(), 0.12f),
-            radius = radius
-        ).also { bmp ->
-            val canvas = Canvas(bmp)
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = colors.iconColor
-                style = Paint.Style.FILL
-            }
-            val cx = bmp.width / 2f
-            val cy = bmp.height / 2f
-            val s = 9f * density
-            val path = Path().apply {
-                moveTo(cx - s * 0.85f, cy - s)
-                lineTo(cx + s * 0.35f, cy)
-                lineTo(cx - s * 0.85f, cy + s)
-                close()
-            }
-            canvas.drawPath(path, paint)
-            canvas.drawRoundRect(
-                RectF(cx + s * 0.45f, cy - s, cx + s * 0.85f, cy + s),
-                2f * density,
-                2f * density,
-                paint
-            )
-        }
+        val favSize = (circleSize * 0.285f).roundToInt().coerceIn(64, 114)
+        val favBitmap = renderFavoriteCircle(
+            size = favSize,
+            isFavorite = isFavorite,
+            colors = colors
+        )
 
         return EchoXWidgetBitmaps(
-            background = bgBitmap,
-            leftCard = leftBitmap,
-            playPauseCard = playBitmap,
-            nextCard = nextBitmap
+            albumCircle = circleBitmap,
+            playPauseButton = playBitmap,
+            favoriteButton = favBitmap
         )
     }
 
-    private fun createRoundedCard(
-        width: Int,
-        height: Int,
-        topColor: Int,
-        bottomColor: Int,
-        radius: Float
+    private fun renderCircularAlbumArt(
+        size: Int,
+        albumArt: Bitmap?,
+        colors: EchoXWidgetColors
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f,
-                0f,
-                0f,
-                height.toFloat(),
-                topColor,
-                bottomColor,
-                Shader.TileMode.CLAMP
-            )
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val cx = size / 2f
+        val cy = size / 2f
+        val radius = size / 2f - 1.5f
+
+        if (albumArt != null && !albumArt.isRecycled && albumArt.width > 0 && albumArt.height > 0) {
+            val shader = BitmapShader(albumArt, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val srcW = albumArt.width.toFloat()
+            val srcH = albumArt.height.toFloat()
+            val scale = maxOf(size / srcW, size / srcH)
+            val dx = (size - srcW * scale) / 2f
+            val dy = (size - srcH * scale) / 2f
+            val matrix = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(dx, dy)
+            }
+            shader.setLocalMatrix(matrix)
+
+            val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                this.shader = shader
+            }
+            canvas.drawCircle(cx, cy, radius, artPaint)
+        } else {
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.circleBg
+                style = Paint.Style.FILL
+            }
+            canvas.drawCircle(cx, cy, radius, bgPaint)
+
+            drawCenteredMusicNote(canvas, cx, cy, size * 0.28f, colors.emptyNoteColor)
         }
-        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), radius, radius, paint)
-        return bmp
+
+        return out
+    }
+
+    private fun renderPlayPauseSquircle(
+        size: Int,
+        isPlaying: Boolean,
+        colors: EchoXWidgetColors
+    ): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val inset = 1.5f
+        val rect = RectF(inset, inset, size - inset, size - inset)
+        val cornerRadius = size * 0.28f
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.playButtonBg
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(rect, cornerRadius, cornerRadius, bgPaint)
+
+        if (android.graphics.Color.alpha(colors.buttonRimColor) > 0) {
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.buttonRimColor
+                style = Paint.Style.STROKE
+                strokeWidth = (size * 0.016f).coerceAtLeast(1.2f)
+            }
+            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, rimPaint)
+        }
+
+        val cx = size / 2f
+        val cy = size / 2f
+        val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.playIconColor
+            style = Paint.Style.FILL
+        }
+
+        if (isPlaying) {
+            val barW = size * 0.095f
+            val barH = size * 0.29f
+            val gap = size * 0.065f
+            val barRadius = barW / 2f
+            canvas.drawRoundRect(
+                RectF(cx - gap - barW, cy - barH / 2f, cx - gap, cy + barH / 2f),
+                barRadius,
+                barRadius,
+                iconPaint
+            )
+            canvas.drawRoundRect(
+                RectF(cx + gap, cy - barH / 2f, cx + gap + barW, cy + barH / 2f),
+                barRadius,
+                barRadius,
+                iconPaint
+            )
+        } else {
+            val r = size * 0.145f
+            val offsetX = size * 0.025f
+            val path = Path().apply {
+                moveTo(cx - r * 0.72f + offsetX, cy - r)
+                lineTo(cx + r * 1.05f + offsetX, cy)
+                lineTo(cx - r * 0.72f + offsetX, cy + r)
+                close()
+            }
+            iconPaint.pathEffect = CornerPathEffect((size * 0.045f).coerceAtLeast(2f))
+            canvas.drawPath(path, iconPaint)
+        }
+
+        return out
+    }
+
+    private fun renderFavoriteCircle(
+        size: Int,
+        isFavorite: Boolean,
+        colors: EchoXWidgetColors
+    ): Bitmap {
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val cx = size / 2f
+        val cy = size / 2f
+        val radius = size / 2f - 1.5f
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = colors.favoriteButtonBg
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(cx, cy, radius, bgPaint)
+
+        if (android.graphics.Color.alpha(colors.buttonRimColor) > 0) {
+            val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colors.buttonRimColor
+                style = Paint.Style.STROKE
+                strokeWidth = (size * 0.018f).coerceAtLeast(1.2f)
+            }
+            canvas.drawCircle(cx, cy, radius, rimPaint)
+        }
+
+        val heartScale = size * 0.36f
+        val heartPath = buildHeartPath(cx, cy + heartScale * 0.06f, heartScale)
+        val heartPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            if (isFavorite) {
+                color = colors.favoriteActiveColor
+                style = Paint.Style.FILL
+            } else {
+                color = colors.favoriteIconColor
+                style = Paint.Style.STROKE
+                strokeWidth = (size * 0.068f).coerceAtLeast(2.2f)
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+        }
+        canvas.drawPath(heartPath, heartPaint)
+
+        return out
+    }
+
+    private fun buildHeartPath(cx: Float, cy: Float, boxSize: Float): Path {
+        val w = boxSize
+        val h = boxSize * 0.90f
+        val top = cy - h * 0.48f
+        val bottom = cy + h * 0.48f
+        return Path().apply {
+            moveTo(cx, bottom)
+            cubicTo(
+                cx - w * 0.56f, cy + h * 0.12f,
+                cx - w * 0.54f, top - h * 0.04f,
+                cx - w * 0.25f, top
+            )
+            cubicTo(
+                cx - w * 0.09f, top + h * 0.02f,
+                cx - w * 0.02f, cy - h * 0.16f,
+                cx, cy - h * 0.20f
+            )
+            cubicTo(
+                cx + w * 0.02f, cy - h * 0.16f,
+                cx + w * 0.09f, top + h * 0.02f,
+                cx + w * 0.25f, top
+            )
+            cubicTo(
+                cx + w * 0.54f, top - h * 0.04f,
+                cx + w * 0.56f, cy + h * 0.12f,
+                cx, bottom
+            )
+            close()
+        }
+    }
+
+    private fun drawCenteredMusicNote(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        noteSize: Float,
+        tint: Int
+    ) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tint
+            style = Paint.Style.FILL
+        }
+        val headRadius = noteSize * 0.21f
+        val headCx = cx - noteSize * 0.14f
+        val headCy = cy + noteSize * 0.24f
+        canvas.drawCircle(headCx, headCy, headRadius, paint)
+
+        val stemW = noteSize * 0.13f
+        val stemLeft = headCx + headRadius - stemW
+        val stemTop = cy - noteSize * 0.36f
+        canvas.drawRoundRect(
+            RectF(stemLeft, stemTop, stemLeft + stemW, headCy),
+            stemW * 0.35f,
+            stemW * 0.35f,
+            paint
+        )
+
+        val flagPath = Path().apply {
+            moveTo(stemLeft + stemW * 0.5f, stemTop)
+            lineTo(stemLeft + noteSize * 0.42f, stemTop + noteSize * 0.14f)
+            lineTo(stemLeft + noteSize * 0.42f, stemTop + noteSize * 0.30f)
+            lineTo(stemLeft + stemW * 0.5f, stemTop + noteSize * 0.16f)
+            close()
+        }
+        canvas.drawPath(flagPath, paint)
+    }
+
+    private fun liftAccentForDarkSurface(primary: Int, fallback: Int): Int {
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(primary, hsv)
+        if (hsv[1] < 0.12f) {
+            android.graphics.Color.colorToHSV(fallback, hsv)
+        }
+        hsv[1] = hsv[1].coerceIn(0.32f, 0.68f)
+        hsv[2] = hsv[2].coerceAtLeast(0.80f)
+        return android.graphics.Color.HSVToColor(hsv)
     }
 
     private fun blendColor(a: Int, b: Int, ratio: Float): Int {
@@ -262,6 +513,24 @@ class EchoXWidgetProvider : AppWidgetProvider() {
         updateAllWidgets(context, state?.currentSong, state?.isPlaying ?: false)
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        val app = context.applicationContext as? SonoraApplication
+        val state = app?.playbackController?.state?.value
+        updateWidgetIds(
+            context = context,
+            manager = appWidgetManager,
+            ids = intArrayOf(appWidgetId),
+            song = state?.currentSong,
+            isPlaying = state?.isPlaying ?: false
+        )
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val app = context.applicationContext as? SonoraApplication ?: return
@@ -273,6 +542,35 @@ class EchoXWidgetProvider : AppWidgetProvider() {
                         val fallback = app.musicRepository.getAllSongsSnapshot()
                         withContext(Dispatchers.Main) {
                             app.playbackController.toggleOrStartFromWidget(fallback)
+                        }
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
+            ACTION_TOGGLE_FAVORITE -> {
+                val pending = goAsync()
+                widgetScope.launch {
+                    try {
+                        val song = app.playbackController.state.value.currentSong
+                        if (song != null) {
+                            val nextFavorite = app.musicRepository.toggleFavorite(song.id) ?: run {
+                                val fallbackNext = !song.isFavorite
+                                app.musicRepository.setFavorite(song.id, fallbackNext)
+                                fallbackNext
+                            }
+                            withContext(Dispatchers.Main) {
+                                app.playbackController.updateSongFavorite(song.id, nextFavorite)
+                            }
+                        } else {
+                            withContext(Dispatchers.Main) {
+                                val launch = Intent(context, MainActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                }
+                                context.startActivity(launch)
+                            }
                         }
                     } finally {
                         pending.finish()
@@ -298,6 +596,8 @@ class EchoXWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_TOGGLE_PLAY_PAUSE =
             "com.echoexpressive.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE"
+        const val ACTION_TOGGLE_FAVORITE =
+            "com.echoexpressive.music.app.action.WIDGET_TOGGLE_FAVORITE"
         const val ACTION_SKIP_NEXT =
             "com.echoexpressive.music.app.action.WIDGET_SKIP_NEXT"
 
@@ -314,19 +614,61 @@ class EchoXWidgetProvider : AppWidgetProvider() {
         }
 
         fun updateAllWidgets(context: Context, song: SongEntity?, isPlaying: Boolean) {
+            EchoXControlsWidgetProvider.updateAllWidgets(context, song, isPlaying)
+            val positionMs = (context.applicationContext as? SonoraApplication)
+                ?.playbackController
+                ?.progressState
+                ?.value
+                ?.positionMs
+                ?: 0L
+            EchoXLyricsWidgetProvider.updateAllWidgets(context, song, isPlaying, positionMs)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, EchoXWidgetProvider::class.java))
             if (ids.isEmpty()) return
+            updateWidgetIds(context, manager, ids, song, isPlaying)
+        }
 
+        private fun updateWidgetIds(
+            context: Context,
+            manager: AppWidgetManager,
+            ids: IntArray,
+            song: SongEntity?,
+            isPlaying: Boolean
+        ) {
             renderScope.launch {
-                val palette = extractAlbumArtPalette(context, song?.artUri)
-                val bitmaps = EchoXWidgetRenderer.render(
+                val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+                val isLandscape =
+                    context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+                val perIdMetrics = ids.associateWith { id ->
+                    val opts = runCatching { manager.getAppWidgetOptions(id) }.getOrNull()
+                    EchoXWidgetSizer.computeSquareMetrics(opts, density, isLandscape)
+                }
+                val maxSideDp = perIdMetrics.values.maxOfOrNull { it.sideDp } ?: 160f
+                val targetDecodePx = (maxSideDp * density).roundToInt().coerceIn(220, 380)
+
+                val rawArt = EchoXWidgetRenderer.decodeSampledAlbumArt(
                     context = context,
-                    title = song?.title ?: "EchoX Player",
-                    artist = song?.artist ?: "Tap to open music",
-                    isPlaying = isPlaying,
-                    palette = palette
+                    artUri = song?.artUri,
+                    targetSizePx = targetDecodePx
                 )
+                val palette = if (rawArt != null) {
+                    extractAlbumArtPalette(context, song?.artUri)
+                } else {
+                    null
+                }
+                val bitmaps = try {
+                    EchoXWidgetRenderer.render(
+                        context = context,
+                        albumArt = rawArt,
+                        isPlaying = isPlaying,
+                        isFavorite = song?.isFavorite == true,
+                        palette = palette,
+                        targetSideDp = maxSideDp
+                    )
+                } finally {
+                    rawArt?.recycle()
+                }
 
                 val openAppIntent = PendingIntent.getActivity(
                     context,
@@ -336,7 +678,7 @@ class EchoXWidgetProvider : AppWidgetProvider() {
                     },
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
-                val toggleIntent = PendingIntent.getBroadcast(
+                val togglePlayIntent = PendingIntent.getBroadcast(
                     context,
                     1,
                     Intent(context, EchoXWidgetProvider::class.java).apply {
@@ -344,24 +686,81 @@ class EchoXWidgetProvider : AppWidgetProvider() {
                     },
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
-                val nextIntent = PendingIntent.getBroadcast(
+                val toggleFavoriteIntent = PendingIntent.getBroadcast(
                     context,
-                    2,
+                    3,
                     Intent(context, EchoXWidgetProvider::class.java).apply {
-                        action = ACTION_SKIP_NEXT
+                        action = ACTION_TOGGLE_FAVORITE
                     },
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
 
                 ids.forEach { appWidgetId ->
+                    val metrics = perIdMetrics[appWidgetId]
+                        ?: EchoXWidgetSizer.computeSquareMetrics(null, density, isLandscape)
                     val views = RemoteViews(context.packageName, R.layout.widget_echox_player).apply {
-                        setImageViewBitmap(R.id.widget_bg_image, bitmaps.background)
-                        setImageViewBitmap(R.id.widget_left_card, bitmaps.leftCard)
-                        setImageViewBitmap(R.id.widget_play_pause_card, bitmaps.playPauseCard)
-                        setImageViewBitmap(R.id.widget_next_card, bitmaps.nextCard)
-                        setOnClickPendingIntent(R.id.widget_left_card, openAppIntent)
-                        setOnClickPendingIntent(R.id.widget_play_pause_card, toggleIntent)
-                        setOnClickPendingIntent(R.id.widget_next_card, nextIntent)
+                        setViewPadding(
+                            R.id.widget_root,
+                            metrics.padXPx,
+                            metrics.padYPx,
+                            metrics.padXPx,
+                            metrics.padYPx
+                        )
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            setViewLayoutWidth(
+                                R.id.widget_favorite_button,
+                                metrics.favSizeDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+                            setViewLayoutHeight(
+                                R.id.widget_favorite_button,
+                                metrics.favSizeDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+                            setViewLayoutMargin(
+                                R.id.widget_favorite_button,
+                                RemoteViews.MARGIN_TOP,
+                                metrics.edgeMarginDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+                            setViewLayoutMargin(
+                                R.id.widget_favorite_button,
+                                RemoteViews.MARGIN_END,
+                                metrics.edgeMarginDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+
+                            setViewLayoutWidth(
+                                R.id.widget_play_pause_button,
+                                metrics.playSizeDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+                            setViewLayoutHeight(
+                                R.id.widget_play_pause_button,
+                                metrics.playSizeDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+                            setViewLayoutMargin(
+                                R.id.widget_play_pause_button,
+                                RemoteViews.MARGIN_BOTTOM,
+                                metrics.edgeMarginDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+                            setViewLayoutMargin(
+                                R.id.widget_play_pause_button,
+                                RemoteViews.MARGIN_START,
+                                metrics.edgeMarginDp,
+                                TypedValue.COMPLEX_UNIT_DIP
+                            )
+                        }
+
+                        setImageViewBitmap(R.id.widget_art_circle, bitmaps.albumCircle)
+                        setImageViewBitmap(R.id.widget_play_pause_button, bitmaps.playPauseButton)
+                        setImageViewBitmap(R.id.widget_favorite_button, bitmaps.favoriteButton)
+
+                        setOnClickPendingIntent(R.id.widget_art_circle, openAppIntent)
+                        setOnClickPendingIntent(R.id.widget_play_pause_button, togglePlayIntent)
+                        setOnClickPendingIntent(R.id.widget_favorite_button, toggleFavoriteIntent)
                     }
                     manager.updateAppWidget(appWidgetId, views)
                 }

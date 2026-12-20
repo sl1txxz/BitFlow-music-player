@@ -99,7 +99,12 @@ import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
 import com.example.ui.theme.SonoraTypography
 import com.example.ui.theme.isSystemReducedMotion
+import com.example.widget.EchoXBarWidgetSizer
+import com.example.widget.EchoXControlsWidgetRenderer
+import com.example.widget.EchoXLyricsDisplayState
+import com.example.widget.EchoXLyricsWidgetRenderer
 import com.example.widget.EchoXWidgetRenderer
+import com.example.widget.EchoXWidgetSizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -802,29 +807,263 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `widget renderer generates album-art-tinted and fallback card bitmaps`() {
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `widget renderer generates 1x1 circular album art, squircle play-pause, and circular favorite bitmaps`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val fallbackColors = EchoXWidgetRenderer.resolveColors(null)
+        val fallbackColors = EchoXWidgetRenderer.resolveColors(null, context)
         val artPalette = AlbumArtPalette(
             seed = androidx.compose.ui.graphics.Color(0xFF1E88E5),
             vibrant = androidx.compose.ui.graphics.Color(0xFF00ACC1),
             darkSurface = androidx.compose.ui.graphics.Color(0xFF092229),
             accent = androidx.compose.ui.graphics.Color(0xFFFFB300)
         )
-        val artColors = EchoXWidgetRenderer.resolveColors(artPalette)
-        assertNotEquals(fallbackColors.containerBg, artColors.containerBg)
-        assertNotEquals(fallbackColors.leftCardBg, artColors.leftCardBg)
+        val artColors = EchoXWidgetRenderer.resolveColors(artPalette, context)
+        assertNotEquals(fallbackColors.circleBg, artColors.circleBg)
+        assertNotEquals(fallbackColors.playButtonBg, artColors.playButtonBg)
+        assertNotEquals(fallbackColors.favoriteButtonBg, artColors.favoriteButtonBg)
+        assertNotEquals(fallbackColors.playButtonBg, fallbackColors.favoriteButtonBg)
+        assertTrue(android.graphics.Color.alpha(fallbackColors.emptyNoteColor) > 0)
 
-        val bitmaps = EchoXWidgetRenderer.render(
+        val fallbackBitmaps = EchoXWidgetRenderer.render(
             context = context,
-            title = "Tak Bisa Ke Lain Hati",
-            artist = "KLa Project",
+            albumArt = null,
+            isPlaying = false,
+            isFavorite = false,
+            palette = artPalette // Even if a stale palette is passed, no thumbnail must use Monet fallback
+        )
+        assertEquals(fallbackBitmaps.albumCircle.width, fallbackBitmaps.albumCircle.height)
+        assertEquals(fallbackBitmaps.playPauseButton.width, fallbackBitmaps.playPauseButton.height)
+        assertEquals(fallbackBitmaps.favoriteButton.width, fallbackBitmaps.favoriteButton.height)
+        assertTrue(fallbackBitmaps.albumCircle.width > fallbackBitmaps.playPauseButton.width)
+        assertTrue(fallbackBitmaps.playPauseButton.width > fallbackBitmaps.favoriteButton.width)
+        // Corners outside the circle must remain transparent
+        assertEquals(0, android.graphics.Color.alpha(fallbackBitmaps.albumCircle.getPixel(0, 0)))
+        assertEquals(0, android.graphics.Color.alpha(fallbackBitmaps.favoriteButton.getPixel(0, 0)))
+        // Center of circle must be opaque
+        assertEquals(
+            255,
+            android.graphics.Color.alpha(
+                fallbackBitmaps.albumCircle.getPixel(
+                    fallbackBitmaps.albumCircle.width / 2,
+                    fallbackBitmaps.albumCircle.height / 2
+                )
+            )
+        )
+
+        val sampleArt = android.graphics.Bitmap.createBitmap(120, 80, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.rgb(64, 128, 210))
+        }
+        val activeBitmaps = EchoXWidgetRenderer.render(
+            context = context,
+            albumArt = sampleArt,
             isPlaying = true,
+            isFavorite = true,
             palette = artPalette
         )
-        assertTrue(bitmaps.background.width > 0)
-        assertTrue(bitmaps.leftCard.width > bitmaps.playPauseCard.width)
-        assertTrue(bitmaps.playPauseCard.width > bitmaps.nextCard.width)
+        assertEquals(activeBitmaps.albumCircle.width, activeBitmaps.albumCircle.height)
+        assertEquals(0, android.graphics.Color.alpha(activeBitmaps.albumCircle.getPixel(0, 0)))
+        val centerPixel = activeBitmaps.albumCircle.getPixel(
+            activeBitmaps.albumCircle.width / 2,
+            activeBitmaps.albumCircle.height / 2
+        )
+        assertEquals(255, android.graphics.Color.alpha(centerPixel))
+        assertTrue(android.graphics.Color.blue(centerPixel) > android.graphics.Color.red(centerPixel))
+        assertFalse(fallbackBitmaps.favoriteButton.sameAs(activeBitmaps.favoriteButton))
+        assertFalse(fallbackBitmaps.playPauseButton.sameAs(activeBitmaps.playPauseButton))
+        sampleArt.recycle()
+    }
+
+    @Test
+    fun `widget sizer preserves 1x1 square circle proportions on wide and tall launcher grids`() {
+        val wideOptions = android.os.Bundle().apply {
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 240)
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
+        }
+        val wideMetrics = EchoXWidgetSizer.computeSquareMetrics(wideOptions, density = 2f, isLandscape = false)
+        assertEquals(160f, wideMetrics.sideDp, 0.01f)
+        assertEquals(80, wideMetrics.padXPx)
+        assertEquals(0, wideMetrics.padYPx)
+
+        val tallOptions = android.os.Bundle().apply {
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 150)
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 210)
+        }
+        val tallMetrics = EchoXWidgetSizer.computeSquareMetrics(tallOptions, density = 2f, isLandscape = false)
+        assertEquals(150f, tallMetrics.sideDp, 0.01f)
+        assertEquals(0, tallMetrics.padXPx)
+        assertEquals(60, tallMetrics.padYPx)
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `controls bar widget renders Monet empty state with grayed-out note, album art state, and 4x1 proportions`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val monetColors = EchoXControlsWidgetRenderer.resolveColors(null, context)
+        val artPalette = AlbumArtPalette(
+            seed = androidx.compose.ui.graphics.Color(0xFF1E88E5),
+            vibrant = androidx.compose.ui.graphics.Color(0xFF00ACC1),
+            darkSurface = androidx.compose.ui.graphics.Color(0xFF092229),
+            accent = androidx.compose.ui.graphics.Color(0xFFFFB300)
+        )
+        val artColors = EchoXControlsWidgetRenderer.resolveColors(artPalette, context)
+        assertNotEquals(monetColors.barBg, artColors.barBg)
+        assertNotEquals(monetColors.playButtonBg, monetColors.nextButtonBg)
+        assertTrue(android.graphics.Color.alpha(monetColors.emptyNoteColor) > 0)
+
+        val barMetrics = EchoXBarWidgetSizer.computeBarMetrics(null, density = 2f, isLandscape = false)
+        assertEquals(78f, barMetrics.barHeightDp, 0.01f)
+        assertEquals(0, barMetrics.padYPx)
+
+        val tallBarOptions = android.os.Bundle().apply {
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 320)
+            putInt(android.appwidget.AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 160)
+        }
+        val tallBarMetrics = EchoXBarWidgetSizer.computeBarMetrics(tallBarOptions, density = 2f, isLandscape = false)
+        assertEquals(94f, tallBarMetrics.barHeightDp, 0.01f)
+        assertTrue(tallBarMetrics.padYPx > 0)
+
+        val emptyBitmaps = EchoXControlsWidgetRenderer.render(
+            context = context,
+            albumArt = null,
+            isPlaying = false,
+            isFavorite = false,
+            palette = artPalette,
+            metrics = barMetrics
+        )
+        assertEquals(emptyBitmaps.thumbnail.width, emptyBitmaps.thumbnail.height)
+        assertEquals(emptyBitmaps.playPauseButton.width, emptyBitmaps.playPauseButton.height)
+        assertTrue(emptyBitmaps.nextButton.height > emptyBitmaps.nextButton.width)
+        assertEquals(0, android.graphics.Color.alpha(emptyBitmaps.thumbnail.getPixel(0, 0)))
+        assertEquals(0, android.graphics.Color.alpha(emptyBitmaps.badge.getPixel(0, 0)))
+        assertEquals(
+            255,
+            android.graphics.Color.alpha(
+                emptyBitmaps.thumbnail.getPixel(
+                    emptyBitmaps.thumbnail.width / 2,
+                    emptyBitmaps.thumbnail.height / 2
+                )
+            )
+        )
+
+        val sampleArt = android.graphics.Bitmap.createBitmap(120, 120, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.rgb(48, 140, 220))
+        }
+        val activeBitmaps = EchoXControlsWidgetRenderer.render(
+            context = context,
+            albumArt = sampleArt,
+            isPlaying = true,
+            isFavorite = true,
+            palette = artPalette,
+            metrics = barMetrics
+        )
+        val thumbCenter = activeBitmaps.thumbnail.getPixel(
+            activeBitmaps.thumbnail.width / 2,
+            activeBitmaps.thumbnail.height / 2
+        )
+        assertEquals(255, android.graphics.Color.alpha(thumbCenter))
+        assertTrue(android.graphics.Color.blue(thumbCenter) > android.graphics.Color.red(thumbCenter))
+        assertFalse(emptyBitmaps.playPauseButton.sameAs(activeBitmaps.playPauseButton))
+        assertFalse(emptyBitmaps.badge.sameAs(activeBitmaps.badge))
+        sampleArt.recycle()
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `lyrics widget renders Monet and album colors, shows not playing when idle, and displays lyrics only`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val monetColors = EchoXLyricsWidgetRenderer.resolveColors(null, context)
+        val artPalette = AlbumArtPalette(
+            seed = androidx.compose.ui.graphics.Color(0xFF1E88E5),
+            vibrant = androidx.compose.ui.graphics.Color(0xFF00ACC1),
+            darkSurface = androidx.compose.ui.graphics.Color(0xFF092229),
+            accent = androidx.compose.ui.graphics.Color(0xFFFFB300)
+        )
+        val artColors = EchoXLyricsWidgetRenderer.resolveColors(artPalette, context)
+        assertNotEquals(monetColors.barBg, artColors.barBg)
+        assertNotEquals(monetColors.foregroundColor, monetColors.barBg)
+
+        val song = SongEntity(
+            id = 42L,
+            title = "Midnight Sky",
+            artist = "Echo Artist",
+            album = "Neon Dreams",
+            durationMs = 180_000L,
+            uri = "content://media/external/audio/media/42"
+        )
+        val syncedLyrics = LyricsContent(
+            trackKey = "midnight sky::echo artist",
+            title = song.title,
+            artist = song.artist,
+            plainLyrics = "First lyric line\nSecond lyric line",
+            syncedLines = listOf(
+                SyncedLyricLine(1_000L, "First lyric line"),
+                SyncedLyricLine(4_000L, "Second lyric line"),
+                SyncedLyricLine(7_000L, "♪")
+            ),
+            sourceName = "LRCLIB"
+        )
+
+        // Nothing loaded or paused -> "not playing"
+        assertEquals(
+            EchoXLyricsDisplayState.Text("not playing"),
+            EchoXLyricsWidgetRenderer.resolveDisplayState(null, false, null, 0L)
+        )
+        assertEquals(
+            EchoXLyricsDisplayState.Text("not playing"),
+            EchoXLyricsWidgetRenderer.resolveDisplayState(song, false, syncedLyrics, 2_000L)
+        )
+
+        // Playing before first timestamp -> notes placeholder (never song/artist title)
+        assertEquals(
+            EchoXLyricsDisplayState.Notes,
+            EchoXLyricsWidgetRenderer.resolveDisplayState(song, true, syncedLyrics, 200L)
+        )
+
+        // Playing during synced lines -> exact lyric line only
+        assertEquals(
+            EchoXLyricsDisplayState.Text("First lyric line"),
+            EchoXLyricsWidgetRenderer.resolveDisplayState(song, true, syncedLyrics, 1_500L)
+        )
+        assertEquals(
+            EchoXLyricsDisplayState.Text("Second lyric line"),
+            EchoXLyricsWidgetRenderer.resolveDisplayState(song, true, syncedLyrics, 4_500L)
+        )
+        assertEquals(
+            EchoXLyricsDisplayState.Notes,
+            EchoXLyricsWidgetRenderer.resolveDisplayState(song, true, syncedLyrics, 7_500L)
+        )
+
+        // Playing without lyrics -> notes placeholder (never song name / artist name)
+        assertEquals(
+            EchoXLyricsDisplayState.Notes,
+            EchoXLyricsWidgetRenderer.resolveDisplayState(song, true, null, 1_500L)
+        )
+
+        // Playing with plain unsynced lyrics -> first lyric line
+        val plainOnly = syncedLyrics.copy(syncedLines = emptyList())
+        assertEquals(
+            EchoXLyricsDisplayState.Text("First lyric line"),
+            EchoXLyricsWidgetRenderer.resolveDisplayState(song, true, plainOnly, 0L)
+        )
+
+        // Three notes bitmap renders transparently outside notes and visibly draws notes
+        val notesBitmap = EchoXLyricsWidgetRenderer.renderThreeNotesBitmap(
+            context = context,
+            tint = monetColors.foregroundColor
+        )
+        assertEquals(0, android.graphics.Color.alpha(notesBitmap.getPixel(0, 0)))
+        var hasDrawnNotesPixel = false
+        for (x in 0 until notesBitmap.width) {
+            for (y in 0 until notesBitmap.height) {
+                if (android.graphics.Color.alpha(notesBitmap.getPixel(x, y)) > 200) {
+                    hasDrawnNotesPixel = true
+                    break
+                }
+            }
+            if (hasDrawnNotesPixel) break
+        }
+        assertTrue(hasDrawnNotesPixel)
+        notesBitmap.recycle()
     }
 
     @Test
