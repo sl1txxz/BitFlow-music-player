@@ -35,6 +35,7 @@ class DeviceMusicScanner(private val context: Context) {
         const val SOURCE_SAF = "SAF"
         private const val MAX_ALBUM_ART_PX = 800
         private const val ALBUM_ART_JPEG_QUALITY = 90
+        private const val NO_ART_PREFS = "echo_art_probe_cache"
 
         fun requiredAudioPermission(): String {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -43,6 +44,16 @@ class DeviceMusicScanner(private val context: Context) {
                 Manifest.permission.READ_EXTERNAL_STORAGE
             }
         }
+    }
+
+    private sealed interface EmbeddedArtResult {
+        data class Found(val uri: String) : EmbeddedArtResult
+        data object NoArt : EmbeddedArtResult
+        data object OpenFailed : EmbeddedArtResult
+    }
+
+    private val noArtPrefs by lazy {
+        context.getSharedPreferences(NO_ART_PREFS, Context.MODE_PRIVATE)
     }
 
     fun hasAudioPermission(): Boolean {
@@ -163,11 +174,15 @@ class DeviceMusicScanner(private val context: Context) {
                 val folderName = relPath.trim('/').substringAfterLast('/', "Device Music")
 
                 val verifiedArtUri = if (albumId > 0L) {
-                    albumArtCache.getOrPut(albumId) {
-                        probeAlbumArt(id, albumId, contentUri, filePath)
+                    if (albumArtCache.containsKey(albumId)) {
+                        albumArtCache[albumId]
+                    } else {
+                        probeAlbumArt(id, albumId, contentUri, filePath, dateModifiedSec, sizeBytes).also {
+                            albumArtCache[albumId] = it
+                        }
                     }
                 } else {
-                    probeAlbumArt(id, albumId, contentUri, filePath)
+                    probeAlbumArt(id, albumId, contentUri, filePath, dateModifiedSec, sizeBytes)
                 }
 
                 songs.add(
@@ -297,7 +312,12 @@ class DeviceMusicScanner(private val context: Context) {
                 ?.toLongOrNull() ?: 0L
 
             val stableId = -(uri.toString().hashCode().toLong() and 0x7FFFFFFFL).coerceAtLeast(1L)
-            val artBytes = retriever.embeddedPicture
+            val artPresence = EmbeddedArtInspector.detect(context, uri, null)
+            val artBytes = if (artPresence != EmbeddedArtPresence.ABSENT) {
+                runCatching { retriever.embeddedPicture }.getOrNull()
+            } else {
+                null
+            }
             val artUri = if (artBytes != null && artBytes.isNotEmpty()) {
                 saveSafArtCache(stableId, artBytes)
             } else {
@@ -346,12 +366,24 @@ class DeviceMusicScanner(private val context: Context) {
         }
     }
 
-    private fun probeAlbumArt(songId: Long, albumId: Long, songUri: Uri, filePath: String?): String? {
+    private fun probeAlbumArt(
+        songId: Long,
+        albumId: Long,
+        songUri: Uri,
+        filePath: String?,
+        dateModifiedSec: Long,
+        sizeBytes: Long
+    ): String? {
         val cacheDir = File(context.filesDir, "album_art_cache").apply { mkdirs() }
         val cacheFileName = if (albumId > 0L) "album_${albumId}.jpg" else "song_${songId}.jpg"
         val cachedFile = File(cacheDir, cacheFileName)
         if (cachedFile.exists() && cachedFile.length() > 0L) {
             return Uri.fromFile(cachedFile).toString()
+        }
+
+        val fingerprint = "${dateModifiedSec}_${sizeBytes}"
+        if (isMarkedNoArt(cacheFileName, fingerprint)) {
+            return null
         }
 
         val albumArtUri = if (albumId > 0L) {
@@ -363,29 +395,8 @@ class DeviceMusicScanner(private val context: Context) {
             null
         }
 
-        // Tier 1: Embedded picture via content URI (crispest cover art on Android 10-15)
-        extractEmbeddedArtViaUri(songUri, cachedFile)?.let { return it }
-
-        // Tier 2: Embedded picture via filesystem path (OEM / quirky container fallback)
-        if (!filePath.isNullOrBlank()) {
-            extractEmbeddedArtViaPath(filePath, cachedFile)?.let { return it }
-        }
-
-        // Tier 3: MediaStore album art lookup (decoded & resized up to 800px JPEG)
-        if (albumArtUri != null) {
-            try {
-                context.contentResolver.openInputStream(albumArtUri)?.use { input ->
-                    val bytes = input.readBytes()
-                    if (bytes.isNotEmpty()) {
-                        decodeAndSaveJpeg(bytes, cachedFile)?.let { return it }
-                    }
-                }
-            } catch (_: Throwable) {
-                // Continue to next fallback tier
-            }
-        }
-
-        // Tier 4: Android 10+ ContentResolver.loadThumbnail up to 800x800 JPEG
+        // Tier 1: Android 10+ ContentResolver.loadThumbnail up to 800x800 JPEG
+        // (avoids calling MediaMetadataRetriever.getEmbeddedPicture in the app process)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
                 val bitmap = context.contentResolver.loadThumbnail(
@@ -394,16 +405,36 @@ class DeviceMusicScanner(private val context: Context) {
                     null
                 )
                 try {
-                    saveResizedJpeg(bitmap, cachedFile)?.let { return it }
+                    saveResizedJpeg(bitmap, cachedFile)?.let {
+                        clearNoArtMark(cacheFileName)
+                        return it
+                    }
                 } finally {
                     bitmap.recycle()
                 }
             } catch (_: Throwable) {
-                // Continue to raw content URI fallback
+                // Continue to next fallback tier
             }
         }
 
-        // Tier 5: Raw MediaStore content URI fallback if file descriptor exists
+        // Tier 2: MediaStore album art lookup (decoded & resized up to 800px JPEG)
+        if (albumArtUri != null) {
+            try {
+                context.contentResolver.openInputStream(albumArtUri)?.use { input ->
+                    val bytes = input.readBytes()
+                    if (bytes.isNotEmpty()) {
+                        decodeAndSaveJpeg(bytes, cachedFile)?.let {
+                            clearNoArtMark(cacheFileName)
+                            return it
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Continue to next fallback tier
+            }
+        }
+
+        // Tier 3: Raw MediaStore content URI fallback if file descriptor exists
         if (albumArtUri != null) {
             val hasMediaStoreArt = try {
                 context.contentResolver.openAssetFileDescriptor(albumArtUri, "r")?.use { fd ->
@@ -413,25 +444,73 @@ class DeviceMusicScanner(private val context: Context) {
                 false
             }
             if (hasMediaStoreArt) {
+                clearNoArtMark(cacheFileName)
                 return albumArtUri.toString()
             }
         }
 
+        // Tier 4: Embedded picture via MediaMetadataRetriever only when container header
+        // indicates artwork may exist (prevents native getEmbeddedPicture JNI errors on artless files)
+        val artPresence = EmbeddedArtInspector.detect(context, songUri, filePath)
+        val shouldTryRetriever = when (artPresence) {
+            EmbeddedArtPresence.PRESENT -> true
+            EmbeddedArtPresence.ABSENT -> false
+            EmbeddedArtPresence.UNKNOWN -> Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
+        }
+        if (shouldTryRetriever) {
+            val uriResult = extractEmbeddedArtViaUri(songUri, cachedFile)
+            if (uriResult is EmbeddedArtResult.Found) {
+                clearNoArtMark(cacheFileName)
+                return uriResult.uri
+            }
+            // Only fall back to filesystem path when opening the content URI itself failed,
+            // not when the file opened cleanly and simply contained no embedded picture.
+            if (uriResult is EmbeddedArtResult.OpenFailed && !filePath.isNullOrBlank()) {
+                val pathResult = extractEmbeddedArtViaPath(filePath, cachedFile)
+                if (pathResult is EmbeddedArtResult.Found) {
+                    clearNoArtMark(cacheFileName)
+                    return pathResult.uri
+                }
+            }
+        }
+
+        if (dateModifiedSec > 0L || sizeBytes > 0L) {
+            markNoArt(cacheFileName, fingerprint)
+        }
         return null
     }
 
-    private fun extractEmbeddedArtViaUri(songUri: Uri, outFile: File): String? {
+    private fun isMarkedNoArt(cacheKey: String, fingerprint: String): Boolean {
+        return noArtPrefs.getString(cacheKey, null) == fingerprint
+    }
+
+    private fun markNoArt(cacheKey: String, fingerprint: String) {
+        noArtPrefs.edit().putString(cacheKey, fingerprint).apply()
+    }
+
+    private fun clearNoArtMark(cacheKey: String) {
+        if (noArtPrefs.contains(cacheKey)) {
+            noArtPrefs.edit().remove(cacheKey).apply()
+        }
+    }
+
+    private fun extractEmbeddedArtViaUri(songUri: Uri, outFile: File): EmbeddedArtResult {
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(context, songUri)
+            try {
+                retriever.setDataSource(context, songUri)
+            } catch (_: Throwable) {
+                return EmbeddedArtResult.OpenFailed
+            }
             val embedded = retriever.embeddedPicture
             if (embedded != null && embedded.isNotEmpty()) {
-                decodeAndSaveJpeg(embedded, outFile)
+                decodeAndSaveJpeg(embedded, outFile)?.let { EmbeddedArtResult.Found(it) }
+                    ?: EmbeddedArtResult.NoArt
             } else {
-                null
+                EmbeddedArtResult.NoArt
             }
         } catch (_: Throwable) {
-            null
+            EmbeddedArtResult.NoArt
         } finally {
             try {
                 retriever.release()
@@ -440,20 +519,25 @@ class DeviceMusicScanner(private val context: Context) {
         }
     }
 
-    private fun extractEmbeddedArtViaPath(filePath: String, outFile: File): String? {
+    private fun extractEmbeddedArtViaPath(filePath: String, outFile: File): EmbeddedArtResult {
         val file = File(filePath)
-        if (!file.exists() || !file.canRead()) return null
+        if (!file.exists() || !file.canRead()) return EmbeddedArtResult.OpenFailed
         val retriever = MediaMetadataRetriever()
         return try {
-            retriever.setDataSource(filePath)
+            try {
+                retriever.setDataSource(filePath)
+            } catch (_: Throwable) {
+                return EmbeddedArtResult.OpenFailed
+            }
             val embedded = retriever.embeddedPicture
             if (embedded != null && embedded.isNotEmpty()) {
-                decodeAndSaveJpeg(embedded, outFile)
+                decodeAndSaveJpeg(embedded, outFile)?.let { EmbeddedArtResult.Found(it) }
+                    ?: EmbeddedArtResult.NoArt
             } else {
-                null
+                EmbeddedArtResult.NoArt
             }
         } catch (_: Throwable) {
-            null
+            EmbeddedArtResult.NoArt
         } finally {
             try {
                 retriever.release()

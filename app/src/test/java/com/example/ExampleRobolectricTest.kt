@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -55,10 +57,12 @@ import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
+import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.SettingsBackupCodec
 import com.example.data.preferences.UserPreferences
 import com.example.data.sync.DeviceMusicScanner
@@ -72,14 +76,24 @@ import com.example.ui.SonoraBottomNavigationBar
 import com.example.ui.SonoraRoutes
 import com.example.ui.components.BackgroundUsagePromptDialog
 import com.example.ui.screens.EchoXSettingsSheet
+import com.example.ui.screens.ExpressiveLookSelectorGrid
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.MiniPlayerBar
+import com.example.ui.screens.MiuixBottomNavigationBar
+import com.example.ui.screens.MiuixMiniPlayerBar
+import com.example.ui.screens.MiuixPlayerCustomizeSheet
+import com.example.ui.theme.MiSansFontFamily
+import com.example.ui.theme.SonoraTypography
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import com.example.ui.screens.MiuixAccordNowPlayingOverlay
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.NowPlayingSeekSection
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.findActiveSyncedLineIndex
+import com.example.ui.screens.formatRemainingDuration
 import com.example.ui.screens.formatTrackMetaBadge
 import com.example.ui.screens.hasMatchingLyricsForSong
 import com.example.ui.screens.resolveCurrentLyricLine
@@ -87,6 +101,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.EchoXMiuixTheme
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.ExpressivePlusTypography
 import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
@@ -1282,7 +1297,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("now_playing_customize_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("now_playing_customize_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("now_playing_art_size_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_art_size_slider").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -2620,4 +2635,738 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("lyrics_active_line").assertIsDisplayed()
         composeRule.onNodeWithTag("lyrics_resume_autoscroll_button").assertDoesNotExist()
     }
+
+    @Test
+    fun `settings backup codec persists and defaults miuixUiEnabled cleanly`() {
+        val withMiuix = UserPreferences(
+            miuixUiEnabled = true,
+            nowPlayingLook = NowPlayingLook.EXPRESSIVE_PLUS,
+            albumArtTheme = true
+        )
+        val json = SettingsBackupCodec.exportToJson(withMiuix)
+        val restored = SettingsBackupCodec.importFromJson(json).getOrThrow()
+        assertTrue(restored.miuixUiEnabled)
+        assertEquals(NowPlayingLook.EXPRESSIVE_PLUS, restored.nowPlayingLook)
+        assertTrue(restored.albumArtTheme)
+
+        val legacyRestored = SettingsBackupCodec.importFromJson("""{"version": 4}""").getOrThrow()
+        assertFalse(legacyRestored.miuixUiEnabled)
+    }
+
+    @Test
+    fun `formatRemainingDuration computes negative countdown accurately`() {
+        assertEquals("-3:10", formatRemainingDuration(positionMs = 28_000L, durationMs = 218_000L))
+        assertEquals("-0:00", formatRemainingDuration(positionMs = 180_000L, durationMs = 180_000L))
+        assertEquals("-0:00", formatRemainingDuration(positionMs = 10_000L, durationMs = 0L))
+    }
+
+    @Test
+    fun `enabling Miuix UI shows warning popup before switching and supports cancel or confirm`() {
+        val miuixEnabled = mutableStateOf(false)
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(miuixUiEnabled = miuixEnabled.value),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {},
+                    onMiuixUiEnabledChange = { miuixEnabled.value = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Clicking Miuix UI toggle when OFF opens warning popup rather than enabling immediately
+        composeRule.onNodeWithTag("settings_miuix_ui_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_enable_warning_dialog").assertIsDisplayed()
+        assertFalse(miuixEnabled.value)
+
+        // Cancel leaves M3 Expressive intact
+        composeRule.onNodeWithTag("miuix_warning_cancel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_enable_warning_dialog").assertDoesNotExist()
+        assertFalse(miuixEnabled.value)
+
+        // Confirm switches Miuix UI ON
+        composeRule.onNodeWithTag("settings_miuix_ui_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_warning_confirm_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(miuixEnabled.value)
+    }
+
+    @Test
+    fun `when Miuix UI is active, Material 3 Expressive player controls are disabled and can be reenabled`() {
+        val miuixEnabled = mutableStateOf(true)
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(miuixUiEnabled = miuixEnabled.value),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {},
+                    onMiuixUiEnabledChange = { miuixEnabled.value = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("miuix_m3_disabled_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_album_art_theme_switch").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_np_look_expressive").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_art_size_slider").performScrollTo().assertIsNotEnabled()
+
+        // Toggling Material 3 Expressive back on restores controls
+        composeRule.onNodeWithTag("reenable_m3_expressive_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(miuixEnabled.value)
+        composeRule.onNodeWithTag("settings_album_art_theme_switch").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("settings_np_look_expressive").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `Miuix Accord player shows negative remaining time, live volume slider, and transitions to lyrics and queue`() {
+        val song = sampleSong(id = 888L, title = "Lovers Rock", artist = "TV Girl").copy(durationMs = 213_000L)
+        val synced = listOf(
+            SyncedLyricLine(10_000L, "Are you sick of me?"),
+            SyncedLyricLine(20_000L, "Would you like to be?")
+        )
+        val isPlaying = mutableStateOf(true)
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                MiuixAccordNowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = isPlaying.value,
+                        positionMs = 12_000L,
+                        durationMs = 213_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        songId = song.id,
+                        queryTitle = song.title,
+                        queryArtist = song.artist,
+                        lyricsContent = LyricsContent(
+                            trackKey = "lovers rock::tv girl",
+                            title = song.title,
+                            artist = song.artist,
+                            plainLyrics = synced.joinToString("\n") { it.text },
+                            syncedLines = synced,
+                            sourceName = "LRCLIB"
+                        )
+                    ),
+                    onCollapse = {},
+                    onTogglePlayPause = { isPlaying.value = !isPlaying.value },
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("miuix_now_playing_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_player_artwork").assertIsDisplayed()
+        composeRule.onNodeWithText("Lovers Rock").assertIsDisplayed()
+        composeRule.onNodeWithText("TV Girl").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_player_elapsed_time").assertTextEquals("0:12")
+        composeRule.onNodeWithTag("miuix_player_remaining_time").assertTextEquals("-3:21")
+        composeRule.onNodeWithTag("miuix_volume_slider").assertIsDisplayed()
+
+        // Toggle Lyrics view (shrinks album art to compact header and shows synced lyrics)
+        composeRule.onNodeWithTag("miuix_player_lyrics_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_lyrics_view").assertIsDisplayed()
+        composeRule.onNodeWithText("Are you sick of me?").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_player_artwork").assertIsDisplayed()
+
+        // Toggle Play/Pause zooms artwork smoothly without errors
+        composeRule.onNodeWithTag("miuix_player_play_pause").performClick()
+        composeRule.waitForIdle()
+        assertFalse(isPlaying.value)
+
+        // Toggle Queue view
+        composeRule.onNodeWithTag("miuix_player_queue_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_queue_view").assertIsDisplayed()
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `Miuix Accord player animates smoothly back from lyrics and queue to player across spring frames without crashing`() {
+        val song = sampleSong(id = 889L, title = "Bad Apple!!", artist = "Unknown artist").copy(durationMs = 218_000L)
+        val synced = listOf(
+            SyncedLyricLine(0L, "Nagareteku toki no naka de"),
+            SyncedLyricLine(12_000L, "Kedarusa ga hora guruguru mawatte")
+        )
+        val isPlaying = mutableStateOf(true)
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.setContent {
+                EchoXMiuixTheme {
+                    MiuixAccordNowPlayingOverlay(
+                        playbackState = PlaybackUiState(
+                            currentSong = song,
+                            queue = listOf(song),
+                            currentIndex = 0,
+                            isPlaying = isPlaying.value,
+                            positionMs = 15_000L,
+                            durationMs = 218_000L
+                        ),
+                        favoriteSong = false,
+                        lyricsState = LyricsUiState(
+                            songId = song.id,
+                            queryTitle = song.title,
+                            queryArtist = song.artist,
+                            lyricsContent = LyricsContent(
+                                trackKey = "bad apple!!::unknown artist",
+                                title = song.title,
+                                artist = song.artist,
+                                plainLyrics = synced.joinToString("\n") { it.text },
+                                syncedLines = synced,
+                                sourceName = "LRCLIB"
+                            )
+                        ),
+                        onCollapse = {},
+                        onTogglePlayPause = { isPlaying.value = !isPlaying.value },
+                        onSkipNext = {},
+                        onSkipPrevious = {},
+                        onSeekTo = {},
+                        onToggleShuffle = {},
+                        onCycleRepeat = {},
+                        onToggleFavorite = {},
+                        onSpeedChange = {},
+                        onPitchChange = {},
+                        onResetAudioParams = {},
+                        onSelectQueueIndex = {}
+                    )
+                }
+            }
+
+            // Step into LYRICS frame-by-frame
+            composeRule.onNodeWithTag("miuix_player_lyrics_toggle").performClick()
+            repeat(45) { composeRule.mainClock.advanceTimeBy(16L) }
+            composeRule.onNodeWithTag("miuix_lyrics_view").assertIsDisplayed()
+
+            // Step back from LYRICS -> PLAYER frame-by-frame (previously triggered negative padding on spring overshoot)
+            composeRule.onNodeWithTag("miuix_player_lyrics_toggle").performClick()
+            repeat(60) { composeRule.mainClock.advanceTimeBy(16L) }
+            composeRule.onNodeWithTag("miuix_player_artwork").assertIsDisplayed()
+
+            // Step into QUEUE and toggle play/pause while transitioning back to PLAYER
+            composeRule.onNodeWithTag("miuix_player_queue_toggle").performClick()
+            repeat(45) { composeRule.mainClock.advanceTimeBy(16L) }
+            composeRule.onNodeWithTag("miuix_queue_view").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("miuix_player_play_pause").performClick()
+            composeRule.onNodeWithTag("miuix_player_queue_toggle").performClick()
+            repeat(60) { composeRule.mainClock.advanceTimeBy(16L) }
+            assertFalse(isPlaying.value)
+            composeRule.onNodeWithTag("miuix_now_playing_screen").assertIsDisplayed()
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w360dp-h560dp")
+    fun `Miuix Accord player tolerates compact height and out-of-range speed or pitch without crashing`() {
+        val song = sampleSong(id = 890L, title = "Compact Track", artist = "Test Artist").copy(durationMs = 180_000L)
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                MiuixAccordNowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 0L,
+                        durationMs = 180_000L,
+                        playbackSpeed = 3.5f,
+                        playbackPitch = 0.1f
+                    ),
+                    favoriteSong = true,
+                    lyricsState = LyricsUiState(
+                        songId = song.id,
+                        queryTitle = song.title,
+                        queryArtist = song.artist,
+                        errorMessage = "   "
+                    ),
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_now_playing_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_player_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Audio Speed & Pitch").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Playback Speed: 2.00x").assertIsDisplayed()
+        composeRule.onNodeWithText("Pitch: 0.50x").assertIsDisplayed()
+        composeRule.onNodeWithText("Done").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("miuix_player_lyrics_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_lyrics_view").assertIsDisplayed()
+        composeRule.onNodeWithText("No lyrics found for this track yet.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `EchoXMiuixTheme applies MiSans typography while SonoraTheme keeps SonoraTypography`() {
+        var miuixBodyFontFamily: androidx.compose.ui.text.font.FontFamily? = null
+        var miuixNativeFontFamily: androidx.compose.ui.text.font.FontFamily? = null
+        var m3BodyFontFamily: androidx.compose.ui.text.font.FontFamily? = null
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                miuixBodyFontFamily = MaterialTheme.typography.bodyLarge.fontFamily
+                miuixNativeFontFamily = top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles.body1.fontFamily
+            }
+            SonoraTheme {
+                m3BodyFontFamily = MaterialTheme.typography.bodyLarge.fontFamily
+            }
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(MiSansFontFamily, miuixBodyFontFamily)
+        assertEquals(MiSansFontFamily, miuixNativeFontFamily)
+        assertEquals(SonoraTypography.bodyLarge.fontFamily, m3BodyFontFamily)
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `Miuix frosted bottom pill is icon-only with concentric circular indicator and pairs with frosted mini-player`() {
+        val currentRoute = mutableStateOf(SonoraRoutes.ROUTE_HOME)
+        val isPlaying = mutableStateOf(true)
+        val song = sampleSong(id = 901L, title = "Midnight City", artist = "M83")
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                val hazeState = androidx.compose.runtime.remember { HazeState() }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(state = hazeState)
+                    )
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                    ) {
+                        MiuixMiniPlayerBar(
+                            playbackState = PlaybackUiState(
+                                currentSong = song,
+                                queue = listOf(song),
+                                currentIndex = 0,
+                                isPlaying = isPlaying.value,
+                                positionMs = 30_000L,
+                                durationMs = 240_000L
+                            ),
+                            onExpand = {},
+                            onTogglePlayPause = { isPlaying.value = !isPlaying.value },
+                            onSkipNext = {},
+                            hazeState = hazeState
+                        )
+                        MiuixBottomNavigationBar(
+                            tabs = com.example.ui.topLevelDestinations,
+                            currentRoute = currentRoute.value,
+                            visible = true,
+                            onSelectRoute = { currentRoute.value = it },
+                            hazeState = hazeState
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sonora_bottom_nav_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_nav_active_indicator").assertIsDisplayed()
+        composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed()
+
+        // No text labels should exist in the nav pill
+        composeRule.onNodeWithText("Home", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Search", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Library", useUnmergedTree = true).assertDoesNotExist()
+
+        // Concentric indicator must be a true circle (width == height)
+        val homeInd = composeRule.onNodeWithTag("miuix_nav_active_indicator", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertEquals(homeInd.width, homeInd.height, 1f)
+
+        // Switch to Search — circle slides right
+        composeRule.onNodeWithTag("nav_search").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SonoraRoutes.ROUTE_SEARCH, currentRoute.value)
+        composeRule.onNodeWithText("Search", useUnmergedTree = true).assertDoesNotExist()
+        val searchInd = composeRule.onNodeWithTag("miuix_nav_active_indicator", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(searchInd.left > homeInd.left)
+
+        // Switch to Library — circle slides further right
+        composeRule.onNodeWithTag("nav_library").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SonoraRoutes.ROUTE_LIBRARY, currentRoute.value)
+        composeRule.onNodeWithText("Library", useUnmergedTree = true).assertDoesNotExist()
+        val libraryInd = composeRule.onNodeWithTag("miuix_nav_active_indicator", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(libraryInd.left > searchInd.left)
+
+        // Verify mini-player toggle still works
+        composeRule.onNodeWithTag("mini_player_play_pause").performClick()
+        composeRule.waitForIdle()
+        assertFalse(isPlaying.value)
+    }
+
+    @Test
+    fun `ExpressiveLookSelectorGrid displays Accord option and selects it`() {
+        val selected = mutableStateOf(NowPlayingLook.DEFAULT)
+        composeRule.setContent {
+            SonoraTheme {
+                ExpressiveLookSelectorGrid(
+                    selectedLook = selected.value,
+                    enabled = true,
+                    onSelect = { selected.value = it },
+                    testTagProvider = { "settings_np_look_${it.name.lowercase()}" }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_np_look_accord").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingLook.ACCORD, selected.value)
+        composeRule.onNodeWithText("Accord").assertIsDisplayed()
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `Accord look renders inside SonoraTheme and exposes player switcher and customize menu`() {
+        val song = sampleSong(id = 701L, title = "Midnight City", artist = "M83").copy(durationMs = 243_000L)
+        val look = mutableStateOf(NowPlayingLook.ACCORD)
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 45_000L,
+                        durationMs = 243_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(songId = song.id),
+                    nowPlayingLook = look.value,
+                    onNowPlayingLookChange = { look.value = it },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("miuix_now_playing_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_player_more").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("accord_open_customize_menu_item").assertIsDisplayed()
+        composeRule.onNodeWithText("Customize & Player Look").assertIsDisplayed()
+        composeRule.onNodeWithTag("accord_switch_look_default").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingLook.DEFAULT, look.value)
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `MiuixAccordNowPlayingOverlay shows Customize Player menu item and MiuixPlayerCustomizeSheet triggers callbacks`() {
+        val song = sampleSong(id = 702L, title = "Resonance", artist = "Home").copy(durationMs = 212_000L)
+        val openCustomizeCount = mutableStateOf(0)
+        val showSheet = mutableStateOf(false)
+        val backdrop = mutableStateOf(NowPlayingBackdropStyle.GRADIENT)
+        val showVolume = mutableStateOf(true)
+        val resetCount = mutableStateOf(0)
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                MiuixAccordNowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 10_000L,
+                        durationMs = 212_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(songId = song.id),
+                    backdropStyle = backdrop.value,
+                    showVolumeSlider = showVolume.value,
+                    onOpenCustomize = {
+                        openCustomizeCount.value += 1
+                        showSheet.value = true
+                    },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+
+                if (showSheet.value) {
+                    MiuixPlayerCustomizeSheet(
+                        backdropStyle = backdrop.value,
+                        onBackdropStyleChange = { backdrop.value = it },
+                        artCornerRadiusDp = 14f,
+                        onArtCornerRadiusDpChange = {},
+                        titleScale = 1.0f,
+                        onTitleScaleChange = {},
+                        lyricsTextScale = 1.0f,
+                        onLyricsTextScaleChange = {},
+                        showAmbientGlow = true,
+                        onShowAmbientGlowChange = {},
+                        showArtShadow = true,
+                        onShowArtShadowChange = {},
+                        playPauseArtZoom = true,
+                        onPlayPauseArtZoomChange = {},
+                        showArtistName = true,
+                        onShowArtistNameChange = {},
+                        showAlbumName = false,
+                        onShowAlbumNameChange = {},
+                        showFavoriteButton = true,
+                        onShowFavoriteButtonChange = {},
+                        showSeekTimes = true,
+                        onShowSeekTimesChange = {},
+                        showRemainingTime = true,
+                        onShowRemainingTimeChange = {},
+                        showVolumeSlider = showVolume.value,
+                        onShowVolumeSliderChange = { showVolume.value = it },
+                        showBottomDock = true,
+                        onShowBottomDockChange = {},
+                        onReset = { resetCount.value += 1 },
+                        onDismiss = { showSheet.value = false }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("miuix_player_more").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Customize Player").assertIsDisplayed()
+        composeRule.onNodeWithTag("accord_open_customize_menu_item").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, openCustomizeCount.value)
+        composeRule.onNodeWithTag("miuix_player_customize_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_customize_art_size_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_customize_backdrop_pure_black").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingBackdropStyle.PURE_BLACK, backdrop.value)
+
+        composeRule.onNodeWithTag("miuix_toggle_volume_slider").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(showVolume.value)
+
+        composeRule.onNodeWithTag("miuix_customize_reset_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, resetCount.value)
+    }
+
+    @Test
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `MiuixAccordNowPlayingOverlay resizes album artwork when albumArtScale changes`() {
+        val song = sampleSong(id = 703L, title = "Sunset Lover", artist = "Petit Biscuit").copy(durationMs = 237_000L)
+        val artScale = mutableStateOf(1.0f)
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                MiuixAccordNowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 15_000L,
+                        durationMs = 237_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(songId = song.id),
+                    albumArtScale = artScale.value,
+                    onAlbumArtScaleChange = { artScale.value = it },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val initialWidth = composeRule.onNodeWithTag("miuix_player_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+
+        artScale.value = 0.60f
+        composeRule.waitForIdle()
+        repeat(10) { composeRule.mainClock.advanceTimeBy(40L) }
+        composeRule.waitForIdle()
+
+        val shrunkWidth = composeRule.onNodeWithTag("miuix_player_artwork")
+            .fetchSemanticsNode().boundsInRoot.width
+        assertTrue(
+            "Expected Accord artwork to shrink when albumArtScale is reduced ($shrunkWidth < $initialWidth)",
+            shrunkWidth < initialWidth
+        )
+    }
+
+    @Test
+    fun `EchoXSettingsSheet keeps M3 layout disabled in Miuix mode while new player customizations remain enabled`() {
+        val backdrop = mutableStateOf(NowPlayingBackdropStyle.GRADIENT)
+        val showVolume = mutableStateOf(true)
+
+        composeRule.setContent {
+            EchoXMiuixTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        miuixUiEnabled = true,
+                        backdropStyle = backdrop.value,
+                        showVolumeSlider = showVolume.value
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {},
+                    onBackdropStyleChange = { backdrop.value = it },
+                    onShowVolumeSliderChange = { showVolume.value = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_np_look_expressive").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_backdrop_pure_black").performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingBackdropStyle.PURE_BLACK, backdrop.value)
+
+        composeRule.onNodeWithTag("settings_np_volume_slider_switch").performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertFalse(showVolume.value)
+
+        composeRule.onNodeWithTag("settings_miuix_art_size_slider").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun `SettingsBackupCodec round-trips Accord look and all nine new customization preferences`() {
+        val original = UserPreferences(
+            nowPlayingLook = NowPlayingLook.ACCORD,
+            showRemainingTime = true,
+            playButtonShape = NowPlayingPlayButtonShape.PILL,
+            backdropStyle = NowPlayingBackdropStyle.ART_BLUR,
+            showArtistName = false,
+            showFavoriteButton = false,
+            showSecondaryControls = false,
+            showVolumeSlider = false,
+            lyricsTextScale = 1.25f,
+            playPauseArtZoom = false
+        )
+
+        val json = SettingsBackupCodec.exportToJson(original)
+        val restored = SettingsBackupCodec.importFromJson(json).getOrThrow()
+
+        assertEquals(NowPlayingLook.ACCORD, restored.nowPlayingLook)
+        assertEquals(true, restored.showRemainingTime)
+        assertEquals(NowPlayingPlayButtonShape.PILL, restored.playButtonShape)
+        assertEquals(NowPlayingBackdropStyle.ART_BLUR, restored.backdropStyle)
+        assertEquals(false, restored.showArtistName)
+        assertEquals(false, restored.showFavoriteButton)
+        assertEquals(false, restored.showSecondaryControls)
+        assertEquals(false, restored.showVolumeSlider)
+        assertEquals(1.25f, restored.lyricsTextScale, 0.001f)
+        assertEquals(false, restored.playPauseArtZoom)
+    }
 }
+
+

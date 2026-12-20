@@ -17,6 +17,7 @@ jobs:
   build-and-test:
     name: Build EchoX Android & Test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -33,6 +34,27 @@ jobs:
         with:
           packages: 'platforms;android-36 build-tools;36.0.0 platform-tools'
           accept-android-sdk-licenses: true
+
+      - name: Install Android API 37 SDK (compileSdk 37)
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_DIR" ]; then
+            echo "ERROR: ANDROID_HOME / ANDROID_SDK_ROOT is not set."
+            exit 1
+          fi
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          if sdkmanager "platforms;android-37"; then
+            echo "Installed platforms;android-37"
+          elif sdkmanager "platforms;android-37.0"; then
+            echo "Installed platforms;android-37.0; linking android-37 -> android-37.0 for AGP"
+            if [ ! -e "$SDK_DIR/platforms/android-37" ]; then
+              ln -s "$SDK_DIR/platforms/android-37.0" "$SDK_DIR/platforms/android-37"
+            fi
+          else
+            echo "ERROR: Failed to install Android API 37 platform package."
+            exit 1
+          fi
+          sdkmanager "build-tools;37.0.0" || echo "build-tools;37.0.0 unavailable, continuing with 36.0.0"
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -53,7 +75,7 @@ jobs:
       - name: Run Robolectric and Unit Tests
         run: |
           export JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2"
-          ./gradlew :app:testDebugUnitTest --console=plain --no-daemon
+          ./gradlew :app:testDebugUnitTest --console=plain --no-daemon --stacktrace
 
       - name: Upload Test Report
         if: always()
@@ -65,7 +87,7 @@ jobs:
           retention-days: 14
 
       - name: Build Debug APK, Release APK & Release AAB
-        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --console=plain --no-daemon
+        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --console=plain --no-daemon --stacktrace
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4

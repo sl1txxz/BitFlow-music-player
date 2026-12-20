@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -119,7 +120,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -153,10 +159,12 @@ import com.example.data.local.SongEntity
 import com.example.data.lyrics.LyricsContent
 import com.example.data.lyrics.LyricsSource
 import com.example.data.model.RepeatMode
+import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.player.PlaybackProgress
 import com.example.player.PlaybackUiState
@@ -519,6 +527,24 @@ fun NowPlayingOverlay(
     onNowPlayingAccentModeChange: (NowPlayingAccentMode) -> Unit = {},
     cardStyleFullWidthSeekBar: Boolean = true,
     onCardStyleFullWidthSeekBarChange: (Boolean) -> Unit = {},
+    showRemainingTime: Boolean = false,
+    onShowRemainingTimeChange: (Boolean) -> Unit = {},
+    playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
+    onPlayButtonShapeChange: (NowPlayingPlayButtonShape) -> Unit = {},
+    backdropStyle: NowPlayingBackdropStyle = NowPlayingBackdropStyle.GRADIENT,
+    onBackdropStyleChange: (NowPlayingBackdropStyle) -> Unit = {},
+    showArtistName: Boolean = true,
+    onShowArtistNameChange: (Boolean) -> Unit = {},
+    showFavoriteButton: Boolean = true,
+    onShowFavoriteButtonChange: (Boolean) -> Unit = {},
+    showSecondaryControls: Boolean = true,
+    onShowSecondaryControlsChange: (Boolean) -> Unit = {},
+    showVolumeSlider: Boolean = true,
+    onShowVolumeSliderChange: (Boolean) -> Unit = {},
+    lyricsTextScale: Float = 1.0f,
+    onLyricsTextScaleChange: (Float) -> Unit = {},
+    playPauseArtZoom: Boolean = true,
+    onPlayPauseArtZoomChange: (Boolean) -> Unit = {},
     isDarkTheme: Boolean = true,
     onToggleThemeMode: () -> Unit = {},
     onResetLayoutCustomization: () -> Unit = {},
@@ -718,10 +744,13 @@ fun NowPlayingOverlay(
     val isExpressiveLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE
     val isExpressivePlusLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE_PLUS
     val isCardStyleLook = nowPlayingLook == NowPlayingLook.CARD_STYLE
+    val isAccordLook = nowPlayingLook == NowPlayingLook.ACCORD
     val isLightCardStyle = isCardStyleLook && !isDarkTheme
     val hasRichPaletteLook = isExpressiveLook || isExpressivePlusLook
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInNowPlaying = customBg.isActive && customBg.applyToNowPlaying
+    val isPureBlackBackdrop = backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBgInNowPlaying
+    val useArtBlurBackdrop = backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying && !song.artUri.isNullOrBlank()
     val bgBrush = remember(
         nowPlayingLook,
         expBgTop,
@@ -729,10 +758,17 @@ fun NowPlayingOverlay(
         animatedBaseBg,
         deeperTint,
         rawCardStylePalette.background,
-        useCustomBgInNowPlaying
+        useCustomBgInNowPlaying,
+        backdropStyle
     ) {
-        if (useCustomBgInNowPlaying) {
-            when (nowPlayingLook) {
+        when {
+            backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBgInNowPlaying -> Brush.verticalGradient(
+                colors = listOf(Color.Black, Color.Black)
+            )
+            backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying -> Brush.verticalGradient(
+                colors = listOf(Color.Black.copy(alpha = 0.36f), Color.Black.copy(alpha = 0.68f))
+            )
+            useCustomBgInNowPlaying -> when (nowPlayingLook) {
                 NowPlayingLook.EXPRESSIVE -> Brush.verticalGradient(
                     colors = listOf(expBgTop.copy(alpha = 0.56f), expBgBottom.copy(alpha = 0.68f))
                 )
@@ -745,7 +781,7 @@ fun NowPlayingOverlay(
                         rawCardStylePalette.background.copy(alpha = 0.58f)
                     )
                 )
-                NowPlayingLook.DEFAULT -> Brush.verticalGradient(
+                NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(
                     colors = listOf(
                         animatedBaseBg.copy(alpha = 0.52f),
                         deeperTint.copy(alpha = 0.60f),
@@ -753,14 +789,13 @@ fun NowPlayingOverlay(
                     )
                 )
             }
-        } else {
-            when (nowPlayingLook) {
+            else -> when (nowPlayingLook) {
                 NowPlayingLook.EXPRESSIVE -> Brush.verticalGradient(colors = listOf(expBgTop, expBgBottom))
                 NowPlayingLook.EXPRESSIVE_PLUS -> Brush.verticalGradient(colors = listOf(Color.Black, Color.Black))
                 NowPlayingLook.CARD_STYLE -> Brush.verticalGradient(
                     colors = listOf(rawCardStylePalette.background, rawCardStylePalette.background)
                 )
-                NowPlayingLook.DEFAULT -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
+                NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
             }
         }
     }
@@ -768,7 +803,7 @@ fun NowPlayingOverlay(
         NowPlayingLook.EXPRESSIVE -> Color.Black.copy(alpha = 0.30f)
         NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.46f)
         NowPlayingLook.CARD_STYLE -> rawCardStylePalette.cardSurface
-        NowPlayingLook.DEFAULT -> NowPlayingControlSurface
+        NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> NowPlayingControlSurface
     }
     val menuAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) lerp(rawCardStylePalette.playCard, Color.Black, 0.52f) else rawCardStylePalette.onActiveChipCard
@@ -822,6 +857,56 @@ fun NowPlayingOverlay(
         }
     }
 
+    if (isAccordLook) {
+        MiuixAccordNowPlayingOverlay(
+            playbackState = playbackState,
+            favoriteSong = favoriteSong,
+            lyricsState = lyricsState,
+            isExpanded = isExpanded,
+            sharedTransitionScope = sharedTransitionScope,
+            animatedVisibilityScope = animatedVisibilityScope,
+            onCollapse = onCollapse,
+            onPrepareLyrics = onPrepareLyrics,
+            onSelectLyricsSource = onSelectLyricsSource,
+            onFetchLyrics = onFetchLyrics,
+            onSaveCustomLyrics = onSaveCustomLyrics,
+            onClearLyrics = onClearLyrics,
+            onTogglePlayPause = onTogglePlayPause,
+            onSkipNext = onSkipNext,
+            onSkipPrevious = onSkipPrevious,
+            onSeekTo = onSeekTo,
+            onToggleShuffle = onToggleShuffle,
+            onCycleRepeat = onCycleRepeat,
+            onToggleFavorite = onToggleFavorite,
+            onSpeedChange = onSpeedChange,
+            onPitchChange = onPitchChange,
+            onResetAudioParams = onResetAudioParams,
+            onSelectQueueIndex = onSelectQueueIndex,
+            onEditTrackMetadata = onEditTrackMetadata,
+            showPlayerLookSwitcher = true,
+            onNowPlayingLookChange = onNowPlayingLookChange,
+            onOpenCustomize = { showCustomizeSheet = true },
+            backdropStyle = backdropStyle,
+            showAmbientGlow = showAmbientGlow,
+            artCornerRadiusDp = artCornerRadiusDp,
+            albumArtScale = liveArtScale,
+            onAlbumArtScaleChange = { scale ->
+                liveArtScale = scale
+                onAlbumArtScaleChange(scale)
+            },
+            showArtShadow = showArtShadow,
+            titleScale = titleScale,
+            showArtistName = showArtistName,
+            showAlbumName = showAlbumName,
+            showFavoriteButton = showFavoriteButton,
+            showSeekTimes = showSeekTimes,
+            showRemainingTime = showRemainingTime,
+            showVolumeSlider = showVolumeSlider,
+            showBottomDock = showBottomDock,
+            lyricsTextScale = lyricsTextScale,
+            playPauseArtZoom = playPauseArtZoom
+        )
+    } else {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -854,7 +939,7 @@ fun NowPlayingOverlay(
                 alpha = swipeAlpha
             }
             .clip(RoundedCornerShape(swipeCorner))
-            .then(if (useCustomBgInNowPlaying) Modifier else Modifier.background(bgBrush))
+            .then(if (useCustomBgInNowPlaying || useArtBlurBackdrop) Modifier else Modifier.background(bgBrush))
             .testTag("now_playing_screen")
     ) {
         if (useCustomBgInNowPlaying) {
@@ -868,9 +953,31 @@ fun NowPlayingOverlay(
                     .fillMaxSize()
                     .background(bgBrush)
             )
+        } else if (useArtBlurBackdrop) {
+            val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Modifier.blur(radius = 34.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            } else Modifier
+            val blurContext = LocalContext.current
+            AsyncImage(
+                model = remember(blurContext, song.artUri) {
+                    ImageRequest.Builder(blurContext)
+                        .data(song.artUri)
+                        .size(256)
+                        .crossfade(280)
+                        .build()
+                },
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().then(blurMod)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(bgBrush)
+            )
         }
         // Ambient artwork glow bloom on sheet rise
-        if (!isExpressivePlusLook && !isCardStyleLook && showAmbientGlow) {
+        if (!isExpressivePlusLook && !isCardStyleLook && showAmbientGlow && !isPureBlackBackdrop) {
             val glowColor = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface
             Box(
                 modifier = Modifier
@@ -1034,7 +1141,16 @@ fun NowPlayingOverlay(
                                     showTrackBadge ||
                                     !showHeaderThemeToggle ||
                                     nowPlayingAccentMode != NowPlayingAccentMode.ALBUM_ART ||
-                                    !cardStyleFullWidthSeekBar
+                                    !cardStyleFullWidthSeekBar ||
+                                    showRemainingTime ||
+                                    playButtonShape != NowPlayingPlayButtonShape.ROUNDED ||
+                                    backdropStyle != NowPlayingBackdropStyle.GRADIENT ||
+                                    !showArtistName ||
+                                    !showFavoriteButton ||
+                                    !showSecondaryControls ||
+                                    !showVolumeSlider ||
+                                    lyricsTextScale != 1.0f ||
+                                    !playPauseArtZoom
                                 TextButton(
                                     onClick = {
                                         onResetAudioParams()
@@ -1288,7 +1404,14 @@ fun NowPlayingOverlay(
                         onCycleRepeat = onCycleRepeat,
                         onSkipPrevious = rawSkipPrevious,
                         onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = rawSkipNext
+                        onSkipNext = rawSkipNext,
+                        showRemainingTime = showRemainingTime,
+                        playButtonShape = playButtonShape,
+                        showArtistName = showArtistName,
+                        showFavoriteButton = showFavoriteButton,
+                        showSecondaryControls = showSecondaryControls,
+                        lyricsTextScale = lyricsTextScale,
+                        playPauseArtZoom = playPauseArtZoom
                     )
                 } else if (isExpressivePlusLook) {
                     ExpressivePlusNowPlayingContent(
@@ -1334,7 +1457,13 @@ fun NowPlayingOverlay(
                         onCycleRepeat = onCycleRepeat,
                         onSkipPrevious = rawSkipPrevious,
                         onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = rawSkipNext
+                        onSkipNext = rawSkipNext,
+                        showRemainingTime = showRemainingTime,
+                        playButtonShape = playButtonShape,
+                        showArtistName = showArtistName,
+                        showFavoriteButton = showFavoriteButton,
+                        showSecondaryControls = showSecondaryControls,
+                        lyricsTextScale = lyricsTextScale
                     )
                 } else {
                     Box(
@@ -1540,7 +1669,7 @@ fun NowPlayingOverlay(
                         label = "expressiveSquareCorner"
                     )
                     val squarePlayScale by animateFloatAsState(
-                        targetValue = if (playbackState.isPlaying) 1f else 0.92f,
+                        targetValue = if (!playPauseArtZoom || playbackState.isPlaying) 1f else 0.92f,
                         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "expressiveArtScale"
                     )
@@ -1554,6 +1683,7 @@ fun NowPlayingOverlay(
                             timeTextStyle = MaterialTheme.typography.labelMedium,
                             seekBarStyle = seekBarStyle,
                             showSeekTimes = showSeekTimes,
+                            showRemainingTime = showRemainingTime,
                             onScrubStateChange = { isScrubbingSeekBar = it },
                             onSeekTo = onSeekTo,
                             modifier = Modifier.fillMaxWidth()
@@ -1568,6 +1698,7 @@ fun NowPlayingOverlay(
                             accentColor = expPillAccent,
                             containerColor = Color.Black.copy(alpha = 0.22f),
                             alignment = lyricsAlignment,
+                            textScale = lyricsTextScale,
                             onClick = { showLyricsPanel = true },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1587,6 +1718,7 @@ fun NowPlayingOverlay(
                             buttonOrder = buttonOrder,
                             buttonAlpha = safeControlsAlpha,
                             controlScale = safeControlScale,
+                            playButtonShape = playButtonShape,
                             onSkipPrevious = onSkipPrevious,
                             onTogglePlayPause = onTogglePlayPause,
                             onSkipNext = onSkipNext
@@ -1692,21 +1824,25 @@ fun NowPlayingOverlay(
                                     .fillMaxWidth()
                                     .testTag("expressive_title")
                             )
-                            Spacer(Modifier.height(if (compactHeight) 1.dp else 2.dp))
-                            val expSubtitleLine = if (showAlbumName && song.album.isNotBlank()) {
-                                "${song.artist} • ${song.album}"
-                            } else {
-                                song.artist
+                            val expSubtitleLine = buildString {
+                                if (showArtistName && song.artist.isNotBlank()) append(song.artist)
+                                if (showAlbumName && song.album.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append(song.album)
+                                }
                             }
-                            Text(
-                                text = expSubtitleLine,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White.copy(alpha = 0.86f),
-                                textAlign = resolvedTitleTextAlign,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (expSubtitleLine.isNotBlank()) {
+                                Spacer(Modifier.height(if (compactHeight) 1.dp else 2.dp))
+                                Text(
+                                    text = expSubtitleLine,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color.White.copy(alpha = 0.86f),
+                                    textAlign = resolvedTitleTextAlign,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             if (!trackBadge.isNullOrBlank()) {
                                 Spacer(Modifier.height(4.dp))
                                 TrackMetaBadgeChip(
@@ -1777,7 +1913,7 @@ fun NowPlayingOverlay(
                         label = "nowPlayingArtCorner"
                     )
                     val artScale by animateFloatAsState(
-                        targetValue = if (playbackState.isPlaying) 1f else 0.92f,
+                        targetValue = if (!playPauseArtZoom || playbackState.isPlaying) 1f else 0.92f,
                         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "nowPlayingArtScale"
                     )
@@ -1792,6 +1928,7 @@ fun NowPlayingOverlay(
                             spacerHeight = if (compactHeight) 2.dp else 4.dp,
                             seekBarStyle = seekBarStyle,
                             showSeekTimes = showSeekTimes,
+                            showRemainingTime = showRemainingTime,
                             onScrubStateChange = { isScrubbingSeekBar = it },
                             onSeekTo = onSeekTo,
                             modifier = Modifier.fillMaxWidth()
@@ -1806,6 +1943,7 @@ fun NowPlayingOverlay(
                             accentColor = NowPlayingPlaySurface,
                             containerColor = Color.Black.copy(alpha = 0.20f),
                             alignment = lyricsAlignment,
+                            textScale = lyricsTextScale,
                             onClick = { showLyricsPanel = true },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1820,6 +1958,7 @@ fun NowPlayingOverlay(
                             buttonOrder = buttonOrder,
                             buttonAlpha = safeControlsAlpha,
                             controlScale = safeControlScale,
+                            playButtonShape = playButtonShape,
                             onSkipPrevious = onSkipPrevious,
                             onTogglePlayPause = onTogglePlayPause,
                             onSkipNext = onSkipNext
@@ -1924,21 +2063,25 @@ fun NowPlayingOverlay(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
-                            val defSubtitleLine = if (showAlbumName && song.album.isNotBlank()) {
-                                "${song.artist} • ${song.album}"
-                            } else {
-                                song.artist
+                            val defSubtitleLine = buildString {
+                                if (showArtistName && song.artist.isNotBlank()) append(song.artist)
+                                if (showAlbumName && song.album.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append(song.album)
+                                }
                             }
-                            Text(
-                                text = defSubtitleLine,
-                                style = if (compactHeight) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                                color = Color.White.copy(alpha = 0.78f),
-                                textAlign = resolvedTitleTextAlign,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                            if (defSubtitleLine.isNotBlank()) {
+                                Spacer(Modifier.height(if (compactHeight) 2.dp else 4.dp))
+                                Text(
+                                    text = defSubtitleLine,
+                                    style = if (compactHeight) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    textAlign = resolvedTitleTextAlign,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             if (!trackBadge.isNullOrBlank()) {
                                 Spacer(Modifier.height(5.dp))
                                 TrackMetaBadgeChip(
@@ -1988,7 +2131,7 @@ fun NowPlayingOverlay(
             val dockActiveIcon = if (isExpressiveLook) expOnPillAccent else NowPlayingPlaySurface
             val dockInactiveBg = if (isExpressiveLook) Color.White.copy(alpha = 0.16f) else NowPlayingDockButton
 
-            if (showBottomDock) {
+            if (showBottomDock && (showSecondaryControls || showFavoriteButton)) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = dockBgColor,
@@ -2006,51 +2149,55 @@ fun NowPlayingOverlay(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        DockPillButton(
-                            icon = Icons.Rounded.Shuffle,
-                            contentDescription = "Shuffle",
-                            active = playbackState.shuffleEnabled,
-                            stateKey = playbackState.shuffleEnabled,
-                            isLeading = true,
-                            isTrailing = false,
-                            activeBg = dockActiveBg,
-                            activeTint = dockActiveIcon,
-                            inactiveBg = dockInactiveBg,
-                            onClick = onToggleShuffle,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("now_playing_shuffle")
-                        )
-                        DockPillButton(
-                            icon = if (playbackState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            contentDescription = "Repeat mode",
-                            active = playbackState.repeatMode != RepeatMode.OFF,
-                            stateKey = playbackState.repeatMode,
-                            isLeading = false,
-                            isTrailing = false,
-                            activeBg = dockActiveBg,
-                            activeTint = dockActiveIcon,
-                            inactiveBg = dockInactiveBg,
-                            onClick = onCycleRepeat,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("now_playing_repeat")
-                        )
-                        DockPillButton(
-                            icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
-                            active = favoriteSong,
-                            stateKey = favoriteSong,
-                            isLeading = false,
-                            isTrailing = true,
-                            activeBg = dockActiveBg,
-                            activeTint = dockActiveIcon,
-                            inactiveBg = dockInactiveBg,
-                            onClick = { onToggleFavorite(song) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("now_playing_favorite")
-                        )
+                        if (showSecondaryControls) {
+                            DockPillButton(
+                                icon = Icons.Rounded.Shuffle,
+                                contentDescription = "Shuffle",
+                                active = playbackState.shuffleEnabled,
+                                stateKey = playbackState.shuffleEnabled,
+                                isLeading = true,
+                                isTrailing = false,
+                                activeBg = dockActiveBg,
+                                activeTint = dockActiveIcon,
+                                inactiveBg = dockInactiveBg,
+                                onClick = onToggleShuffle,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("now_playing_shuffle")
+                            )
+                            DockPillButton(
+                                icon = if (playbackState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                                contentDescription = "Repeat mode",
+                                active = playbackState.repeatMode != RepeatMode.OFF,
+                                stateKey = playbackState.repeatMode,
+                                isLeading = false,
+                                isTrailing = !showFavoriteButton,
+                                activeBg = dockActiveBg,
+                                activeTint = dockActiveIcon,
+                                inactiveBg = dockInactiveBg,
+                                onClick = onCycleRepeat,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("now_playing_repeat")
+                            )
+                        }
+                        if (showFavoriteButton) {
+                            DockPillButton(
+                                icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
+                                active = favoriteSong,
+                                stateKey = favoriteSong,
+                                isLeading = !showSecondaryControls,
+                                isTrailing = true,
+                                activeBg = dockActiveBg,
+                                activeTint = dockActiveIcon,
+                                inactiveBg = dockInactiveBg,
+                                onClick = { onToggleFavorite(song) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("now_playing_favorite")
+                            )
+                        }
                     }
                 }
             }
@@ -2059,6 +2206,7 @@ fun NowPlayingOverlay(
                 }
             }
         }
+    }
     }
 
     if (showQueueSheet) {
@@ -2726,6 +2874,133 @@ fun NowPlayingOverlay(
                     testTag = "np_toggle_ambient_glow",
                     onCheckedChange = onShowAmbientGlowChange
                 )
+
+                HorizontalDivider(color = menuDividerColor)
+
+                Text(
+                    text = "Backdrop Style",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = menuMutedTextColor
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingBackdropStyle.entries,
+                    selectedItem = backdropStyle,
+                    labelProvider = { it.label },
+                    onSelect = onBackdropStyleChange,
+                    testTagProvider = { bs -> "np_menu_backdrop_${bs.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
+                )
+
+                Text(
+                    text = "Play Button Shape",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = menuMutedTextColor
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingPlayButtonShape.entries,
+                    selectedItem = playButtonShape,
+                    labelProvider = { it.label },
+                    onSelect = onPlayButtonShapeChange,
+                    testTagProvider = { ps -> "np_menu_play_shape_${ps.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
+                )
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Lyrics Text Size",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${(lyricsTextScale.coerceIn(0.85f, 1.35f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = lyricsTextScale.coerceIn(0.85f, 1.35f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.35f)
+                            onLyricsTextScaleChange(stepped)
+                        },
+                        valueRange = 0.85f..1.35f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_lyrics_scale_slider")
+                    )
+                }
+
+                CustomizeSwitchRow(
+                    label = "Show Remaining Time (-m:ss)",
+                    checked = showRemainingTime,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_remaining_time",
+                    onCheckedChange = onShowRemainingTimeChange
+                )
+                CustomizeSwitchRow(
+                    label = "Show Artist Name",
+                    checked = showArtistName,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_artist_name",
+                    onCheckedChange = onShowArtistNameChange
+                )
+                CustomizeSwitchRow(
+                    label = "Show Favorite Button",
+                    checked = showFavoriteButton,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_favorite_button",
+                    onCheckedChange = onShowFavoriteButtonChange
+                )
+                CustomizeSwitchRow(
+                    label = "Show Shuffle & Repeat",
+                    checked = showSecondaryControls,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_secondary_controls",
+                    onCheckedChange = onShowSecondaryControlsChange
+                )
+                CustomizeSwitchRow(
+                    label = "Show Accord Volume Slider",
+                    checked = showVolumeSlider,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_volume_slider",
+                    onCheckedChange = onShowVolumeSliderChange
+                )
+                CustomizeSwitchRow(
+                    label = "Play/Pause Artwork Zoom",
+                    checked = playPauseArtZoom,
+                    accentColor = menuAccentColor,
+                    onAccentColor = menuOnAccentColor,
+                    labelColor = menuTextColor,
+                    testTag = "np_toggle_art_zoom",
+                    onCheckedChange = onPlayPauseArtZoomChange
+                )
             }
         }
     }
@@ -2968,6 +3243,7 @@ private fun ExpressiveTransportRow(
     buttonOrder: NowPlayingButtonOrder,
     buttonAlpha: Float,
     controlScale: Float = 1.0f,
+    playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -3041,19 +3317,25 @@ private fun ExpressiveTransportRow(
         slots.forEach { slot ->
             when (slot) {
                 TransportSlot.PLAY_PAUSE -> {
+                    val expPlayShape = when (playButtonShape) {
+                        NowPlayingPlayButtonShape.CIRCLE -> CircleShape
+                        NowPlayingPlayButtonShape.ROUNDED -> RoundedCornerShape(18.dp)
+                        NowPlayingPlayButtonShape.PILL -> CircleShape
+                    }
+                    val expPlayWidth = if (playButtonShape == NowPlayingPlayButtonShape.CIRCLE) buttonSize else playPillWidth
                     Surface(
-                        shape = CircleShape,
+                        shape = expPlayShape,
                         color = playBg,
                         border = borderStroke,
                         modifier = Modifier
-                            .width(playPillWidth)
+                            .width(expPlayWidth)
                             .height(buttonSize)
                             .graphicsLayer {
                                 scaleX = playScale
                                 scaleY = playScale
                                 alpha = playPressAlpha
                             }
-                            .clip(CircleShape)
+                            .clip(expPlayShape)
                             .clickable(
                                 interactionSource = playInteraction,
                                 indication = androidx.compose.material3.ripple(),
@@ -3158,7 +3440,8 @@ private fun SplitTransportButtonGroup(
     alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
     buttonOrder: NowPlayingButtonOrder = NowPlayingButtonOrder.PREV_PLAY_NEXT,
     buttonAlpha: Float = 1.0f,
-    controlScale: Float = 1.0f
+    controlScale: Float = 1.0f,
+    playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED
 ) {
     val reducedMotion = rememberReducedMotion()
     val safeAlpha = buttonAlpha.coerceIn(0.15f, 1.0f)
@@ -3293,14 +3576,23 @@ private fun SplitTransportButtonGroup(
                     }
                 }
                 TransportSlot.PLAY_PAUSE -> {
-                    val playShape = RoundedCornerShape(playCorner)
+                    val playShape = when (playButtonShape) {
+                        NowPlayingPlayButtonShape.CIRCLE -> CircleShape
+                        NowPlayingPlayButtonShape.ROUNDED -> RoundedCornerShape(playCorner)
+                        NowPlayingPlayButtonShape.PILL -> CircleShape
+                    }
+                    val resolvedDefPlayWidth = if (playButtonShape == NowPlayingPlayButtonShape.CIRCLE) {
+                        64.dp * safeScale
+                    } else {
+                        playWidth
+                    }
                     Surface(
                         shape = playShape,
                         color = playBg,
                         border = playBorder,
                         shadowElevation = if (safeAlpha >= 0.72f) 6.dp else 0.dp,
                         modifier = Modifier
-                            .width(playWidth)
+                            .width(resolvedDefPlayWidth)
                             .height(64.dp * safeScale)
                             .graphicsLayer {
                                 scaleX = playScale
@@ -3779,8 +4071,10 @@ internal fun CurrentLyricPreviewStrip(
     containerColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT
+    alignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.LEFT,
+    textScale: Float = 1.0f
 ) {
+    val safeTextScale = textScale.coerceIn(0.85f, 1.35f)
     val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -3838,14 +4132,20 @@ internal fun CurrentLyricPreviewStrip(
                 label = "currentLyricLineAnim",
                 modifier = Modifier.weight(1f, fill = false)
             ) { lineText ->
+                val baseLyricStyle = MaterialTheme.typography.bodyMedium
                 Text(
                     text = lineText,
                     style = if (currentLine.isNullOrBlank()) {
-                        MaterialTheme.typography.bodyMedium
+                        baseLyricStyle.copy(
+                            fontSize = baseLyricStyle.fontSize * safeTextScale,
+                            lineHeight = baseLyricStyle.lineHeight * safeTextScale
+                        )
                     } else {
-                        MaterialTheme.typography.bodyMedium.copy(
+                        baseLyricStyle.copy(
                             fontFamily = GoogleSansRoundedBoldFontFamily,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            fontSize = baseLyricStyle.fontSize * safeTextScale,
+                            lineHeight = baseLyricStyle.lineHeight * safeTextScale
                         )
                     },
                     color = if (currentLine.isNullOrBlank()) Color.White.copy(alpha = 0.68f) else Color.White,
@@ -3905,6 +4205,7 @@ internal fun NowPlayingSeekSection(
     spacerHeight: Dp = 0.dp,
     seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY,
     showSeekTimes: Boolean = true,
+    showRemainingTime: Boolean = false,
     onScrubStateChange: (Boolean) -> Unit = {}
 ) {
     val liveProgress = rememberLivePlaybackProgress(playbackState)
@@ -3962,7 +4263,12 @@ internal fun NowPlayingSeekSection(
                     color = timeTextColor
                 )
                 Text(
-                    text = formatDuration(duration),
+                    text = if (showRemainingTime) {
+                        val currentMs = if (isDragging) (dragFraction * duration).toLong() else liveProgress.positionMs
+                        formatRemainingDuration(currentMs, duration)
+                    } else {
+                        formatDuration(duration)
+                    },
                     style = timeTextStyle,
                     color = timeTextColor
                 )
@@ -4015,7 +4321,8 @@ internal fun LiveLyricPreviewBox(
     containerColor: Color,
     alignment: NowPlayingControlsAlignment,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    textScale: Float = 1.0f
 ) {
     val liveProgress = rememberLivePlaybackProgress(playbackState)
     val currentLyricPreview = remember(
@@ -4042,6 +4349,7 @@ internal fun LiveLyricPreviewBox(
         accentColor = accentColor,
         containerColor = containerColor,
         alignment = alignment,
+        textScale = textScale,
         onClick = onClick,
         modifier = modifier
     )

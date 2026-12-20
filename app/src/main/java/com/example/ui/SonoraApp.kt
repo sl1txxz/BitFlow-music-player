@@ -56,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -114,14 +115,26 @@ import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MiniPlayerBar
+import com.example.ui.screens.MiuixAccordNowPlayingOverlay
+import com.example.ui.screens.MiuixPlayerCustomizeSheet
+import com.example.ui.screens.MiuixBottomNavigationBar
+import com.example.ui.screens.MiuixMiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.SmartCollectionType
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.EchoXHapticAction
+import com.example.ui.theme.EchoXMiuixTheme
 import com.example.ui.theme.LocalEchoXHaptics
+import com.example.ui.theme.LocalIsMiuixUi
 import com.example.ui.theme.SonoraTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Home
+import top.yukonga.miuix.kmp.icon.extended.Music
+import top.yukonga.miuix.kmp.icon.extended.Search
 
 object SonoraRoutes {
     const val ROUTE_HOME = "home"
@@ -188,10 +201,12 @@ internal val topLevelDestinations = listOf(
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun SonoraApp(viewModel: MusicViewModel) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-    val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
-    val cachedLyricsCount by viewModel.cachedLyricsCount.collectAsStateWithLifecycle()
+    val uiStateState = viewModel.uiState.collectAsStateWithLifecycle()
+    val playbackStateState = viewModel.playbackState.collectAsStateWithLifecycle()
+    val lyricsStateState = viewModel.lyricsState.collectAsStateWithLifecycle()
+    val cachedLyricsCountState = viewModel.cachedLyricsCount.collectAsStateWithLifecycle()
+    val uiState by uiStateState
+    val playbackState by playbackStateState
 
     val context = LocalContext.current
     val uiScope = rememberCoroutineScope()
@@ -200,6 +215,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var nowPlayingLaunchOrigin by remember { mutableStateOf<Rect?>(null) }
     var expandFromSongOrigin by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showMiuixCustomizeSheet by remember { mutableStateOf(false) }
     var songToAddToPlaylist by remember { mutableStateOf<SongEntity?>(null) }
     var songToEditMetadata by remember { mutableStateOf<SongEntity?>(null) }
 
@@ -344,21 +360,34 @@ fun SonoraApp(viewModel: MusicViewModel) {
         }
     }
 
-    SonoraTheme(
-        themeMode = uiState.themeMode,
-        dynamicColor = uiState.dynamicColor,
-        albumArtTheme = uiState.albumArtTheme,
-        activeArtUri = playbackState.currentSong?.artUri,
-        customBackgroundActive = customBgConfig.isActive,
-        customBackgroundCardOpacity = customBgConfig.cardOpacity,
-        animationIntensity = uiState.animationIntensity,
-        hapticsEnabled = uiState.hapticsEnabled,
-        hapticStrength = uiState.hapticStrength
-    ) {
+    val customBgConfigState = rememberUpdatedState(customBgConfig)
+    val isDarkThemeState = rememberUpdatedState(isDarkTheme)
+    val onToggleThemeModeState = rememberUpdatedState(onToggleThemeMode)
+    val requestAudioPermissionState = rememberUpdatedState(requestAudioPermission)
+    val requestBackgroundUsageState = rememberUpdatedState(requestBackgroundUsage)
+    val launchFilesPickerState = rememberUpdatedState(launchFilesPicker)
+    val launchFolderPickerState = rememberUpdatedState(launchFolderPicker)
+    val launchBackgroundPickerState = rememberUpdatedState(launchBackgroundPicker)
+
+    val appContent = remember {
+        movableContentOf {
+        val uiState by uiStateState
+        val playbackState by playbackStateState
+        val lyricsState by lyricsStateState
+        val cachedLyricsCount by cachedLyricsCountState
+        val customBgConfig by customBgConfigState
+        val isDarkTheme by isDarkThemeState
+        val onToggleThemeMode by onToggleThemeModeState
+        val requestAudioPermission by requestAudioPermissionState
+        val requestBackgroundUsage by requestBackgroundUsageState
+        val launchFilesPicker by launchFilesPickerState
+        val launchFolderPicker by launchFolderPickerState
+        val launchBackgroundPicker by launchBackgroundPickerState
         val echoXHaptics = LocalEchoXHaptics.current
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
+        val miuixHazeState = remember { HazeState() }
 
         val hasMiniPlayer = playbackState.currentSong != null
         val miniPlayerHeightDp = if (hasMiniPlayer) 80.dp else 0.dp
@@ -422,7 +451,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
             val contentBottomPadding = if (useRail) {
                 navBarBottomInset + if (hasMiniPlayer) 88.dp else 14.dp
             } else {
-                navBarBottomInset + 82.dp + if (hasMiniPlayer) 78.dp else 0.dp
+                val navHeight = if (uiState.miuixUiEnabled) 90.dp else 82.dp
+                val miniHeight = if (uiState.miuixUiEnabled) 80.dp else 78.dp
+                navBarBottomInset + navHeight + if (hasMiniPlayer) miniHeight else 0.dp
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
@@ -430,7 +461,15 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     CustomBackgroundLayer(
                         config = customBgConfig,
                         scrimColor = MaterialTheme.colorScheme.background,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (uiState.miuixUiEnabled) {
+                                    Modifier.hazeSource(state = miuixHazeState, zIndex = 0f)
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                 }
 
@@ -490,6 +529,15 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         railIconTilt.snapTo(0f)
                                     }
                                 }
+                                val railIcon = if (uiState.miuixUiEnabled) {
+                                    when (dest.route) {
+                                        SonoraRoutes.ROUTE_HOME -> MiuixIcons.Home
+                                        SonoraRoutes.ROUTE_SEARCH -> MiuixIcons.Search
+                                        else -> MiuixIcons.Music
+                                    }
+                                } else {
+                                    if (selected) dest.selectedIcon else dest.unselectedIcon
+                                }
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = {
@@ -498,7 +546,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     },
                                     icon = {
                                         Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            imageVector = railIcon,
                                             contentDescription = dest.label,
                                             modifier = Modifier.graphicsLayer {
                                                 scaleX = railIconBounce.value
@@ -603,7 +651,20 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     animationSpec = ExpressiveMotion.pageEnterSpring(reducedMotion = false)
                                 ) + fadeOut(ExpressiveMotion.snappyTween(160))
                             },
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(
+                                    if (uiState.miuixUiEnabled) {
+                                        Modifier
+                                            .hazeSource(state = miuixHazeState, zIndex = 1f)
+                                            .background(
+                                                if (customBgConfig.isActive) Color.Transparent
+                                                else MaterialTheme.colorScheme.background
+                                            )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
                             composable(SonoraRoutes.ROUTE_HOME) {
                                 HomeScreen(
@@ -834,17 +895,30 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(horizontal = 14.dp)
-                                            .padding(bottom = if (isBottomNavVisible) 0.dp else 10.dp)
+                                            .padding(bottom = if (isBottomNavVisible) (if (uiState.miuixUiEnabled) 8.dp else 0.dp) else 10.dp)
                                     ) {
-                                        MiniPlayerBar(
-                                            playbackState = playbackState,
-                                            onExpand = expandFromMiniPlayer,
-                                            onTogglePlayPause = viewModel::togglePlayPause,
-                                            onSkipNext = viewModel::skipNext,
-                                            onSkipPrevious = viewModel::skipPrevious,
-                                            sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                            animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                        )
+                                        if (uiState.miuixUiEnabled) {
+                                            MiuixMiniPlayerBar(
+                                                playbackState = playbackState,
+                                                onExpand = expandFromMiniPlayer,
+                                                onTogglePlayPause = viewModel::togglePlayPause,
+                                                onSkipNext = viewModel::skipNext,
+                                                onSkipPrevious = viewModel::skipPrevious,
+                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility,
+                                                hazeState = miuixHazeState
+                                            )
+                                        } else {
+                                            MiniPlayerBar(
+                                                playbackState = playbackState,
+                                                onExpand = expandFromMiniPlayer,
+                                                onTogglePlayPause = viewModel::togglePlayPause,
+                                                onSkipNext = viewModel::skipNext,
+                                                onSkipPrevious = viewModel::skipPrevious,
+                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                            )
+                                        }
                                     }
                                 }
 
@@ -852,7 +926,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     currentRoute = currentRoute,
                                     onNavigate = navigateTopLevel,
                                     visible = isBottomNavVisible,
-                                    applyNavigationBarsPadding = false
+                                    applyNavigationBarsPadding = false,
+                                    hazeState = if (uiState.miuixUiEnabled) miuixHazeState else null
                                 )
                             }
                         } else {
@@ -865,15 +940,28 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     .padding(horizontal = 20.dp, vertical = 10.dp)
                                     .navigationBarsPadding()
                             ) {
-                                MiniPlayerBar(
-                                    playbackState = playbackState,
-                                    onExpand = expandFromMiniPlayer,
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onSkipNext = viewModel::skipNext,
-                                    onSkipPrevious = viewModel::skipPrevious,
-                                    sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                    animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                )
+                                if (uiState.miuixUiEnabled) {
+                                    MiuixMiniPlayerBar(
+                                        playbackState = playbackState,
+                                        onExpand = expandFromMiniPlayer,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipNext = viewModel::skipNext,
+                                        onSkipPrevious = viewModel::skipPrevious,
+                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility,
+                                        hazeState = miuixHazeState
+                                    )
+                                } else {
+                                    MiniPlayerBar(
+                                        playbackState = playbackState,
+                                        onExpand = expandFromMiniPlayer,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipNext = viewModel::skipNext,
+                                        onSkipPrevious = viewModel::skipPrevious,
+                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                    )
+                                }
                             }
                         }
                     }
@@ -912,89 +1000,190 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     originRect = nowPlayingLaunchOrigin,
                     reducedMotion = reducedMotion
                 ) {
-                NowPlayingOverlay(
-                    isExpanded = nowPlayingExpanded,
-                    sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                    animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility,
-                    playbackState = playbackState,
-                    favoriteSong = isFavorite,
-                    lyricsState = lyricsState,
-                    nowPlayingLook = uiState.nowPlayingLook,
-                    onNowPlayingLookChange = viewModel::setNowPlayingLook,
+                if (uiState.miuixUiEnabled) {
+                    MiuixAccordNowPlayingOverlay(
+                        isExpanded = nowPlayingExpanded,
+                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility,
+                        playbackState = playbackState,
+                        favoriteSong = isFavorite,
+                        lyricsState = lyricsState,
+                        onCollapse = collapseNowPlaying,
+                        onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
+                        onSelectLyricsSource = viewModel::setLyricsSource,
+                        onFetchLyrics = viewModel::fetchLyrics,
+                        onSaveCustomLyrics = viewModel::saveCustomLyrics,
+                        onClearLyrics = viewModel::clearCachedLyrics,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipNext = viewModel::skipNext,
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onSeekTo = viewModel::seekTo,
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onCycleRepeat = viewModel::cycleRepeatMode,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onSpeedChange = viewModel::setPlaybackSpeed,
+                        onPitchChange = viewModel::setPlaybackPitch,
+                        onResetAudioParams = viewModel::resetAudioParameters,
+                        onSelectQueueIndex = viewModel::skipToQueueIndex,
+                        onEditTrackMetadata = viewModel::editTrackMetadata,
+                        onOpenCustomize = { showMiuixCustomizeSheet = true },
+                        backdropStyle = uiState.backdropStyle,
+                        showAmbientGlow = uiState.showAmbientGlow,
+                        artCornerRadiusDp = uiState.artCornerRadiusDp,
+                        albumArtScale = uiState.albumArtScale,
+                        onAlbumArtScaleChange = viewModel::setAlbumArtScale,
+                        showArtShadow = uiState.showArtShadow,
+                        titleScale = uiState.titleScale,
+                        showArtistName = uiState.showArtistName,
+                        showAlbumName = uiState.showAlbumName,
+                        showFavoriteButton = uiState.showFavoriteButton,
+                        showSeekTimes = uiState.showSeekTimes,
+                        showRemainingTime = uiState.showRemainingTime,
+                        showVolumeSlider = uiState.showVolumeSlider,
+                        showBottomDock = uiState.showBottomDock,
+                        lyricsTextScale = uiState.lyricsTextScale,
+                        playPauseArtZoom = uiState.playPauseArtZoom
+                    )
+                } else {
+                    NowPlayingOverlay(
+                        isExpanded = nowPlayingExpanded,
+                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility,
+                        playbackState = playbackState,
+                        favoriteSong = isFavorite,
+                        lyricsState = lyricsState,
+                        nowPlayingLook = uiState.nowPlayingLook,
+                        onNowPlayingLookChange = viewModel::setNowPlayingLook,
+                        albumArtScale = uiState.albumArtScale,
+                        onAlbumArtScaleChange = viewModel::setAlbumArtScale,
+                        controlsPlacement = uiState.controlsPlacement,
+                        onControlsPlacementChange = viewModel::setControlsPlacement,
+                        controlsAlignment = uiState.controlsAlignment,
+                        onControlsAlignmentChange = viewModel::setControlsAlignment,
+                        buttonOrder = uiState.buttonOrder,
+                        onButtonOrderChange = viewModel::setButtonOrder,
+                        controlsAlpha = uiState.controlsAlpha,
+                        onControlsAlphaChange = viewModel::setControlsAlpha,
+                        lyricsPlacement = uiState.lyricsPlacement,
+                        onLyricsPlacementChange = viewModel::setLyricsPlacement,
+                        lyricsAlignment = uiState.lyricsAlignment,
+                        onLyricsAlignmentChange = viewModel::setLyricsAlignment,
+                        artCornerRadiusDp = uiState.artCornerRadiusDp,
+                        onArtCornerRadiusDpChange = viewModel::setArtCornerRadiusDp,
+                        showArtShadow = uiState.showArtShadow,
+                        onShowArtShadowChange = viewModel::setShowArtShadow,
+                        titleAlignment = uiState.titleAlignment,
+                        onTitleAlignmentChange = viewModel::setTitleAlignment,
+                        showLyricsPreview = uiState.showLyricsPreview,
+                        onShowLyricsPreviewChange = viewModel::setShowLyricsPreview,
+                        showBottomDock = uiState.showBottomDock,
+                        onShowBottomDockChange = viewModel::setShowBottomDock,
+                        showSeekTimes = uiState.showSeekTimes,
+                        onShowSeekTimesChange = viewModel::setShowSeekTimes,
+                        showAmbientGlow = uiState.showAmbientGlow,
+                        onShowAmbientGlowChange = viewModel::setShowAmbientGlow,
+                        seekBarStyle = uiState.seekBarStyle,
+                        onSeekBarStyleChange = viewModel::setSeekBarStyle,
+                        controlScale = uiState.controlScale,
+                        onControlScaleChange = viewModel::setControlScale,
+                        cardCornerRadiusDp = uiState.cardCornerRadiusDp,
+                        onCardCornerRadiusDpChange = viewModel::setCardCornerRadiusDp,
+                        elementSpacingDp = uiState.elementSpacingDp,
+                        onElementSpacingDpChange = viewModel::setElementSpacingDp,
+                        titleScale = uiState.titleScale,
+                        onTitleScaleChange = viewModel::setTitleScale,
+                        showAlbumName = uiState.showAlbumName,
+                        onShowAlbumNameChange = viewModel::setShowAlbumName,
+                        showTrackBadge = uiState.showTrackBadge,
+                        onShowTrackBadgeChange = viewModel::setShowTrackBadge,
+                        showHeaderThemeToggle = uiState.showHeaderThemeToggle,
+                        onShowHeaderThemeToggleChange = viewModel::setShowHeaderThemeToggle,
+                        nowPlayingAccentMode = uiState.nowPlayingAccentMode,
+                        onNowPlayingAccentModeChange = viewModel::setNowPlayingAccentMode,
+                        cardStyleFullWidthSeekBar = uiState.cardStyleFullWidthSeekBar,
+                        onCardStyleFullWidthSeekBarChange = viewModel::setCardStyleFullWidthSeekBar,
+                        showRemainingTime = uiState.showRemainingTime,
+                        onShowRemainingTimeChange = viewModel::setShowRemainingTime,
+                        playButtonShape = uiState.playButtonShape,
+                        onPlayButtonShapeChange = viewModel::setPlayButtonShape,
+                        backdropStyle = uiState.backdropStyle,
+                        onBackdropStyleChange = viewModel::setBackdropStyle,
+                        showArtistName = uiState.showArtistName,
+                        onShowArtistNameChange = viewModel::setShowArtistName,
+                        showFavoriteButton = uiState.showFavoriteButton,
+                        onShowFavoriteButtonChange = viewModel::setShowFavoriteButton,
+                        showSecondaryControls = uiState.showSecondaryControls,
+                        onShowSecondaryControlsChange = viewModel::setShowSecondaryControls,
+                        showVolumeSlider = uiState.showVolumeSlider,
+                        onShowVolumeSliderChange = viewModel::setShowVolumeSlider,
+                        lyricsTextScale = uiState.lyricsTextScale,
+                        onLyricsTextScaleChange = viewModel::setLyricsTextScale,
+                        playPauseArtZoom = uiState.playPauseArtZoom,
+                        onPlayPauseArtZoomChange = viewModel::setPlayPauseArtZoom,
+                        isDarkTheme = isDarkTheme,
+                        onToggleThemeMode = onToggleThemeMode,
+                        onResetLayoutCustomization = viewModel::resetNowPlayingCustomization,
+                        onCollapse = collapseNowPlaying,
+                        onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
+                        onLyricsQueryTitleChange = viewModel::setLyricsQueryTitle,
+                        onLyricsQueryArtistChange = viewModel::setLyricsQueryArtist,
+                        onSelectLyricsSource = viewModel::setLyricsSource,
+                        onFetchLyrics = viewModel::fetchLyrics,
+                        onUseCurrentTrackForLyrics = viewModel::useCurrentTrackForLyrics,
+                        onSaveCustomLyrics = viewModel::saveCustomLyrics,
+                        onClearLyrics = viewModel::clearCachedLyrics,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipNext = viewModel::skipNext,
+                        onSkipPrevious = viewModel::skipPrevious,
+                        onSeekTo = viewModel::seekTo,
+                        onToggleShuffle = viewModel::toggleShuffle,
+                        onCycleRepeat = viewModel::cycleRepeatMode,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onSpeedChange = viewModel::setPlaybackSpeed,
+                        onPitchChange = viewModel::setPlaybackPitch,
+                        onResetAudioParams = viewModel::resetAudioParameters,
+                        onSelectQueueIndex = viewModel::skipToQueueIndex,
+                        onEditTrackMetadata = viewModel::editTrackMetadata
+                    )
+                }
+                }
+            }
+
+            if (showMiuixCustomizeSheet && uiState.miuixUiEnabled) {
+                MiuixPlayerCustomizeSheet(
+                    backdropStyle = uiState.backdropStyle,
+                    onBackdropStyleChange = viewModel::setBackdropStyle,
                     albumArtScale = uiState.albumArtScale,
                     onAlbumArtScaleChange = viewModel::setAlbumArtScale,
-                    controlsPlacement = uiState.controlsPlacement,
-                    onControlsPlacementChange = viewModel::setControlsPlacement,
-                    controlsAlignment = uiState.controlsAlignment,
-                    onControlsAlignmentChange = viewModel::setControlsAlignment,
-                    buttonOrder = uiState.buttonOrder,
-                    onButtonOrderChange = viewModel::setButtonOrder,
-                    controlsAlpha = uiState.controlsAlpha,
-                    onControlsAlphaChange = viewModel::setControlsAlpha,
-                    lyricsPlacement = uiState.lyricsPlacement,
-                    onLyricsPlacementChange = viewModel::setLyricsPlacement,
-                    lyricsAlignment = uiState.lyricsAlignment,
-                    onLyricsAlignmentChange = viewModel::setLyricsAlignment,
                     artCornerRadiusDp = uiState.artCornerRadiusDp,
                     onArtCornerRadiusDpChange = viewModel::setArtCornerRadiusDp,
-                    showArtShadow = uiState.showArtShadow,
-                    onShowArtShadowChange = viewModel::setShowArtShadow,
-                    titleAlignment = uiState.titleAlignment,
-                    onTitleAlignmentChange = viewModel::setTitleAlignment,
-                    showLyricsPreview = uiState.showLyricsPreview,
-                    onShowLyricsPreviewChange = viewModel::setShowLyricsPreview,
-                    showBottomDock = uiState.showBottomDock,
-                    onShowBottomDockChange = viewModel::setShowBottomDock,
-                    showSeekTimes = uiState.showSeekTimes,
-                    onShowSeekTimesChange = viewModel::setShowSeekTimes,
-                    showAmbientGlow = uiState.showAmbientGlow,
-                    onShowAmbientGlowChange = viewModel::setShowAmbientGlow,
-                    seekBarStyle = uiState.seekBarStyle,
-                    onSeekBarStyleChange = viewModel::setSeekBarStyle,
-                    controlScale = uiState.controlScale,
-                    onControlScaleChange = viewModel::setControlScale,
-                    cardCornerRadiusDp = uiState.cardCornerRadiusDp,
-                    onCardCornerRadiusDpChange = viewModel::setCardCornerRadiusDp,
-                    elementSpacingDp = uiState.elementSpacingDp,
-                    onElementSpacingDpChange = viewModel::setElementSpacingDp,
                     titleScale = uiState.titleScale,
                     onTitleScaleChange = viewModel::setTitleScale,
+                    lyricsTextScale = uiState.lyricsTextScale,
+                    onLyricsTextScaleChange = viewModel::setLyricsTextScale,
+                    showAmbientGlow = uiState.showAmbientGlow,
+                    onShowAmbientGlowChange = viewModel::setShowAmbientGlow,
+                    showArtShadow = uiState.showArtShadow,
+                    onShowArtShadowChange = viewModel::setShowArtShadow,
+                    playPauseArtZoom = uiState.playPauseArtZoom,
+                    onPlayPauseArtZoomChange = viewModel::setPlayPauseArtZoom,
+                    showArtistName = uiState.showArtistName,
+                    onShowArtistNameChange = viewModel::setShowArtistName,
                     showAlbumName = uiState.showAlbumName,
                     onShowAlbumNameChange = viewModel::setShowAlbumName,
-                    showTrackBadge = uiState.showTrackBadge,
-                    onShowTrackBadgeChange = viewModel::setShowTrackBadge,
-                    showHeaderThemeToggle = uiState.showHeaderThemeToggle,
-                    onShowHeaderThemeToggleChange = viewModel::setShowHeaderThemeToggle,
-                    nowPlayingAccentMode = uiState.nowPlayingAccentMode,
-                    onNowPlayingAccentModeChange = viewModel::setNowPlayingAccentMode,
-                    cardStyleFullWidthSeekBar = uiState.cardStyleFullWidthSeekBar,
-                    onCardStyleFullWidthSeekBarChange = viewModel::setCardStyleFullWidthSeekBar,
-                    isDarkTheme = isDarkTheme,
-                    onToggleThemeMode = onToggleThemeMode,
-                    onResetLayoutCustomization = viewModel::resetNowPlayingCustomization,
-                    onCollapse = collapseNowPlaying,
-                    onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
-                    onLyricsQueryTitleChange = viewModel::setLyricsQueryTitle,
-                    onLyricsQueryArtistChange = viewModel::setLyricsQueryArtist,
-                    onSelectLyricsSource = viewModel::setLyricsSource,
-                    onFetchLyrics = viewModel::fetchLyrics,
-                    onUseCurrentTrackForLyrics = viewModel::useCurrentTrackForLyrics,
-                    onSaveCustomLyrics = viewModel::saveCustomLyrics,
-                    onClearLyrics = viewModel::clearCachedLyrics,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSkipNext = viewModel::skipNext,
-                    onSkipPrevious = viewModel::skipPrevious,
-                    onSeekTo = viewModel::seekTo,
-                    onToggleShuffle = viewModel::toggleShuffle,
-                    onCycleRepeat = viewModel::cycleRepeatMode,
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onSpeedChange = viewModel::setPlaybackSpeed,
-                    onPitchChange = viewModel::setPlaybackPitch,
-                    onResetAudioParams = viewModel::resetAudioParameters,
-                    onSelectQueueIndex = viewModel::skipToQueueIndex,
-                    onEditTrackMetadata = viewModel::editTrackMetadata
+                    showFavoriteButton = uiState.showFavoriteButton,
+                    onShowFavoriteButtonChange = viewModel::setShowFavoriteButton,
+                    showSeekTimes = uiState.showSeekTimes,
+                    onShowSeekTimesChange = viewModel::setShowSeekTimes,
+                    showRemainingTime = uiState.showRemainingTime,
+                    onShowRemainingTimeChange = viewModel::setShowRemainingTime,
+                    showVolumeSlider = uiState.showVolumeSlider,
+                    onShowVolumeSliderChange = viewModel::setShowVolumeSlider,
+                    showBottomDock = uiState.showBottomDock,
+                    onShowBottomDockChange = viewModel::setShowBottomDock,
+                    onReset = viewModel::resetNowPlayingCustomization,
+                    onDismiss = { showMiuixCustomizeSheet = false }
                 )
-                }
             }
 
             if (showSettingsSheet) {
@@ -1037,6 +1226,15 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onShowHeaderThemeToggleChange = viewModel::setShowHeaderThemeToggle,
                     onNowPlayingAccentModeChange = viewModel::setNowPlayingAccentMode,
                     onCardStyleFullWidthSeekBarChange = viewModel::setCardStyleFullWidthSeekBar,
+                    onShowRemainingTimeChange = viewModel::setShowRemainingTime,
+                    onPlayButtonShapeChange = viewModel::setPlayButtonShape,
+                    onBackdropStyleChange = viewModel::setBackdropStyle,
+                    onShowArtistNameChange = viewModel::setShowArtistName,
+                    onShowFavoriteButtonChange = viewModel::setShowFavoriteButton,
+                    onShowSecondaryControlsChange = viewModel::setShowSecondaryControls,
+                    onShowVolumeSliderChange = viewModel::setShowVolumeSlider,
+                    onLyricsTextScaleChange = viewModel::setLyricsTextScale,
+                    onPlayPauseArtZoomChange = viewModel::setPlayPauseArtZoom,
                     onPickCustomBackground = launchBackgroundPicker,
                     onClearCustomBackground = viewModel::clearCustomBackground,
                     onCustomBackgroundBlurChange = viewModel::setCustomBackgroundBlur,
@@ -1100,7 +1298,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 )
                             }
                         }
-                    }
+                    },
+                    onMiuixUiEnabledChange = viewModel::setMiuixUiEnabled
                 )
             }
 
@@ -1147,6 +1346,33 @@ fun SonoraApp(viewModel: MusicViewModel) {
             }
         }
         }
+        }
+    }
+
+    if (uiState.miuixUiEnabled) {
+        EchoXMiuixTheme(
+            themeMode = uiState.themeMode,
+            dynamicColor = uiState.dynamicColor,
+            customBackgroundActive = customBgConfig.isActive,
+            customBackgroundCardOpacity = customBgConfig.cardOpacity,
+            animationIntensity = uiState.animationIntensity,
+            hapticsEnabled = uiState.hapticsEnabled,
+            hapticStrength = uiState.hapticStrength,
+            content = appContent
+        )
+    } else {
+        SonoraTheme(
+            themeMode = uiState.themeMode,
+            dynamicColor = uiState.dynamicColor,
+            albumArtTheme = uiState.albumArtTheme,
+            activeArtUri = playbackState.currentSong?.artUri,
+            customBackgroundActive = customBgConfig.isActive,
+            customBackgroundCardOpacity = customBgConfig.cardOpacity,
+            animationIntensity = uiState.animationIntensity,
+            hapticsEnabled = uiState.hapticsEnabled,
+            hapticStrength = uiState.hapticStrength,
+            content = appContent
+        )
     }
 }
 
@@ -1156,16 +1382,29 @@ internal fun SonoraBottomNavigationBar(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
-    applyNavigationBarsPadding: Boolean = true
+    applyNavigationBarsPadding: Boolean = true,
+    hazeState: HazeState? = null
 ) {
-    FloatingPillNavBar(
-        tabs = topLevelDestinations,
-        currentRoute = currentRoute,
-        visible = visible,
-        onSelectRoute = onNavigate,
-        modifier = modifier,
-        applyNavigationBarsPadding = applyNavigationBarsPadding
-    )
+    if (LocalIsMiuixUi.current) {
+        MiuixBottomNavigationBar(
+            tabs = topLevelDestinations,
+            currentRoute = currentRoute,
+            visible = visible,
+            onSelectRoute = onNavigate,
+            modifier = modifier,
+            applyNavigationBarsPadding = applyNavigationBarsPadding,
+            hazeState = hazeState
+        )
+    } else {
+        FloatingPillNavBar(
+            tabs = topLevelDestinations,
+            currentRoute = currentRoute,
+            visible = visible,
+            onSelectRoute = onNavigate,
+            modifier = modifier,
+            applyNavigationBarsPadding = applyNavigationBarsPadding
+        )
+    }
 }
 
 private fun tabOrderForRoute(route: String?): Int? {

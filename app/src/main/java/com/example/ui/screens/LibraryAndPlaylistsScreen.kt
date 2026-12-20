@@ -112,9 +112,11 @@ import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.data.model.SortOrder
 import com.example.data.preferences.NowPlayingButtonOrder
+import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
@@ -130,9 +132,13 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.LocalEchoXHaptics
+import com.example.ui.theme.LocalIsMiuixUi
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.rememberReducedMotion
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 enum class SmartCollectionType(val title: String) {
@@ -176,6 +182,7 @@ fun LibraryScreen(
     onCreatePlaylist: (String) -> Unit
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
+    val isMiuix = LocalIsMiuixUi.current
     var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
 
@@ -189,7 +196,13 @@ fun LibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (customBgActive) Modifier else Modifier.background(bgBrush))
+            .then(
+                when {
+                    customBgActive -> Modifier
+                    isMiuix -> Modifier.background(MiuixTheme.colorScheme.background)
+                    else -> Modifier.background(bgBrush)
+                }
+            )
             .testTag("library_screen")
     ) {
         Row(
@@ -263,8 +276,9 @@ fun LibraryScreen(
         }
 
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(if (isMiuix) 14.dp else 24.dp),
+            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.6f)) else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
@@ -518,12 +532,15 @@ private fun PlaylistsTabPanel(
                 key = { "playlist_${it.id}" },
                 contentType = { "playlist_row" }
             ) { playlist ->
+                val isMiuix = LocalIsMiuixUi.current
+                val cardShape = RoundedCornerShape(if (isMiuix) 14.dp else 18.dp)
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = cardShape,
+                    color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(cardShape)
                         .clickable { onOpenPlaylist(playlist) }
                         .minimumInteractiveComponentSize()
                 ) {
@@ -568,10 +585,15 @@ private fun SmartCollectionTile(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = rememberReducedMotion()
+    val isMiuix = LocalIsMiuixUi.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val corner by animateDpAsState(
-        targetValue = if (pressed) 26.dp else 20.dp,
+        targetValue = when {
+            isMiuix -> 14.dp
+            pressed -> 26.dp
+            else -> 20.dp
+        },
         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
         label = "collectionTileCorner"
     )
@@ -584,7 +606,8 @@ private fun SmartCollectionTile(
 
     Surface(
         shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
@@ -687,20 +710,25 @@ fun CollectionSongsDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "collection_actions") {
+                    val isMiuix = LocalIsMiuixUi.current
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isMiuix) 8.dp else 6.dp)
                     ) {
                         Button(
                             onClick = { onShuffleAll(songs) },
-                            shape = RoundedCornerShape(
-                                topStart = 24.dp,
-                                bottomStart = 24.dp,
-                                topEnd = 8.dp,
-                                bottomEnd = 8.dp
-                            ),
+                            shape = if (isMiuix) {
+                                RoundedCornerShape(14.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = 24.dp,
+                                    bottomStart = 24.dp,
+                                    topEnd = 8.dp,
+                                    bottomEnd = 8.dp
+                                )
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -711,12 +739,16 @@ fun CollectionSongsDetailScreen(
                         }
                         FilledTonalButton(
                             onClick = { onPlayAll(songs) },
-                            shape = RoundedCornerShape(
-                                topStart = 8.dp,
-                                bottomStart = 8.dp,
-                                topEnd = 24.dp,
-                                bottomEnd = 24.dp
-                            ),
+                            shape = if (isMiuix) {
+                                RoundedCornerShape(14.dp)
+                            } else {
+                                RoundedCornerShape(
+                                    topStart = 8.dp,
+                                    bottomStart = 8.dp,
+                                    topEnd = 24.dp,
+                                    bottomEnd = 24.dp
+                                )
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -807,6 +839,15 @@ fun EchoXSettingsSheet(
     onShowHeaderThemeToggleChange: (Boolean) -> Unit = {},
     onNowPlayingAccentModeChange: (NowPlayingAccentMode) -> Unit = {},
     onCardStyleFullWidthSeekBarChange: (Boolean) -> Unit = {},
+    onShowRemainingTimeChange: (Boolean) -> Unit = {},
+    onPlayButtonShapeChange: (NowPlayingPlayButtonShape) -> Unit = {},
+    onBackdropStyleChange: (NowPlayingBackdropStyle) -> Unit = {},
+    onShowArtistNameChange: (Boolean) -> Unit = {},
+    onShowFavoriteButtonChange: (Boolean) -> Unit = {},
+    onShowSecondaryControlsChange: (Boolean) -> Unit = {},
+    onShowVolumeSliderChange: (Boolean) -> Unit = {},
+    onLyricsTextScaleChange: (Float) -> Unit = {},
+    onPlayPauseArtZoomChange: (Boolean) -> Unit = {},
     onPickCustomBackground: () -> Unit = {},
     onClearCustomBackground: () -> Unit = {},
     onCustomBackgroundBlurChange: (Boolean) -> Unit = {},
@@ -824,15 +865,20 @@ fun EchoXSettingsSheet(
     onRestoreSettings: () -> Unit = {},
     onPinHomeWidget: () -> Unit = {},
     onPinControlsWidget: () -> Unit = {},
-    onPinLyricsWidget: () -> Unit = {}
+    onPinLyricsWidget: () -> Unit = {},
+    onMiuixUiEnabledChange: (Boolean) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
     val previewContextView = androidx.compose.ui.platform.LocalView.current
+    val isMiuix = LocalIsMiuixUi.current
+    val m3ExpressiveEnabled = !uiState.miuixUiEnabled
+    var showMiuixEnableWarningDialog by remember { mutableStateOf(false) }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        containerColor = if (isMiuix) MiuixTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(
             modifier = Modifier
@@ -848,12 +894,13 @@ fun EchoXSettingsSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            // Appearance, Album Art Theme & Now Playing Look
+            // Appearance, Theme, Album Art Theme, Now Playing Look & Miuix UI Switch
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text("Appearance", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
+
                 ExpressiveConnectedButtonGroup(
                     items = AppThemeMode.entries,
                     selectedItem = uiState.themeMode,
@@ -873,7 +920,7 @@ fun EchoXSettingsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Dynamic Color", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Adapt Material 3 palette from wallpaper (off uses EchoX GIF colors)",
+                                "Adapt palette from wallpaper (off uses default colors)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -886,41 +933,142 @@ fun EchoXSettingsSheet(
                     }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { alpha = if (m3ExpressiveEnabled) 1f else 0.45f },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Album Art Theme", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Tint app theme from playing song's album art",
+                            if (m3ExpressiveEnabled) {
+                                "Tint app theme from playing song's album art"
+                            } else {
+                                "Disabled while Miuix UI is active"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
                         checked = uiState.albumArtTheme,
+                        enabled = m3ExpressiveEnabled,
                         onCheckedChange = onAlbumArtThemeChange,
                         modifier = Modifier.testTag("settings_album_art_theme_switch")
                     )
                 }
 
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Now Playing Look",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Now Playing Look",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(
+                            alpha = if (m3ExpressiveEnabled) 1f else 0.45f
+                        )
+                    )
+                    if (!m3ExpressiveEnabled) {
+                        Text(
+                            text = "Locked by Miuix UI",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
                 ExpressiveLookSelectorGrid(
                     selectedLook = uiState.nowPlayingLook,
                     onSelect = onNowPlayingLookChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { look -> "settings_np_look_${look.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
+
+                // Separate Miuix UI (HyperOS) toggle with pre-activation warning confirmation
+                Surface(
+                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
+                    color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        width = if (uiState.miuixUiEnabled) 1.dp else 0.5.dp,
+                        color = if (uiState.miuixUiEnabled) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Miuix UI (HyperOS)",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Use Xiaomi HyperOS Miuix styling across tabs, sheets, and the Accord player",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = uiState.miuixUiEnabled,
+                            onCheckedChange = { targetEnabled ->
+                                if (targetEnabled && !uiState.miuixUiEnabled) {
+                                    showMiuixEnableWarningDialog = true
+                                } else if (!targetEnabled && uiState.miuixUiEnabled) {
+                                    onMiuixUiEnabledChange(false)
+                                }
+                            },
+                            modifier = Modifier.testTag("settings_miuix_ui_switch")
+                        )
+                    }
+                }
+
+                if (uiState.miuixUiEnabled) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("miuix_m3_disabled_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Material 3 Expressive Now Playing themes & layout customizations are disabled while Miuix UI is active.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            FilledTonalButton(
+                                onClick = { onMiuixUiEnabledChange(false) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("reenable_m3_expressive_button")
+                            ) {
+                                Text("Turn Material 3 Expressive On")
+                            }
+                        }
+                    }
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1163,8 +1311,11 @@ fun EchoXSettingsSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Player Layout & Controls (applies to both Default & Expressive Now Playing)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Player Layout & Controls (applies to Material 3 Expressive Now Playing; disabled when Miuix UI is active)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.graphicsLayer { alpha = if (m3ExpressiveEnabled) 1f else 0.45f }
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1172,10 +1323,20 @@ fun EchoXSettingsSheet(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text("Now Playing Layout", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Column {
+                            Text("Now Playing Layout", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            if (!m3ExpressiveEnabled) {
+                                Text(
+                                    text = "Disabled while Miuix UI is enabled",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                     TextButton(
                         onClick = onResetPlayerLayout,
+                        enabled = m3ExpressiveEnabled,
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
                         Text("Reset")
@@ -1196,6 +1357,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = uiState.albumArtScale.coerceIn(0.55f, 1.30f),
+                        enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
                             onAlbumArtScaleChange(stepped)
@@ -1213,6 +1375,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.controlsPlacement,
                     labelProvider = { it.label },
                     onSelect = onControlsPlacementChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_placement_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1226,6 +1389,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.controlsAlignment,
                     labelProvider = { it.label },
                     onSelect = onControlsAlignmentChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1245,6 +1409,7 @@ fun EchoXSettingsSheet(
                         }
                     },
                     onSelect = onButtonOrderChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_order_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1258,6 +1423,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.lyricsPlacement,
                     labelProvider = { it.label },
                     onSelect = onLyricsPlacementChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_lyrics_placement_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1271,6 +1437,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.lyricsAlignment,
                     labelProvider = { it.label },
                     onSelect = onLyricsAlignmentChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_lyrics_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1293,6 +1460,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = 1f - uiState.controlsAlpha.coerceIn(0.15f, 1.0f),
+                        enabled = m3ExpressiveEnabled,
                         onValueChange = { transparency ->
                             val alpha = (1f - transparency).coerceIn(0.15f, 1.0f)
                             onControlsAlphaChange(((alpha * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f))
@@ -1318,6 +1486,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = uiState.controlScale.coerceIn(0.85f, 1.15f),
+                        enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
                             onControlScaleChange(stepped)
@@ -1343,6 +1512,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = uiState.artCornerRadiusDp.coerceIn(0f, 48f),
+                        enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val snapped = (raw / 2f).roundToInt() * 2f
                             onArtCornerRadiusDpChange(snapped.coerceIn(0f, 48f))
@@ -1360,6 +1530,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.titleAlignment,
                     labelProvider = { it.label },
                     onSelect = onTitleAlignmentChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_title_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1373,6 +1544,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.seekBarStyle,
                     labelProvider = { it.label },
                     onSelect = onSeekBarStyleChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_seek_style_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1386,6 +1558,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.nowPlayingAccentMode,
                     labelProvider = { it.label },
                     onSelect = onNowPlayingAccentModeChange,
+                    enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_accent_mode_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1407,6 +1580,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = uiState.cardCornerRadiusDp.coerceIn(8f, 32f),
+                        enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val snapped = (raw / 2f).roundToInt() * 2f
                             onCardCornerRadiusDpChange(snapped.coerceIn(8f, 32f))
@@ -1432,6 +1606,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = uiState.elementSpacingDp.coerceIn(4f, 22f),
+                        enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val snapped = (raw / 2f).roundToInt() * 2f
                             onElementSpacingDpChange(snapped.coerceIn(4f, 22f))
@@ -1457,6 +1632,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = uiState.titleScale.coerceIn(0.85f, 1.25f),
+                        enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
                             onTitleScaleChange(stepped)
@@ -1471,57 +1647,264 @@ fun EchoXSettingsSheet(
                 SettingsSwitchRow(
                     label = "Chunky Card Progress Bar",
                     checked = uiState.cardStyleFullWidthSeekBar,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_card_seek_bar_switch",
                     onCheckedChange = onCardStyleFullWidthSeekBarChange
                 )
                 SettingsSwitchRow(
                     label = "Show Album Name",
                     checked = uiState.showAlbumName,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_album_name_switch",
                     onCheckedChange = onShowAlbumNameChange
                 )
                 SettingsSwitchRow(
                     label = "Show Format & Size Badge",
                     checked = uiState.showTrackBadge,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_track_badge_switch",
                     onCheckedChange = onShowTrackBadgeChange
                 )
                 SettingsSwitchRow(
                     label = "Show Header Theme Toggle",
                     checked = uiState.showHeaderThemeToggle,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_header_theme_switch",
                     onCheckedChange = onShowHeaderThemeToggleChange
                 )
                 SettingsSwitchRow(
                     label = "Artwork Shadow",
                     checked = uiState.showArtShadow,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_art_shadow_switch",
                     onCheckedChange = onShowArtShadowChange
                 )
                 SettingsSwitchRow(
                     label = "Show Seek Timestamps",
                     checked = uiState.showSeekTimes,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_seek_times_switch",
                     onCheckedChange = onShowSeekTimesChange
                 )
                 SettingsSwitchRow(
                     label = "Show Lyrics Preview",
                     checked = uiState.showLyricsPreview,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_lyrics_preview_switch",
                     onCheckedChange = onShowLyricsPreviewChange
                 )
                 SettingsSwitchRow(
                     label = "Show Bottom Action Dock",
                     checked = uiState.showBottomDock,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_bottom_dock_switch",
                     onCheckedChange = onShowBottomDockChange
                 )
                 SettingsSwitchRow(
                     label = "Show Ambient Glow",
                     checked = uiState.showAmbientGlow,
+                    enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_ambient_glow_switch",
                     onCheckedChange = onShowAmbientGlowChange
                 )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Universal Player Customizations (applies to Miuix UI Accord Player AND M3 Expressive themes)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Player & Accord Customizations",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Applies to both the Miuix UI Accord player and Material 3 Expressive themes",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = onResetPlayerLayout,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Text("Reset")
+                    }
+                }
+
+                Text("Backdrop Style", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingBackdropStyle.entries,
+                    selectedItem = uiState.backdropStyle,
+                    labelProvider = { it.label },
+                    onSelect = onBackdropStyleChange,
+                    testTagProvider = { "settings_backdrop_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text("Play Button Shape", style = MaterialTheme.typography.bodyMedium)
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingPlayButtonShape.entries,
+                    selectedItem = uiState.playButtonShape,
+                    labelProvider = { it.label },
+                    onSelect = onPlayButtonShapeChange,
+                    testTagProvider = { "settings_play_shape_${it.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Lyrics Text Size", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.lyricsTextScale.coerceIn(0.85f, 1.35f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.lyricsTextScale.coerceIn(0.85f, 1.35f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.35f)
+                            onLyricsTextScaleChange(stepped)
+                        },
+                        valueRange = 0.85f..1.35f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_lyrics_scale_slider")
+                    )
+                }
+
+                SettingsSwitchRow(
+                    label = "Show Remaining Time (-m:ss)",
+                    checked = uiState.showRemainingTime,
+                    testTag = "settings_np_remaining_time_switch",
+                    onCheckedChange = onShowRemainingTimeChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Artist Name",
+                    checked = uiState.showArtistName,
+                    testTag = "settings_np_artist_name_switch",
+                    onCheckedChange = onShowArtistNameChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Favorite Button",
+                    checked = uiState.showFavoriteButton,
+                    testTag = "settings_np_favorite_button_switch",
+                    onCheckedChange = onShowFavoriteButtonChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Shuffle & Repeat",
+                    checked = uiState.showSecondaryControls,
+                    testTag = "settings_np_secondary_controls_switch",
+                    onCheckedChange = onShowSecondaryControlsChange
+                )
+                SettingsSwitchRow(
+                    label = "Show Accord Volume Slider",
+                    checked = uiState.showVolumeSlider,
+                    testTag = "settings_np_volume_slider_switch",
+                    onCheckedChange = onShowVolumeSliderChange
+                )
+                SettingsSwitchRow(
+                    label = "Play/Pause Artwork Zoom",
+                    checked = uiState.playPauseArtZoom,
+                    testTag = "settings_np_art_zoom_switch",
+                    onCheckedChange = onPlayPauseArtZoomChange
+                )
+
+                if (uiState.miuixUiEnabled) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Accord Album Art Size", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.30f) * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = uiState.albumArtScale.coerceIn(0.55f, 1.30f),
+                            onValueChange = { raw ->
+                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.30f)
+                                onAlbumArtScaleChange(stepped)
+                            },
+                            valueRange = 0.55f..1.30f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_miuix_art_size_slider")
+                        )
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Accord Artwork Corner Radius", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "${uiState.artCornerRadiusDp.roundToInt()} dp",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = uiState.artCornerRadiusDp.coerceIn(0f, 48f),
+                            onValueChange = { raw ->
+                                onArtCornerRadiusDpChange(((raw / 2f).roundToInt() * 2f).coerceIn(0f, 48f))
+                            },
+                            valueRange = 0f..48f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_miuix_art_radius_slider")
+                        )
+                    }
+                    SettingsSwitchRow(
+                        label = "Show Album Name",
+                        checked = uiState.showAlbumName,
+                        testTag = "settings_miuix_album_name_switch",
+                        onCheckedChange = onShowAlbumNameChange
+                    )
+                    SettingsSwitchRow(
+                        label = "Artwork Shadow",
+                        checked = uiState.showArtShadow,
+                        testTag = "settings_miuix_art_shadow_switch",
+                        onCheckedChange = onShowArtShadowChange
+                    )
+                    SettingsSwitchRow(
+                        label = "Show Seek Timestamps",
+                        checked = uiState.showSeekTimes,
+                        testTag = "settings_miuix_seek_times_switch",
+                        onCheckedChange = onShowSeekTimesChange
+                    )
+                    SettingsSwitchRow(
+                        label = "Show Bottom Action Dock",
+                        checked = uiState.showBottomDock,
+                        testTag = "settings_miuix_bottom_dock_switch",
+                        onCheckedChange = onShowBottomDockChange
+                    )
+                    SettingsSwitchRow(
+                        label = "Show Ambient Glow",
+                        checked = uiState.showAmbientGlow,
+                        testTag = "settings_miuix_ambient_glow_switch",
+                        onCheckedChange = onShowAmbientGlowChange
+                    )
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1550,7 +1933,11 @@ fun EchoXSettingsSheet(
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Text(
-                        text = "Tunes how snappy or bouncy Material 3 Expressive springs feel.",
+                        text = if (m3ExpressiveEnabled) {
+                            "Tunes how snappy or bouncy Material 3 Expressive springs feel."
+                        } else {
+                            "Material 3 Expressive spring tuning is paused while Miuix UI is active."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1558,6 +1945,7 @@ fun EchoXSettingsSheet(
                         items = AnimationIntensity.entries,
                         selectedItem = uiState.animationIntensity,
                         labelProvider = { it.label },
+                        enabled = m3ExpressiveEnabled,
                         onSelect = { selected ->
                             echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
                             onAnimationIntensityChange(selected)
@@ -1934,6 +2322,44 @@ fun EchoXSettingsSheet(
             )
         }
     }
+
+    if (showMiuixEnableWarningDialog) {
+        AlertDialog(
+            onDismissRequest = { showMiuixEnableWarningDialog = false },
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Text(
+                    text = "Switch to Miuix UI?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "All Material 3 Expressive Now Playing themes and layout customizations will be disabled until you toggle the Material 3 Expressive theme back on."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showMiuixEnableWarningDialog = false
+                        onMiuixUiEnabledChange(true)
+                    },
+                    modifier = Modifier.testTag("miuix_warning_confirm_button")
+                ) {
+                    Text("Enable Miuix UI")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showMiuixEnableWarningDialog = false },
+                    modifier = Modifier.testTag("miuix_warning_cancel_button")
+                ) {
+                    Text("Cancel")
+                }
+            },
+            modifier = Modifier.testTag("miuix_enable_warning_dialog")
+        )
+    }
 }
 
 @Composable
@@ -1976,6 +2402,7 @@ private fun SettingsSwitchRow(
     label: String,
     checked: Boolean,
     testTag: String,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -1986,10 +2413,12 @@ private fun SettingsSwitchRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.5f),
             modifier = Modifier.weight(1f)
         )
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             modifier = Modifier.testTag(testTag)
         )

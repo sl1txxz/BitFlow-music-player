@@ -103,7 +103,10 @@ import com.example.ui.components.SongListItem
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansRoundedWideFontFamily
 import com.example.ui.theme.LocalEchoXExtendedColors
+import com.example.ui.theme.LocalIsMiuixUi
+import com.example.ui.theme.MiSansFontFamily
 import com.example.ui.theme.rememberReducedMotion
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
@@ -346,6 +349,7 @@ fun HomeScreen(
             }
 
         item(key = "home_search_bar") {
+            val isMiuix = LocalIsMiuixUi.current
             HomeEntranceReveal(
                 entered = entranceReady,
                 reducedMotion = reducedMotion,
@@ -354,8 +358,9 @@ fun HomeScreen(
                 slideDp = 12.dp
             ) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(if (isMiuix) 14.dp else 24.dp),
+                    color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -410,6 +415,17 @@ fun HomeScreen(
         }
 
         item(key = "home_sync_add_row") {
+            val isMiuix = LocalIsMiuixUi.current
+            val syncBtnShape = if (isMiuix) {
+                RoundedCornerShape(14.dp)
+            } else {
+                RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 10.dp, bottomEnd = 10.dp)
+            }
+            val addBtnShape = if (isMiuix) {
+                RoundedCornerShape(14.dp)
+            } else {
+                RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+            }
             HomeEntranceReveal(
                 entered = entranceReady,
                 reducedMotion = reducedMotion,
@@ -422,13 +438,14 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                 Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 10.dp, bottomEnd = 10.dp),
+                    shape = syncBtnShape,
                     color = extendedColors.syncActionBg,
+                    border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.45f)) else null,
                     modifier = Modifier
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .height(46.dp)
-                        .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 10.dp, bottomEnd = 10.dp))
+                        .clip(syncBtnShape)
                         .clickable(enabled = !uiState.isSyncing) {
                             if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
                         }
@@ -461,13 +478,14 @@ fun HomeScreen(
 
                 Box(modifier = Modifier.weight(1f)) {
                     Surface(
-                        shape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 24.dp, bottomEnd = 24.dp),
+                        shape = addBtnShape,
                         color = extendedColors.addActionBg,
+                        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.45f)) else null,
                         modifier = Modifier
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
                             .height(46.dp)
-                            .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 24.dp, bottomEnd = 24.dp))
+                            .clip(addBtnShape)
                             .clickable { addMenuExpanded = true }
                             .testTag("home_add_button")
                     ) {
@@ -838,9 +856,11 @@ private fun HomeQuotesBanner(
         }
     }
 
+    val isMiuix = LocalIsMiuixUi.current
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(if (isMiuix) 14.dp else 22.dp),
+        color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_quotes_banner")
@@ -863,7 +883,7 @@ private fun HomeQuotesBanner(
             ) { idx ->
                 Text(
                     text = "“${HOME_CATCHY_QUOTES[idx]}”",
-                    fontFamily = GoogleSansRoundedWideFontFamily,
+                    fontFamily = if (LocalIsMiuixUi.current) MiSansFontFamily else GoogleSansRoundedWideFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -889,10 +909,15 @@ private fun ExpressiveStatCard(
     modifier: Modifier = Modifier,
     reducedMotion: Boolean = false
 ) {
+    val isMiuix = LocalIsMiuixUi.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val corner by animateDpAsState(
-        targetValue = if (pressed) 28.dp else 22.dp,
+        targetValue = when {
+            isMiuix -> 16.dp
+            pressed -> 28.dp
+            else -> 22.dp
+        },
         animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "statCardCorner"
     )
@@ -911,6 +936,7 @@ private fun ExpressiveStatCard(
     Surface(
         shape = shape,
         color = containerColor,
+        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
         modifier = modifier
             .height(80.dp)
             .graphicsLayer {

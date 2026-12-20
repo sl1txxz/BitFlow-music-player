@@ -53,6 +53,8 @@ import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.SongListItem
 import com.example.ui.components.SortOrderDropdownMenu
+import com.example.ui.theme.LocalIsMiuixUi
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun SongsListContent(
@@ -107,6 +109,7 @@ fun SongsListContent(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item(key = "songs_toolbar") {
+            val isMiuix = LocalIsMiuixUi.current
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -117,12 +120,16 @@ fun SongsListContent(
                 Button(
                     onClick = { onShuffleAll(uiState.songs) },
                     enabled = uiState.songs.isNotEmpty(),
-                    shape = RoundedCornerShape(
-                        topStart = 24.dp,
-                        bottomStart = 24.dp,
-                        topEnd = 8.dp,
-                        bottomEnd = 8.dp
-                    ),
+                    shape = if (isMiuix) {
+                        RoundedCornerShape(14.dp)
+                    } else {
+                        RoundedCornerShape(
+                            topStart = 24.dp,
+                            bottomStart = 24.dp,
+                            topEnd = 8.dp,
+                            bottomEnd = 8.dp
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -135,12 +142,16 @@ fun SongsListContent(
                 FilledTonalButton(
                     onClick = { onPlayAll(uiState.songs) },
                     enabled = uiState.songs.isNotEmpty(),
-                    shape = RoundedCornerShape(
-                        topStart = 8.dp,
-                        bottomStart = 8.dp,
-                        topEnd = 24.dp,
-                        bottomEnd = 24.dp
-                    ),
+                    shape = if (isMiuix) {
+                        RoundedCornerShape(14.dp)
+                    } else {
+                        RoundedCornerShape(
+                            topStart = 8.dp,
+                            bottomStart = 8.dp,
+                            topEnd = 24.dp,
+                            bottomEnd = 24.dp
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -222,9 +233,12 @@ fun EmptyLibraryState(
     onImportFolderClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isMiuix = LocalIsMiuixUi.current
     Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer
+        ),
+        shape = RoundedCornerShape(if (isMiuix) 16.dp else 24.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(

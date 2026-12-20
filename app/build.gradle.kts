@@ -18,7 +18,7 @@ if (!rootKeystore.exists() && rootKeystoreBase64.exists()) {
 
 android {
     namespace = "com.example"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.echoexpressive.music.app"
@@ -105,6 +105,10 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.miuix.ui)
+    implementation(libs.miuix.preference)
+    implementation(libs.miuix.icons)
+    implementation(libs.haze)
 
     testImplementation(libs.junit)
     testImplementation(libs.androidx.test.core)

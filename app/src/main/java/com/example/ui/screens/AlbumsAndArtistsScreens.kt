@@ -47,9 +47,12 @@ import com.example.data.local.SongEntity
 import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.player.PlaybackUiState
+import androidx.compose.foundation.BorderStroke
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.SongListItem
 import com.example.ui.components.formatDuration
+import com.example.ui.theme.LocalIsMiuixUi
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun AlbumsGridContent(
@@ -92,12 +95,15 @@ fun AlbumsGridContent(
             key = { it.albumKey },
             contentType = { "album_grid_card" }
         ) { album ->
+            val isMiuix = LocalIsMiuixUi.current
+            val cardShape = RoundedCornerShape(if (isMiuix) 16.dp else 20.dp)
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = cardShape,
+                color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(cardShape)
                     .clickable { onAlbumClick(album) }
             ) {
                 Column(modifier = Modifier.padding(10.dp)) {
@@ -176,12 +182,15 @@ fun ArtistsListContent(
             key = { it.artistName },
             contentType = { "artist_row" }
         ) { artist ->
+            val isMiuix = LocalIsMiuixUi.current
+            val cardShape = RoundedCornerShape(if (isMiuix) 14.dp else 18.dp)
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = cardShape,
+                color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(cardShape)
                     .clickable { onArtistClick(artist) }
                     .minimumInteractiveComponentSize()
             ) {
@@ -308,6 +317,7 @@ fun AlbumDetailScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(14.dp))
+                    val isMiuix = LocalIsMiuixUi.current
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -315,7 +325,11 @@ fun AlbumDetailScreen(
                         Button(
                             onClick = { onShuffleAll(songs) },
                             enabled = songs.isNotEmpty(),
-                            shape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp),
+                            shape = if (isMiuix) {
+                                RoundedCornerShape(14.dp)
+                            } else {
+                                RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                            },
                             modifier = Modifier.weight(1f).height(48.dp)
                         ) {
                             Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -325,7 +339,11 @@ fun AlbumDetailScreen(
                         FilledTonalButton(
                             onClick = { onPlayAll(songs) },
                             enabled = songs.isNotEmpty(),
-                            shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp),
+                            shape = if (isMiuix) {
+                                RoundedCornerShape(14.dp)
+                            } else {
+                                RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 24.dp, bottomEnd = 24.dp)
+                            },
                             modifier = Modifier.weight(1f).height(48.dp)
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))

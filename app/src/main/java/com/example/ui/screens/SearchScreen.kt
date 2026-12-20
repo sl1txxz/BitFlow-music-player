@@ -50,8 +50,11 @@ import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
+import androidx.compose.foundation.BorderStroke
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.SongListItem
+import com.example.ui.theme.LocalIsMiuixUi
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class SearchScope(val label: String) {
     ALL("All"),
@@ -102,9 +105,11 @@ fun SearchScreen(
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
         )
 
+        val isMiuix = LocalIsMiuixUi.current
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(if (isMiuix) 14.dp else 24.dp),
+            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.6f)) else null,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
@@ -243,12 +248,14 @@ fun SearchScreen(
                         key = { "art_${it.artistName}" },
                         contentType = { "artist" }
                     ) { artist ->
+                        val cardShape = RoundedCornerShape(if (isMiuix) 14.dp else 16.dp)
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = cardShape,
+                            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(cardShape)
                                 .clickable { onArtistClick(artist) }
                                 .minimumInteractiveComponentSize()
                                 .testTag("search_artist_${artist.artistName}")
@@ -286,12 +293,14 @@ fun SearchScreen(
                         key = { "alb_${it.albumKey}" },
                         contentType = { "album" }
                     ) { album ->
+                        val cardShape = RoundedCornerShape(if (isMiuix) 14.dp else 16.dp)
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = cardShape,
+                            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(cardShape)
                                 .clickable { onAlbumClick(album) }
                                 .minimumInteractiveComponentSize()
                                 .testTag("search_album_${album.albumKey}")

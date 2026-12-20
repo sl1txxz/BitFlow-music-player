@@ -67,6 +67,18 @@ enum class NowPlayingSeekBarStyle(val label: String) {
     THICK("Bold")
 }
 
+enum class NowPlayingPlayButtonShape(val label: String) {
+    CIRCLE("Circle"),
+    ROUNDED("Rounded"),
+    PILL("Pill")
+}
+
+enum class NowPlayingBackdropStyle(val label: String) {
+    GRADIENT("Gradient"),
+    ART_BLUR("Art Blur"),
+    PURE_BLACK("AMOLED")
+}
+
 data class UserPreferences(
     val sortOrder: SortOrder = SortOrder.DATE_MODIFIED,
     val shuffleEnabled: Boolean = false,
@@ -113,7 +125,17 @@ data class UserPreferences(
     val showHeaderThemeToggle: Boolean = true,
     val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
     val cardStyleFullWidthSeekBar: Boolean = true,
-    val backgroundUsagePromptDismissed: Boolean = false
+    val miuixUiEnabled: Boolean = false,
+    val backgroundUsagePromptDismissed: Boolean = false,
+    val showRemainingTime: Boolean = false,
+    val playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
+    val backdropStyle: NowPlayingBackdropStyle = NowPlayingBackdropStyle.GRADIENT,
+    val showArtistName: Boolean = true,
+    val showFavoriteButton: Boolean = true,
+    val showSecondaryControls: Boolean = true,
+    val showVolumeSlider: Boolean = true,
+    val lyricsTextScale: Float = 1.0f,
+    val playPauseArtZoom: Boolean = true
 )
 
 object SettingsBackupCodec {
@@ -166,7 +188,17 @@ object SettingsBackupCodec {
             put("showHeaderThemeToggle", prefs.showHeaderThemeToggle)
             put("nowPlayingAccentMode", prefs.nowPlayingAccentMode.name)
             put("cardStyleFullWidthSeekBar", prefs.cardStyleFullWidthSeekBar)
+            put("miuixUiEnabled", prefs.miuixUiEnabled)
             put("backgroundUsagePromptDismissed", prefs.backgroundUsagePromptDismissed)
+            put("showRemainingTime", prefs.showRemainingTime)
+            put("playButtonShape", prefs.playButtonShape.name)
+            put("backdropStyle", prefs.backdropStyle.name)
+            put("showArtistName", prefs.showArtistName)
+            put("showFavoriteButton", prefs.showFavoriteButton)
+            put("showSecondaryControls", prefs.showSecondaryControls)
+            put("showVolumeSlider", prefs.showVolumeSlider)
+            put("lyricsTextScale", prefs.lyricsTextScale.toDouble())
+            put("playPauseArtZoom", prefs.playPauseArtZoom)
         }.toString(2)
     }
 
@@ -240,7 +272,17 @@ object SettingsBackupCodec {
             showHeaderThemeToggle = obj.optBoolean("showHeaderThemeToggle", true),
             nowPlayingAccentMode = parseEnum(obj.optString("nowPlayingAccentMode"), NowPlayingAccentMode.ALBUM_ART),
             cardStyleFullWidthSeekBar = obj.optBoolean("cardStyleFullWidthSeekBar", true),
-            backgroundUsagePromptDismissed = obj.optBoolean("backgroundUsagePromptDismissed", false)
+            miuixUiEnabled = obj.optBoolean("miuixUiEnabled", false),
+            backgroundUsagePromptDismissed = obj.optBoolean("backgroundUsagePromptDismissed", false),
+            showRemainingTime = obj.optBoolean("showRemainingTime", false),
+            playButtonShape = parseEnum(obj.optString("playButtonShape"), NowPlayingPlayButtonShape.ROUNDED),
+            backdropStyle = parseEnum(obj.optString("backdropStyle"), NowPlayingBackdropStyle.GRADIENT),
+            showArtistName = obj.optBoolean("showArtistName", true),
+            showFavoriteButton = obj.optBoolean("showFavoriteButton", true),
+            showSecondaryControls = obj.optBoolean("showSecondaryControls", true),
+            showVolumeSlider = obj.optBoolean("showVolumeSlider", true),
+            lyricsTextScale = obj.optDouble("lyricsTextScale", 1.0).toFloat().coerceIn(0.85f, 1.35f),
+            playPauseArtZoom = obj.optBoolean("playPauseArtZoom", true)
         )
     }
 
@@ -298,7 +340,17 @@ class UserPreferencesRepository(private val context: Context) {
         val SHOW_HEADER_THEME_TOGGLE = booleanPreferencesKey("show_header_theme_toggle")
         val NOW_PLAYING_ACCENT_MODE = stringPreferencesKey("now_playing_accent_mode")
         val CARD_STYLE_FULL_WIDTH_SEEK_BAR = booleanPreferencesKey("card_style_full_width_seek_bar")
+        val MIUIX_UI_ENABLED = booleanPreferencesKey("miuix_ui_enabled")
         val BACKGROUND_USAGE_PROMPT_DISMISSED = booleanPreferencesKey("background_usage_prompt_dismissed")
+        val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
+        val PLAY_BUTTON_SHAPE = stringPreferencesKey("play_button_shape")
+        val BACKDROP_STYLE = stringPreferencesKey("backdrop_style")
+        val SHOW_ARTIST_NAME = booleanPreferencesKey("show_artist_name")
+        val SHOW_FAVORITE_BUTTON = booleanPreferencesKey("show_favorite_button")
+        val SHOW_SECONDARY_CONTROLS = booleanPreferencesKey("show_secondary_controls")
+        val SHOW_VOLUME_SLIDER = booleanPreferencesKey("show_volume_slider")
+        val LYRICS_TEXT_SCALE = floatPreferencesKey("lyrics_text_scale")
+        val PLAY_PAUSE_ART_ZOOM = booleanPreferencesKey("play_pause_art_zoom")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -356,9 +408,19 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setShowHeaderThemeToggle(value: Boolean) = edit { it[Keys.SHOW_HEADER_THEME_TOGGLE] = value }
     suspend fun setNowPlayingAccentMode(value: NowPlayingAccentMode) = edit { it[Keys.NOW_PLAYING_ACCENT_MODE] = value.name }
     suspend fun setCardStyleFullWidthSeekBar(value: Boolean) = edit { it[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = value }
+    suspend fun setMiuixUiEnabled(value: Boolean) = edit { it[Keys.MIUIX_UI_ENABLED] = value }
     suspend fun setBackgroundUsagePromptDismissed(value: Boolean) = edit {
         it[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] = value
     }
+    suspend fun setShowRemainingTime(value: Boolean) = edit { it[Keys.SHOW_REMAINING_TIME] = value }
+    suspend fun setPlayButtonShape(value: NowPlayingPlayButtonShape) = edit { it[Keys.PLAY_BUTTON_SHAPE] = value.name }
+    suspend fun setBackdropStyle(value: NowPlayingBackdropStyle) = edit { it[Keys.BACKDROP_STYLE] = value.name }
+    suspend fun setShowArtistName(value: Boolean) = edit { it[Keys.SHOW_ARTIST_NAME] = value }
+    suspend fun setShowFavoriteButton(value: Boolean) = edit { it[Keys.SHOW_FAVORITE_BUTTON] = value }
+    suspend fun setShowSecondaryControls(value: Boolean) = edit { it[Keys.SHOW_SECONDARY_CONTROLS] = value }
+    suspend fun setShowVolumeSlider(value: Boolean) = edit { it[Keys.SHOW_VOLUME_SLIDER] = value }
+    suspend fun setLyricsTextScale(value: Float) = edit { it[Keys.LYRICS_TEXT_SCALE] = value.coerceIn(0.85f, 1.35f) }
+    suspend fun setPlayPauseArtZoom(value: Boolean) = edit { it[Keys.PLAY_PAUSE_ART_ZOOM] = value }
 
     suspend fun restorePreferences(snapshot: UserPreferences) {
         edit { prefs ->
@@ -405,7 +467,17 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_HEADER_THEME_TOGGLE] = snapshot.showHeaderThemeToggle
             prefs[Keys.NOW_PLAYING_ACCENT_MODE] = snapshot.nowPlayingAccentMode.name
             prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = snapshot.cardStyleFullWidthSeekBar
+            prefs[Keys.MIUIX_UI_ENABLED] = snapshot.miuixUiEnabled
             prefs[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] = snapshot.backgroundUsagePromptDismissed
+            prefs[Keys.SHOW_REMAINING_TIME] = snapshot.showRemainingTime
+            prefs[Keys.PLAY_BUTTON_SHAPE] = snapshot.playButtonShape.name
+            prefs[Keys.BACKDROP_STYLE] = snapshot.backdropStyle.name
+            prefs[Keys.SHOW_ARTIST_NAME] = snapshot.showArtistName
+            prefs[Keys.SHOW_FAVORITE_BUTTON] = snapshot.showFavoriteButton
+            prefs[Keys.SHOW_SECONDARY_CONTROLS] = snapshot.showSecondaryControls
+            prefs[Keys.SHOW_VOLUME_SLIDER] = snapshot.showVolumeSlider
+            prefs[Keys.LYRICS_TEXT_SCALE] = snapshot.lyricsTextScale.coerceIn(0.85f, 1.35f)
+            prefs[Keys.PLAY_PAUSE_ART_ZOOM] = snapshot.playPauseArtZoom
         }
     }
 
@@ -481,7 +553,17 @@ class UserPreferencesRepository(private val context: Context) {
             showHeaderThemeToggle = prefs[Keys.SHOW_HEADER_THEME_TOGGLE] ?: true,
             nowPlayingAccentMode = parseEnum(prefs[Keys.NOW_PLAYING_ACCENT_MODE], NowPlayingAccentMode.ALBUM_ART),
             cardStyleFullWidthSeekBar = prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] ?: true,
-            backgroundUsagePromptDismissed = prefs[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] ?: false
+            miuixUiEnabled = prefs[Keys.MIUIX_UI_ENABLED] ?: false,
+            backgroundUsagePromptDismissed = prefs[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] ?: false,
+            showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
+            playButtonShape = parseEnum(prefs[Keys.PLAY_BUTTON_SHAPE], NowPlayingPlayButtonShape.ROUNDED),
+            backdropStyle = parseEnum(prefs[Keys.BACKDROP_STYLE], NowPlayingBackdropStyle.GRADIENT),
+            showArtistName = prefs[Keys.SHOW_ARTIST_NAME] ?: true,
+            showFavoriteButton = prefs[Keys.SHOW_FAVORITE_BUTTON] ?: true,
+            showSecondaryControls = prefs[Keys.SHOW_SECONDARY_CONTROLS] ?: true,
+            showVolumeSlider = prefs[Keys.SHOW_VOLUME_SLIDER] ?: true,
+            lyricsTextScale = (prefs[Keys.LYRICS_TEXT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
+            playPauseArtZoom = prefs[Keys.PLAY_PAUSE_ART_ZOOM] ?: true
         )
     }
 

@@ -84,10 +84,12 @@ import com.example.data.local.SongEntity
 import com.example.data.model.SortOrder
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
+import com.example.ui.theme.LocalIsMiuixUi
 import com.example.ui.theme.MissingArtContainerDark
 import com.example.ui.theme.MissingArtContainerLight
 import com.example.ui.theme.MissingArtIconGray
 import com.example.ui.theme.rememberReducedMotion
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -365,6 +367,7 @@ fun <T> ExpressiveConnectedButtonGroup(
     labelProvider: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     testTagProvider: ((T) -> String)? = null,
     selectedContainerColor: Color = MaterialTheme.colorScheme.primary,
     selectedContentColor: Color = MaterialTheme.colorScheme.onPrimary,
@@ -372,9 +375,12 @@ fun <T> ExpressiveConnectedButtonGroup(
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val reducedMotion = rememberReducedMotion()
+    val isMiuix = LocalIsMiuixUi.current
     Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f },
+        horizontalArrangement = Arrangement.spacedBy(if (isMiuix) 6.dp else 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { index, item ->
@@ -382,8 +388,9 @@ fun <T> ExpressiveConnectedButtonGroup(
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
 
-            val outerRadius = 24.dp
+            val outerRadius = if (isMiuix) 12.dp else 24.dp
             val innerRestingRadius = when {
+                isMiuix -> 12.dp
                 selected -> 24.dp
                 pressed -> 16.dp
                 else -> 8.dp
@@ -409,12 +416,12 @@ fun <T> ExpressiveConnectedButtonGroup(
                 label = "connectedFg"
             )
             val pressScale by animateFloatAsState(
-                targetValue = if (pressed) 0.96f else 1f,
+                targetValue = if (pressed && enabled) 0.96f else 1f,
                 animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                 label = "connectedScale"
             )
             val pressAlpha by animateFloatAsState(
-                targetValue = if (pressed) 0.85f else 1f,
+                targetValue = if (pressed && enabled) 0.85f else 1f,
                 animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
                 label = "connectedAlpha"
             )
@@ -430,8 +437,9 @@ fun <T> ExpressiveConnectedButtonGroup(
                 shape = shape,
                 color = containerColor,
                 modifier = Modifier
-                    .weight(if (selected) 1.08f else 1f)
-                    .height(48.dp)
+                    .weight(if (selected && !isMiuix) 1.08f else 1f)
+                    .height(if (isMiuix) 42.dp else 48.dp)
+                    .minimumInteractiveComponentSize()
                     .graphicsLayer {
                         scaleX = pressScale
                         scaleY = pressScale
@@ -440,6 +448,7 @@ fun <T> ExpressiveConnectedButtonGroup(
                     .clip(shape)
                     .semantics { role = Role.RadioButton }
                     .clickable(
+                        enabled = enabled,
                         interactionSource = interactionSource,
                         indication = androidx.compose.material3.ripple(),
                         onClick = { onSelect(item) }
@@ -497,6 +506,7 @@ fun SongListItem(
     val pressed by interactionSource.collectIsPressedAsState()
 
     val customBg = LocalCustomBackgroundConfig.current
+    val isMiuix = LocalIsMiuixUi.current
     val cardBg = if (isPlayingCurrent) {
         if (customBg.isActive) {
             MaterialTheme.colorScheme.secondaryContainer.copy(alpha = (customBg.cardOpacity + 0.16f).coerceIn(0.32f, 0.95f))
@@ -506,13 +516,19 @@ fun SongListItem(
     } else {
         extendedColors.songCardBg
     }
-    val cardBorder = if (customBg.isActive) {
-        androidx.compose.foundation.BorderStroke(
+    val cardBorder = when {
+        customBg.isActive -> androidx.compose.foundation.BorderStroke(
             width = 0.75.dp,
             color = Color.White.copy(alpha = if (isPlayingCurrent) 0.28f else 0.14f)
         )
-    } else null
+        isMiuix -> androidx.compose.foundation.BorderStroke(
+            width = 0.5.dp,
+            color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)
+        )
+        else -> null
+    }
     val cardShape = when {
+        isMiuix -> RoundedCornerShape(14.dp)
         pressed -> SongCardPressedShape
         isPlayingCurrent -> SongCardActiveShape
         else -> SongCardDefaultShape

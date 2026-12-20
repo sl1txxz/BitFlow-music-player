@@ -433,7 +433,8 @@ enum class NowPlayingLook(val label: String) {
     DEFAULT("Default"),
     EXPRESSIVE("Expressive"),
     EXPRESSIVE_PLUS("Expressive+"),
-    CARD_STYLE("Card Style")
+    CARD_STYLE("Card Style"),
+    ACCORD("Accord")
 }
 
 enum class NowPlayingAccentMode(val label: String) {

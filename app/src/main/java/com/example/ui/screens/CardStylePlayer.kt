@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lyrics
@@ -102,6 +104,7 @@ import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
@@ -325,6 +328,7 @@ internal fun ExpressiveLookSelectorGrid(
     selectedLook: NowPlayingLook,
     onSelect: (NowPlayingLook) -> Unit,
     testTagProvider: (NowPlayingLook) -> String,
+    enabled: Boolean = true,
     selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     unselectedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
@@ -336,7 +340,9 @@ internal fun ExpressiveLookSelectorGrid(
     val rows = remember { NowPlayingLook.entries.chunked(2) }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer { alpha = if (enabled) 1f else 0.42f },
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         rows.forEach { pair ->
@@ -364,7 +370,7 @@ internal fun ExpressiveLookSelectorGrid(
                         label = "lookGridCorner"
                     )
                     val scale by animateFloatAsState(
-                        targetValue = if (pressed) 0.96f else 1f,
+                        targetValue = if (pressed && enabled) 0.96f else 1f,
                         animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
                         label = "lookGridScale"
                     )
@@ -373,6 +379,7 @@ internal fun ExpressiveLookSelectorGrid(
                         NowPlayingLook.EXPRESSIVE -> Icons.Rounded.AutoAwesome
                         NowPlayingLook.EXPRESSIVE_PLUS -> Icons.Rounded.Style
                         NowPlayingLook.CARD_STYLE -> Icons.Rounded.ViewAgenda
+                        NowPlayingLook.ACCORD -> Icons.Rounded.GraphicEq
                     }
                     Surface(
                         shape = RoundedCornerShape(corner),
@@ -387,6 +394,7 @@ internal fun ExpressiveLookSelectorGrid(
                             .clip(RoundedCornerShape(corner))
                             .semantics { role = Role.RadioButton }
                             .clickable(
+                                enabled = enabled,
                                 interactionSource = interactionSource,
                                 indication = androidx.compose.material3.ripple(),
                                 onClick = {
@@ -473,7 +481,14 @@ internal fun CardStyleNowPlayingContent(
     onCycleRepeat: () -> Unit,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit
+    onSkipNext: () -> Unit,
+    showRemainingTime: Boolean = false,
+    playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
+    showArtistName: Boolean = true,
+    showFavoriteButton: Boolean = true,
+    showSecondaryControls: Boolean = true,
+    lyricsTextScale: Float = 1.0f,
+    playPauseArtZoom: Boolean = true
 ) {
     val reducedMotion = rememberReducedMotion()
     val echoXHaptics = LocalEchoXHaptics.current
@@ -552,7 +567,7 @@ internal fun CardStyleNowPlayingContent(
             label = "cardStyleArtCorner"
         )
         val artPlayScale by animateFloatAsState(
-            targetValue = if (playbackState.isPlaying) 1f else 0.96f,
+            targetValue = if (!playPauseArtZoom || playbackState.isPlaying) 1f else 0.96f,
             animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
             label = "cardStyleArtScale"
         )
@@ -766,23 +781,27 @@ internal fun CardStyleNowPlayingContent(
                             .fillMaxWidth()
                             .testTag("card_style_title")
                     )
-                    Spacer(Modifier.height(2.dp))
-                    val subtitleLine = if (showAlbumName && song.album.isNotBlank()) {
-                        "${song.artist} • ${song.album}"
-                    } else {
-                        song.artist
+                    val subtitleLine = buildString {
+                        if (showArtistName && song.artist.isNotBlank()) append(song.artist)
+                        if (showAlbumName && song.album.isNotBlank()) {
+                            if (isNotEmpty()) append(" • ")
+                            append(song.album)
+                        }
                     }
-                    Text(
-                        text = subtitleLine,
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = (14.5f * (0.92f + (safeTitleScale - 1f) * 0.4f)).sp
-                        ),
-                        color = animOnCardMuted,
-                        textAlign = titleTextAlign,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (subtitleLine.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitleLine,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = (14.5f * (0.92f + (safeTitleScale - 1f) * 0.4f)).sp
+                            ),
+                            color = animOnCardMuted,
+                            textAlign = titleTextAlign,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     if (!trackBadge.isNullOrBlank()) {
                         Spacer(Modifier.height(6.dp))
                         TrackMetaBadgeChip(
@@ -805,6 +824,7 @@ internal fun CardStyleNowPlayingContent(
                         onTrackTextColor = palette.onProgressTrack,
                         cornerRadius = safeCardRadius,
                         showSeekTimes = showSeekTimes,
+                        showRemainingTime = showRemainingTime,
                         height = if (compactHeight) 48.dp else 54.dp,
                         border = borderStroke,
                         onScrubStateChange = onScrubStateChange,
@@ -826,6 +846,7 @@ internal fun CardStyleNowPlayingContent(
                             timeTextStyle = MaterialTheme.typography.labelMedium,
                             seekBarStyle = seekBarStyle,
                             showSeekTimes = showSeekTimes,
+                            showRemainingTime = showRemainingTime,
                             onScrubStateChange = onScrubStateChange,
                             onSeekTo = onSeekTo,
                             modifier = Modifier
@@ -852,6 +873,7 @@ internal fun CardStyleNowPlayingContent(
                         accentColor = if (palette.isDark) palette.onActiveChipCard else palette.onPlayCard,
                         containerColor = animCardSurface,
                         alignment = lyricsAlignment,
+                        textScale = lyricsTextScale,
                         onClick = onOpenLyrics,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -893,6 +915,7 @@ internal fun CardStyleNowPlayingContent(
                                     containerColor = playCardColor,
                                     contentColor = palette.onPlayCard,
                                     cornerRadius = safeCardRadius,
+                                    buttonShape = playButtonShape,
                                     height = cardHeight,
                                     border = borderStroke,
                                     reducedMotion = reducedMotion,
@@ -953,45 +976,49 @@ internal fun CardStyleNowPlayingContent(
                     horizontalArrangement = Arrangement.spacedBy((effectiveSpacing * 0.72f).coerceAtLeast(5.dp)),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CardStyleIconButton(
-                        icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
-                        containerColor = if (favoriteSong) palette.activeChipCard else animCardSurface,
-                        contentColor = if (favoriteSong) palette.onActiveChipCard else animOnCard,
-                        cornerRadius = dockCorner,
-                        size = dockBtnHeight,
-                        border = borderStroke,
-                        onClick = onToggleFavorite,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("now_playing_favorite")
-                    )
-                    CardStyleIconButton(
-                        icon = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        containerColor = if (playbackState.shuffleEnabled) palette.activeChipCard else animCardSurface,
-                        contentColor = if (playbackState.shuffleEnabled) palette.onActiveChipCard else animOnCard,
-                        cornerRadius = dockCorner,
-                        size = dockBtnHeight,
-                        border = borderStroke,
-                        onClick = onToggleShuffle,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("now_playing_shuffle")
-                    )
-                    CardStyleIconButton(
-                        icon = if (playbackState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = "Repeat mode",
-                        containerColor = if (playbackState.repeatMode != RepeatMode.OFF) palette.activeChipCard else animCardSurface,
-                        contentColor = if (playbackState.repeatMode != RepeatMode.OFF) palette.onActiveChipCard else animOnCard,
-                        cornerRadius = dockCorner,
-                        size = dockBtnHeight,
-                        border = borderStroke,
-                        onClick = onCycleRepeat,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("now_playing_repeat")
-                    )
+                    if (showFavoriteButton) {
+                        CardStyleIconButton(
+                            icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
+                            containerColor = if (favoriteSong) palette.activeChipCard else animCardSurface,
+                            contentColor = if (favoriteSong) palette.onActiveChipCard else animOnCard,
+                            cornerRadius = dockCorner,
+                            size = dockBtnHeight,
+                            border = borderStroke,
+                            onClick = onToggleFavorite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("now_playing_favorite")
+                        )
+                    }
+                    if (showSecondaryControls) {
+                        CardStyleIconButton(
+                            icon = Icons.Rounded.Shuffle,
+                            contentDescription = "Shuffle",
+                            containerColor = if (playbackState.shuffleEnabled) palette.activeChipCard else animCardSurface,
+                            contentColor = if (playbackState.shuffleEnabled) palette.onActiveChipCard else animOnCard,
+                            cornerRadius = dockCorner,
+                            size = dockBtnHeight,
+                            border = borderStroke,
+                            onClick = onToggleShuffle,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("now_playing_shuffle")
+                        )
+                        CardStyleIconButton(
+                            icon = if (playbackState.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            contentDescription = "Repeat mode",
+                            containerColor = if (playbackState.repeatMode != RepeatMode.OFF) palette.activeChipCard else animCardSurface,
+                            contentColor = if (playbackState.repeatMode != RepeatMode.OFF) palette.onActiveChipCard else animOnCard,
+                            cornerRadius = dockCorner,
+                            size = dockBtnHeight,
+                            border = borderStroke,
+                            onClick = onCycleRepeat,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("now_playing_repeat")
+                        )
+                    }
                     CardStyleIconButton(
                         icon = Icons.Rounded.Lyrics,
                         contentDescription = "Open lyrics",
@@ -1035,7 +1062,8 @@ private fun CardStyleProgressBarCard(
     border: BorderStroke?,
     onScrubStateChange: (Boolean) -> Unit,
     onSeekTo: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showRemainingTime: Boolean = false
 ) {
     val liveProgress = rememberLivePlaybackProgress(playbackState)
     val echoXHaptics = LocalEchoXHaptics.current
@@ -1115,7 +1143,11 @@ private fun CardStyleProgressBarCard(
                         maxLines = 1
                     )
                     Text(
-                        text = formatDuration(duration),
+                        text = if (showRemainingTime) {
+                            formatRemainingDuration(displayedMs, duration)
+                        } else {
+                            formatDuration(duration)
+                        },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
                         color = if (targetFraction > 0.88f) onFillTextColor else onTrackTextColor,
@@ -1237,7 +1269,8 @@ private fun CardStylePlayPauseCard(
     border: BorderStroke?,
     reducedMotion: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    buttonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -1246,7 +1279,11 @@ private fun CardStylePlayPauseCard(
         animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "csPlayScale"
     )
-    val shape = RoundedCornerShape(cornerRadius)
+    val shape = when (buttonShape) {
+        NowPlayingPlayButtonShape.CIRCLE -> RoundedCornerShape(height / 2f)
+        NowPlayingPlayButtonShape.ROUNDED -> RoundedCornerShape(cornerRadius)
+        NowPlayingPlayButtonShape.PILL -> CircleShape
+    }
     Surface(
         shape = shape,
         color = containerColor,

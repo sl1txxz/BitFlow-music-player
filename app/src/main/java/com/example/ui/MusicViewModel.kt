@@ -17,10 +17,12 @@ import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
 import com.example.data.model.SyncResult
 import com.example.data.model.sortSongs
+import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.data.preferences.SettingsBackupCodec
 import com.example.ui.components.clearPersistedCustomBackground
@@ -110,10 +112,20 @@ data class MusicLibraryUiState(
     val showHeaderThemeToggle: Boolean = true,
     val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
     val cardStyleFullWidthSeekBar: Boolean = true,
+    val miuixUiEnabled: Boolean = false,
     val preferencesLoaded: Boolean = false,
     val backgroundUsagePromptDismissed: Boolean = false,
     val isIgnoringBatteryOptimizations: Boolean = false,
-    val hasNotificationPermission: Boolean = true
+    val hasNotificationPermission: Boolean = true,
+    val showRemainingTime: Boolean = false,
+    val playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
+    val backdropStyle: NowPlayingBackdropStyle = NowPlayingBackdropStyle.GRADIENT,
+    val showArtistName: Boolean = true,
+    val showFavoriteButton: Boolean = true,
+    val showSecondaryControls: Boolean = true,
+    val showVolumeSlider: Boolean = true,
+    val lyricsTextScale: Float = 1.0f,
+    val playPauseArtZoom: Boolean = true
 )
 
 data class LyricsUiState(
@@ -246,10 +258,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             showHeaderThemeToggle = inter.prefs.showHeaderThemeToggle,
             nowPlayingAccentMode = inter.prefs.nowPlayingAccentMode,
             cardStyleFullWidthSeekBar = inter.prefs.cardStyleFullWidthSeekBar,
+            miuixUiEnabled = inter.prefs.miuixUiEnabled,
             preferencesLoaded = true,
             backgroundUsagePromptDismissed = inter.prefs.backgroundUsagePromptDismissed,
             isIgnoringBatteryOptimizations = bgStatus.isIgnoringBatteryOptimizations,
-            hasNotificationPermission = bgStatus.hasNotificationPermission
+            hasNotificationPermission = bgStatus.hasNotificationPermission,
+            showRemainingTime = inter.prefs.showRemainingTime,
+            playButtonShape = inter.prefs.playButtonShape,
+            backdropStyle = inter.prefs.backdropStyle,
+            showArtistName = inter.prefs.showArtistName,
+            showFavoriteButton = inter.prefs.showFavoriteButton,
+            showSecondaryControls = inter.prefs.showSecondaryControls,
+            showVolumeSlider = inter.prefs.showVolumeSlider,
+            lyricsTextScale = inter.prefs.lyricsTextScale,
+            playPauseArtZoom = inter.prefs.playPauseArtZoom
         )
     }.stateIn(
         scope = viewModelScope,
@@ -825,6 +847,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setAlbumArtTheme(enabled) }
     }
 
+    fun setMiuixUiEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setMiuixUiEnabled(enabled) }
+    }
+
     fun setNowPlayingLook(look: NowPlayingLook) {
         viewModelScope.launch { prefsRepository.setNowPlayingLook(look) }
     }
@@ -977,6 +1003,42 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setCardStyleFullWidthSeekBar(enabled) }
     }
 
+    fun setShowRemainingTime(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowRemainingTime(show) }
+    }
+
+    fun setPlayButtonShape(shape: NowPlayingPlayButtonShape) {
+        viewModelScope.launch { prefsRepository.setPlayButtonShape(shape) }
+    }
+
+    fun setBackdropStyle(style: NowPlayingBackdropStyle) {
+        viewModelScope.launch { prefsRepository.setBackdropStyle(style) }
+    }
+
+    fun setShowArtistName(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowArtistName(show) }
+    }
+
+    fun setShowFavoriteButton(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowFavoriteButton(show) }
+    }
+
+    fun setShowSecondaryControls(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowSecondaryControls(show) }
+    }
+
+    fun setShowVolumeSlider(show: Boolean) {
+        viewModelScope.launch { prefsRepository.setShowVolumeSlider(show) }
+    }
+
+    fun setLyricsTextScale(scale: Float) {
+        viewModelScope.launch { prefsRepository.setLyricsTextScale(scale) }
+    }
+
+    fun setPlayPauseArtZoom(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setPlayPauseArtZoom(enabled) }
+    }
+
     fun resetNowPlayingCustomization() {
         viewModelScope.launch {
             prefsRepository.setAlbumArtScale(1.0f)
@@ -1003,6 +1065,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepository.setShowHeaderThemeToggle(true)
             prefsRepository.setNowPlayingAccentMode(NowPlayingAccentMode.ALBUM_ART)
             prefsRepository.setCardStyleFullWidthSeekBar(true)
+            prefsRepository.setShowRemainingTime(false)
+            prefsRepository.setPlayButtonShape(NowPlayingPlayButtonShape.ROUNDED)
+            prefsRepository.setBackdropStyle(NowPlayingBackdropStyle.GRADIENT)
+            prefsRepository.setShowArtistName(true)
+            prefsRepository.setShowFavoriteButton(true)
+            prefsRepository.setShowSecondaryControls(true)
+            prefsRepository.setShowVolumeSlider(true)
+            prefsRepository.setLyricsTextScale(1.0f)
+            prefsRepository.setPlayPauseArtZoom(true)
         }
     }
 

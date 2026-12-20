@@ -88,6 +88,7 @@ import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
 import com.example.data.preferences.NowPlayingLyricsPlacement
+import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
@@ -147,7 +148,13 @@ internal fun ExpressivePlusNowPlayingContent(
     onCycleRepeat: () -> Unit,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit
+    onSkipNext: () -> Unit,
+    showRemainingTime: Boolean = false,
+    playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
+    showArtistName: Boolean = true,
+    showFavoriteButton: Boolean = true,
+    showSecondaryControls: Boolean = true,
+    lyricsTextScale: Float = 1.0f
 ) {
     val reducedMotion = rememberReducedMotion()
     val context = LocalContext.current
@@ -432,21 +439,25 @@ internal fun ExpressivePlusNowPlayingContent(
                                 .fillMaxWidth()
                                 .testTag("expressive_plus_title")
                         )
-                        Spacer(Modifier.height(2.dp))
-                        val subtitleLine = if (showAlbumName && song.album.isNotBlank()) {
-                            "${song.artist} • ${song.album}"
-                        } else {
-                            song.artist
+                        val subtitleLine = buildString {
+                            if (showArtistName && song.artist.isNotBlank()) append(song.artist)
+                            if (showAlbumName && song.album.isNotBlank()) {
+                                if (isNotEmpty()) append(" • ")
+                                append(song.album)
+                            }
                         }
-                        Text(
-                            text = subtitleLine,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White.copy(alpha = 0.76f),
-                            textAlign = titleTextAlign,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        if (subtitleLine.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = subtitleLine,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White.copy(alpha = 0.76f),
+                                textAlign = titleTextAlign,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         if (!trackBadge.isNullOrBlank()) {
                             Spacer(Modifier.height(4.dp))
                             TrackMetaBadgeChip(
@@ -459,13 +470,15 @@ internal fun ExpressivePlusNowPlayingContent(
 
                     Spacer(Modifier.width(8.dp))
 
-                    ExpressivePlusInlineIconAction(
-                        icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
-                        tint = if (favoriteSong) MaterialTheme.colorScheme.primary else Color.White,
-                        onClick = onToggleFavorite,
-                        modifier = Modifier.testTag("now_playing_favorite")
-                    )
+                    if (showFavoriteButton) {
+                        ExpressivePlusInlineIconAction(
+                            icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
+                            tint = if (favoriteSong) MaterialTheme.colorScheme.primary else Color.White,
+                            onClick = onToggleFavorite,
+                            modifier = Modifier.testTag("now_playing_favorite")
+                        )
+                    }
 
                     ExpressivePlusInlineIconAction(
                         icon = Icons.Rounded.Lyrics,
@@ -485,6 +498,7 @@ internal fun ExpressivePlusNowPlayingContent(
                         timeTextStyle = MaterialTheme.typography.labelMediumEmphasized,
                         seekBarStyle = seekBarStyle,
                         showSeekTimes = showSeekTimes,
+                        showRemainingTime = showRemainingTime,
                         onScrubStateChange = onScrubStateChange,
                         onSeekTo = onSeekTo,
                         modifier = Modifier.fillMaxWidth()
@@ -499,6 +513,7 @@ internal fun ExpressivePlusNowPlayingContent(
                         accentColor = Color.White,
                         containerColor = Color.White.copy(alpha = 0.11f),
                         alignment = lyricsAlignment,
+                        textScale = lyricsTextScale,
                         onClick = onOpenLyrics,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -521,7 +536,9 @@ internal fun ExpressivePlusNowPlayingContent(
                         onCycleRepeat = onCycleRepeat,
                         onSkipPrevious = onSkipPrevious,
                         onTogglePlayPause = onTogglePlayPause,
-                        onSkipNext = onSkipNext
+                        onSkipNext = onSkipNext,
+                        playButtonShape = playButtonShape,
+                        showSecondaryControls = showSecondaryControls
                     )
                 }
 
@@ -688,7 +705,9 @@ private fun ExpressivePlusBottomTransportBar(
     onCycleRepeat: () -> Unit,
     onSkipPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
-    onSkipNext: () -> Unit
+    onSkipNext: () -> Unit,
+    playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
+    showSecondaryControls: Boolean = true
 ) {
     val safeAlpha = buttonAlpha.coerceIn(0.15f, 1.0f)
     val scaleFactor = controlScale.coerceIn(0.85f, 1.15f)
@@ -737,29 +756,31 @@ private fun ExpressivePlusBottomTransportBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Shuffle button anchored at start
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onToggleShuffle)
-                .testTag("now_playing_shuffle"),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Shuffle,
-                contentDescription = "Shuffle",
-                tint = shuffleTint,
-                modifier = Modifier.size(22.dp)
-            )
-            if (shuffleEnabled) {
-                Spacer(Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
+        if (showSecondaryControls) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleShuffle)
+                    .testTag("now_playing_shuffle"),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shuffle,
+                    contentDescription = "Shuffle",
+                    tint = shuffleTint,
+                    modifier = Modifier.size(22.dp)
                 )
+                if (shuffleEnabled) {
+                    Spacer(Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                    )
+                }
             }
         }
 
@@ -783,19 +804,25 @@ private fun ExpressivePlusBottomTransportBar(
                         )
                     }
                     TransportSlot.PLAY_PAUSE -> {
+                        val resolvedPlayShape = when (playButtonShape) {
+                            NowPlayingPlayButtonShape.CIRCLE -> CircleShape
+                            NowPlayingPlayButtonShape.ROUNDED -> androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+                            NowPlayingPlayButtonShape.PILL -> CircleShape
+                        }
+                        val resolvedPlayWidth = if (playButtonShape == NowPlayingPlayButtonShape.PILL) playSize * 1.28f else playSize
                         Surface(
-                            shape = CircleShape,
+                            shape = resolvedPlayShape,
                             color = Color.White.copy(alpha = safeAlpha),
                             border = playBorder,
                             shadowElevation = if (safeAlpha >= 0.72f) 6.dp else 0.dp,
                             modifier = Modifier
-                                .size(playSize)
+                                .size(width = resolvedPlayWidth, height = playSize)
                                 .graphicsLayer {
                                     scaleX = playScale
                                     scaleY = playScale
                                     alpha = playAlpha
                                 }
-                                .clip(CircleShape)
+                                .clip(resolvedPlayShape)
                                 .clickable(
                                     interactionSource = playInteraction,
                                     indication = androidx.compose.material3.ripple(),
@@ -844,29 +871,31 @@ private fun ExpressivePlusBottomTransportBar(
         }
 
         // Repeat button anchored at end
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onCycleRepeat)
-                .testTag("now_playing_repeat"),
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                contentDescription = "Repeat mode",
-                tint = repeatTint,
-                modifier = Modifier.size(22.dp)
-            )
-            if (repeatMode != RepeatMode.OFF) {
-                Spacer(Modifier.height(3.dp))
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
+        if (showSecondaryControls) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onCycleRepeat)
+                    .testTag("now_playing_repeat"),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    contentDescription = "Repeat mode",
+                    tint = repeatTint,
+                    modifier = Modifier.size(22.dp)
                 )
+                if (repeatMode != RepeatMode.OFF) {
+                    Spacer(Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White)
+                    )
+                }
             }
         }
     }
