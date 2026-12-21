@@ -704,7 +704,8 @@ internal fun ExteraNowPlayingContent(
                             if (start) {
                                 holdText = if (dir < 0) "-${mult.roundToInt()}x" else "+${mult.roundToInt()}x"
                                 val jumpMs = (dir * mult * 2500f).toLong()
-                                onSeekTo((liveProgress.positionMs + jumpMs).coerceIn(0L, duration))
+                                val target = (liveProgress.positionMs + jumpMs).coerceIn(0L, duration - 100L)
+                                onSeekTo(target)
                             } else {
                                 holdText = null
                             }
