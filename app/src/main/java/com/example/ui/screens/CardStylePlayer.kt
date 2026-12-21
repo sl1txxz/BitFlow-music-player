@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
@@ -380,6 +381,7 @@ internal fun ExpressiveLookSelectorGrid(
                         NowPlayingLook.EXPRESSIVE_PLUS -> Icons.Rounded.Style
                         NowPlayingLook.CARD_STYLE -> Icons.Rounded.ViewAgenda
                         NowPlayingLook.ACCORD -> Icons.Rounded.GraphicEq
+                        NowPlayingLook.EXTERA -> Icons.Rounded.Waves
                     }
                     Surface(
                         shape = RoundedCornerShape(corner),

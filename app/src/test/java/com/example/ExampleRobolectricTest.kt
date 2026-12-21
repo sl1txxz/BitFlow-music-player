@@ -4012,6 +4012,135 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         assertEquals(1, appliedCount)
     }
+
+    @Test
+    fun `extera look selector and settings backup codec support NowPlayingLook EXTERA`() {
+        var selectedLook = NowPlayingLook.DEFAULT
+
+        composeRule.setContent {
+            SonoraTheme {
+                ExpressiveLookSelectorGrid(
+                    selectedLook = selectedLook,
+                    onSelect = { selectedLook = it },
+                    testTagProvider = { look -> "settings_np_look_${look.name.lowercase()}" }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_np_look_extera").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingLook.EXTERA, selectedLook)
+
+        val encoded = SettingsBackupCodec.exportToJson(UserPreferences(nowPlayingLook = NowPlayingLook.EXTERA))
+        val decoded = SettingsBackupCodec.importFromJson(encoded).getOrNull()
+        assertNotNull(decoded)
+        assertEquals(NowPlayingLook.EXTERA, decoded?.nowPlayingLook)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `extera now playing look renders 1-to-1 header, cover, speed pitch popup, morphing lyrics, and queue`() {
+        val song1 = sampleSong(id = 1L, title = "XTAYALIVE", artist = "jnhygs", album = "DeezLoad")
+        val song2 = sampleSong(id = 2L, title = "Next Track", artist = "EchoX", album = "DeezLoad")
+        var currentSpeed by mutableStateOf(1.0f)
+        var currentPitch by mutableStateOf(1.0f)
+        var selectedQueueIdx = -1
+        var seekedTo = -1L
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song1,
+                        queue = listOf(song1, song2),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 4_000L,
+                        durationMs = 126_000L,
+                        playbackSpeed = currentSpeed,
+                        playbackPitch = currentPitch
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        queryTitle = song1.title,
+                        queryArtist = song1.artist,
+                        lyricsContent = LyricsContent(
+                            trackKey = "xtayalive::jnhygs",
+                            title = song1.title,
+                            artist = song1.artist,
+                            plainLyrics = "Uh, uh\nStay alive, you better stay alive",
+                            syncedLines = listOf(
+                                SyncedLyricLine(1_000L, "Uh, uh"),
+                                SyncedLyricLine(10_000L, "Stay alive, you better stay alive")
+                            ),
+                            sourceName = "LRCLIB"
+                        )
+                    ),
+                    nowPlayingLook = NowPlayingLook.EXTERA,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = { seekedTo = it },
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = { currentSpeed = it },
+                    onPitchChange = { currentPitch = it },
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = { selectedQueueIdx = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("extera_now_playing_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_header_title").assertIsDisplayed()
+        composeRule.onNodeWithText("DeezLoad").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_track_counter").assertIsDisplayed()
+        composeRule.onNodeWithText("Track 1 of 2").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_cover_artwork").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_song_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_song_artist").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_squiggly_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_controls_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_speed_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_lyrics_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_queue_button").assertIsDisplayed()
+
+        // Speed & Change Pitch popup matching Screenshot 1
+        composeRule.onNodeWithTag("extera_speed_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extera_speed_popup").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_speed_preset_0.5x").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_speed_preset_1.5x").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_change_pitch_item").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("extera_speed_preset_1.5x").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1.5f, currentSpeed, 0.01f)
+        assertEquals(1.5f, currentPitch, 0.01f)
+
+        // Toggle Lyrics stage -> compact 50dp thumbnail appears and lines seek on click (Screenshot 4)
+        composeRule.onNodeWithTag("extera_lyrics_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extera_lyrics_stage").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_compact_cover").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_lyric_line_1").assertIsDisplayed().performClick()
+        assertEquals(10_000L, seekedTo)
+
+        // Toggle Queue stage -> queue items selectable
+        composeRule.onNodeWithTag("extera_queue_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extera_queue_stage").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_queue_item_1").assertIsDisplayed().performClick()
+        assertEquals(1, selectedQueueIdx)
+
+        // Tap compact thumbnail to morph back to Cover stage
+        composeRule.onNodeWithTag("extera_compact_cover").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extera_cover_artwork").assertIsDisplayed()
+    }
 }
 
 

@@ -466,7 +466,8 @@ enum class NowPlayingLook(val label: String) {
     EXPRESSIVE("Expressive"),
     EXPRESSIVE_PLUS("Expressive+"),
     CARD_STYLE("Card Style"),
-    ACCORD("Accord")
+    ACCORD("Accord"),
+    EXTERA("Extera")
 }
 
 enum class NowPlayingAccentMode(val label: String) {

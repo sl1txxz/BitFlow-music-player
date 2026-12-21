@@ -1,18 +1,20 @@
 # EchoX — Material 3 Expressive Android Music Player
 
-**EchoX** (`com.echoexpressive.music.app`) is a native Android music player built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, and **Media3 ExoPlayer**. It pairs local device audio playback with dynamic album art theming, four customizable Now Playing layouts, synced/word-by-word lyrics, custom photo backgrounds, and a home screen widget.
+**EchoX** (`com.echoexpressive.music.app`) is a native Android music player built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, and **Media3 ExoPlayer**. It pairs local device audio playback with dynamic album art theming, six customizable Now Playing layouts, synced/word-by-word lyrics, custom photo backgrounds, and home screen widgets.
 
 ## Features
 
-### 4 Now Playing Player Looks
-Switch anytime from the 2×2 look selector grid in the player menu or Settings:
+### 6 Now Playing Player Looks
+Switch anytime from the 3×2 look selector grid in the player menu or Settings:
 - **Default**: Album-tinted vertical gradient, resizable square artwork, squiggly/wavy seek bar, integrated lyric preview, and speed/pitch controls.
 - **Expressive**: Rich album-art palette gradients paired with *Playfair Display* & *Google Sans Rounded* typography.
 - **Expressive+**: Full-bleed edge-to-edge album artwork fading into a deep black canvas with a compact 5-button transport row.
 - **Card Style**: Modular rounded cards with a Light/Dark theme toggle in the header, `NOW PLAYING` pill, optional album subtitle and audio codec/year/size badge, chunky full-width progress bar card, and a 5-button quick dock with Queue access.
+- **Accord**: Adaptive Miuix UI layout with sliding expandable Lyrics and Up Next queue tabs.
+- **Extera**: 1-to-1 recreation of the **exteraGram** player look featuring CIELAB album cover palette extraction, animated radial rhythm glow & dust particles, morphing compact cover-to-lyrics/queue header, wavy scrub bar with floating time tooltip, expressive squircle transport controls with hold-to-accelerate seek (`3x/6x/12x` & `4x/7x/13x`), and a floating speed/pitch popup (`0.5x – 2x` + **Change Pitch**).
 
-### Deep Now Playing Customization
-Customize every player look from **Customize Art & Buttons** or **Settings**:
+### Live Edit & Deep Now Playing Customization
+Customize every player look with live preview (`Apply` / `Cancel` / `Peek` 1:1) from **Customize Art & Buttons** or **Settings**:
 - **Album Art Size (`55% – 130%`)**: Adjust via slider or **pinch-to-resize** directly on the album artwork.
 - **Gestures**: Swipe left/right on album art or the mini-player bar to skip tracks; swipe down on the Now Playing sheet to collapse.
 - **Layout & Shape**: Card corner radius (`8dp – 32dp`), art corner radius (`0dp – 48dp`), element spacing (`4dp – 22dp`), title scale (`85% – 125%`), and button scale (`85% – 115%`).
@@ -23,11 +25,11 @@ Customize every player look from **Customize Art & Buttons** or **Settings**:
 - **Local Music Sync & Import**: MediaStore indexing plus manual file/folder importing (`MP3`, `FLAC`, `M4A`, `WAV`, `OGG`, `OPUS`, `AAC`, etc.) via Android SAF (`DocumentFile`).
 - **7 Sort Modes**: `Title`, `Artist`, `Album`, `Year`, `Duration`, `Date added`, and `Date modified`.
 - **Queue & Audio Controls**: Background foreground service (`Media3 MediaSessionService`), `Up Next` queue reordering/selection, shuffle, repeat (`Off`, `All`, `One`), and real-time **Playback Speed (`0.50x – 2.00x`)** & **Pitch (`0.50x – 2.00x`)** controls.
-- **Home Screen Widget**: `EchoXWidgetProvider` album-tinted player widget with play/pause and skip-next actions.
+- **Home Screen Widgets**: Album-tinted square, controls bar, and synced lyrics widgets (`EchoXWidgetProvider`, `EchoXControlsWidgetProvider`, `EchoXLyricsWidgetProvider`).
 
 ### Multi-Source Synced & Word-by-Word Lyrics
 - Automatic fetching and offline Room caching across **Auto**, **LRCLIB**, **NetEase**, **Genius**, **AZLyrics**, **Lyrics.ovh**, and **Lyrist**.
-- Supports standard `.lrc` line sync, Enhanced LRC `<mm:ss.xx>` word-by-word highlighting, tap-to-seek lines, animated lyrics transitions, manual LRC/plain lyrics editing, and track metadata editing.
+- Supports standard `.lrc` line sync, Enhanced LRC `<mm:ss.xx>` word-by-word highlighting, tap-to-seek lines, offline romanization, offset calibration, and track metadata editing.
 
 ### Theming, Custom Backgrounds, Motion & Haptics
 - **Themes**: Light, Dark, and System modes, optional **Material You Dynamic Color**, **Album Art Theme**, and animated GIF artwork/mascot support (`coil-gif`).
@@ -40,7 +42,7 @@ Customize every player look from **Customize Art & Buttons** or **Settings**:
 - **Audio & Media**: AndroidX Media3 (`ExoPlayer`, `MediaSessionService`)
 - **Storage & Networking**: Room + KSP, Jetpack DataStore Preferences, OkHttp, Coil (`coil-compose`, `coil-gif`)
 - **Testing**: JUnit 4, Robolectric, Compose UI Test (`ui-test-junit4`)
-- **SDK**: `minSdk 24`, `compileSdk 36`, `targetSdk 36`, JDK 21
+- **SDK**: `minSdk 24`, `compileSdk 37`, `targetSdk 36`, JDK 21
 
 ## Building & Testing
 
@@ -50,14 +52,20 @@ Run local unit and Robolectric UI tests:
 ./gradlew :app:testDebugUnitTest
 ```
 
-Build Debug and Release APKs:
+Build Debug APK, Release APK, and Release AAB:
 
 ```bash
-./gradlew :app:assembleDebug :app:assembleRelease
+./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease
 ```
 
 ## CI / GitHub Actions
-The workflow at `.github/workflows/build.yml` automatically runs on pushes, pull requests (`main` / `master`), and manual dispatch to:
-1. Restore/generate the debug keystore.
-2. Execute `./gradlew :app:testDebugUnitTest` and upload test reports.
-3. Build Debug and Release APKs and upload both APK artifacts.
+The workflow at `.github/workflows/build.yml` runs on every push, tag (`v*`), pull request (`main` / `master`), and manual dispatch to:
+1. Extract app version metadata and restore the signing keystore (`debug.keystore.base64`), with optional production re-signing via repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`).
+2. Execute `./gradlew :app:testDebugUnitTest` and `:app:lintDebug` and upload test & lint reports.
+3. Build Debug APK, Release APK, and Release AAB, package versioned artifacts with `SHA256SUMS.txt`, and publish a GitHub Step Summary.
+4. Automatically publish a GitHub Release on `v*` tags or when triggered manually with `publish_release=true`.
+
+## Open Source Attribution & Credits
+- **exteraGram (`exteraSquad/exteraGram`)** — Copyright © 2022-2026 `@exteraGram`, licensed under **GNU GPL v3 or later**. The **Extera** Now Playing look (`ExteraPlayer.kt`, `ExteraPlayerComponents.kt`) is adapted and rewritten idiomatically in Kotlin + Jetpack Compose with attribution from exteraGram's player architecture (`MusicPlayerSheet`, `WavySeekBar`, `PlayerControlsView`, `RhythmBackground`, `LyricsView`, `SpeedPitchMenuItem`, `CoverColorExtractor`).
+- **AndroidX / Jetpack Compose / Material 3 / Media3 / Room** (Apache-2.0)
+- **Miuix** (`top.yukonga.miuix`), **Coil**, **Haze** (`dev.chrisbanes.haze`), **OkHttp** (Apache-2.0)
