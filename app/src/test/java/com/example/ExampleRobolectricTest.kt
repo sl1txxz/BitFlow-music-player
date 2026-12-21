@@ -77,6 +77,7 @@ import com.example.ui.SonoraBottomNavigationBar
 import com.example.ui.SonoraRoutes
 import com.example.ui.components.BackgroundUsagePromptDialog
 import com.example.ui.screens.EchoXSettingsSheet
+import com.example.ui.screens.ExteraMiniPlayerBar
 import com.example.ui.screens.ExpressiveLookSelectorGrid
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -110,6 +111,7 @@ import com.example.ui.theme.GoogleSansRoundedFontFamily
 import com.example.ui.theme.GoogleSansRoundedThinFontFamily
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalPlaybackProgress
+import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
@@ -4153,6 +4155,157 @@ class ExampleRobolectricTest {
             activity.window.attributes.preferredRefreshRate < 119f
         )
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `miniPlayerStyle defaults to EXPRESSIVE round-trips via backup and updates from settings sheet`() {
+        assertEquals(MiniPlayerStyle.EXPRESSIVE, UserPreferences().miniPlayerStyle)
+        assertEquals(MiniPlayerStyle.EXPRESSIVE, MusicLibraryUiState().miniPlayerStyle)
+
+        val encoded = SettingsBackupCodec.exportToJson(UserPreferences(miniPlayerStyle = MiniPlayerStyle.EXTERA))
+        val decoded = SettingsBackupCodec.importFromJson(encoded).getOrThrow()
+        assertEquals(MiniPlayerStyle.EXTERA, decoded.miniPlayerStyle)
+
+        var selectedStyle = MiniPlayerStyle.EXPRESSIVE
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(miniPlayerStyle = selectedStyle),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onMiniPlayerStyleChange = { selectedStyle = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_mini_player_style_expressive").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_mini_player_style_extera").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(MiniPlayerStyle.EXTERA, selectedStyle)
+    }
+
+    @Test
+    fun `ExteraMiniPlayerBar displays track controls wavy ring and dispatches actions`() {
+        val song = sampleSong(id = 701L, title = "Midnight Drift", artist = "Neon Pulse", album = "Afterhours")
+        var expanded = false
+        var playToggled = false
+        var nextClicked = false
+        var prevClicked = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                ExteraMiniPlayerBar(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 45_000L,
+                        durationMs = 180_000L
+                    ),
+                    onExpand = { expanded = true },
+                    onTogglePlayPause = { playToggled = true },
+                    onSkipNext = { nextClicked = true },
+                    onSkipPrevious = { prevClicked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("extera_mini_player_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("extera_mini_player_ring", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Midnight Drift").assertIsDisplayed()
+        composeRule.onNodeWithText("Neon Pulse").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("mini_player_previous").performClick()
+        composeRule.onNodeWithTag("mini_player_play_pause").performClick()
+        composeRule.onNodeWithTag("mini_player_next").performClick()
+        composeRule.onNodeWithTag("mini_player_bar").performClick()
+
+        assertTrue(prevClicked)
+        assertTrue(playToggled)
+        assertTrue(nextClicked)
+        assertTrue(expanded)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `exteraPlayer album art zooms smoothly between full cover lyrics and queue`() {
+        val song = sampleSong(id = 801L, title = "Zoom Transition Track", artist = "Studio Signal", album = "Motion Study")
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 12_000L,
+                        durationMs = 200_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        queryTitle = song.title,
+                        queryArtist = song.artist,
+                        lyricsContent = LyricsContent(
+                            trackKey = "zoom::studio",
+                            title = song.title,
+                            artist = song.artist,
+                            plainLyrics = "Line one\nLine two",
+                            syncedLines = listOf(
+                                SyncedLyricLine(1_000L, "Line one"),
+                                SyncedLyricLine(8_000L, "Line two")
+                            ),
+                            sourceName = "LRCLIB"
+                        )
+                    ),
+                    nowPlayingLook = NowPlayingLook.EXTERA,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val fullCoverWidth = composeRule.onNodeWithTag("extera_cover_artwork").fetchSemanticsNode().boundsInRoot.width
+        composeRule.onNodeWithTag("extera_lyrics_button").performClick()
+        composeRule.waitForIdle()
+        val compactLyricsWidth = composeRule.onNodeWithTag("extera_compact_cover").fetchSemanticsNode().boundsInRoot.width
+        assertTrue(
+            "Expected cover to zoom down in Lyrics mode (full=$fullCoverWidth, compact=$compactLyricsWidth)",
+            compactLyricsWidth < fullCoverWidth * 0.5f
+        )
+
+        composeRule.onNodeWithTag("extera_queue_button").performClick()
+        composeRule.waitForIdle()
+        val compactQueueWidth = composeRule.onNodeWithTag("extera_compact_cover").fetchSemanticsNode().boundsInRoot.width
+        assertEquals(compactLyricsWidth, compactQueueWidth, 1f)
+
+        composeRule.onNodeWithTag("extera_compact_cover").performClick()
+        composeRule.waitForIdle()
+        val restoredWidth = composeRule.onNodeWithTag("extera_cover_artwork").fetchSemanticsNode().boundsInRoot.width
+        assertEquals(fullCoverWidth, restoredWidth, 2f)
     }
 }
 

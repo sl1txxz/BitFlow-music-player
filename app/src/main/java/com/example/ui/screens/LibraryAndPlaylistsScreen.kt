@@ -139,6 +139,7 @@ import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.LocalIsMiuixUi
+import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.rememberReducedMotion
@@ -822,6 +823,7 @@ fun EchoXSettingsSheet(
     onDynamicColorChange: (Boolean) -> Unit,
     onAlbumArtThemeChange: (Boolean) -> Unit = {},
     onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
+    onMiniPlayerStyleChange: (MiniPlayerStyle) -> Unit = {},
     onAlbumArtScaleChange: (Float) -> Unit = {},
     onControlsPlacementChange: (NowPlayingControlsPlacement) -> Unit = {},
     onControlsAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
@@ -1001,6 +1003,41 @@ fun EchoXSettingsSheet(
                     onSelect = onNowPlayingLookChange,
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { look -> "settings_np_look_${look.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Mini Player Style",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface.copy(
+                            alpha = if (m3ExpressiveEnabled) 1f else 0.45f
+                        )
+                    )
+                    if (!m3ExpressiveEnabled) {
+                        Text(
+                            text = "Locked by Miuix UI",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                ExpressiveConnectedButtonGroup(
+                    items = MiniPlayerStyle.entries,
+                    selectedItem = uiState.miniPlayerStyle,
+                    labelProvider = { it.label },
+                    onSelect = onMiniPlayerStyleChange,
+                    enabled = m3ExpressiveEnabled,
+                    testTagProvider = { style -> "settings_mini_player_style_${style.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,

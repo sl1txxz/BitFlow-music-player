@@ -371,6 +371,61 @@ internal fun buildExteraPlayerPalette(
     )
 }
 
+@Immutable
+internal data class ExteraMiniPlayerPalette(
+    val surface: Color,
+    val title: Color,
+    val subtitle: Color,
+    val accent: Color,
+    val ringTrack: Color,
+    val placeholderContainer: Color
+)
+
+internal fun buildExteraMiniPlayerPalette(
+    extractedSeedAndGlow: Pair<Int, List<Int>>?,
+    baseSurface: Color,
+    fallbackScheme: ColorScheme,
+    isDark: Boolean
+): ExteraMiniPlayerPalette {
+    val seedArgb = extractedSeedAndGlow?.first ?: fallbackScheme.primary.toArgb()
+    val lab = DoubleArray(3).also { ColorUtils.colorToLAB(seedArgb, it) }
+    val seedChroma = hypot(lab[1], lab[2])
+    val isNeutral = seedChroma < 10.0
+
+    val accent = if (isNeutral) {
+        labAtChroma(seedArgb, if (isDark) 84f else 28f, seedChroma.coerceAtMost(4.0))
+    } else {
+        labAtChroma(seedArgb, if (isDark) 80f else 40f, seedChroma.coerceIn(32.0, 56.0))
+    }
+    val hasCoverSeed = extractedSeedAndGlow != null
+    val title = if (hasCoverSeed) {
+        labWithTone(seedArgb, if (isDark) 93f else 10f, 4.0)
+    } else {
+        fallbackScheme.onSurface
+    }
+    val subtitle = if (hasCoverSeed) {
+        labWithTone(seedArgb, if (isDark) 70f else 44f, 10.0)
+    } else {
+        fallbackScheme.onSurfaceVariant
+    }
+    val tintFraction = if (hasCoverSeed) {
+        if (isDark) 0.14f else 0.09f
+    } else {
+        0f
+    }
+    val surface = androidx.compose.ui.graphics.lerp(baseSurface, accent, tintFraction)
+    val ringTrack = accent.copy(alpha = 0.30f)
+    val placeholderContainer = accent.copy(alpha = if (isDark) 0.20f else 0.14f)
+    return ExteraMiniPlayerPalette(
+        surface = surface,
+        title = title,
+        subtitle = subtitle,
+        accent = accent,
+        ringTrack = ringTrack,
+        placeholderContainer = placeholderContainer
+    )
+}
+
 internal fun formatExteraSpeed(speed: Float): String {
     val tenths = (speed * 100f).roundToInt()
     return when {

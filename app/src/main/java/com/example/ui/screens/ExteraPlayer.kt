@@ -10,7 +10,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -18,13 +17,10 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,7 +31,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -94,12 +89,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.SongEntity
@@ -218,8 +217,22 @@ internal fun ExteraNowPlayingContent(
     val compactMode = mode != ExteraPlayerMode.COVER
     val compactProgress by animateFloatAsState(
         targetValue = if (compactMode) 1f else 0f,
-        animationSpec = ExpressiveMotion.snappyTween(240, reducedMotion = reducedMotion),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.86f, stiffness = 420f)
+        },
         label = "exteraCompactProgress"
+    )
+    val lyricsAlpha by animateFloatAsState(
+        targetValue = if (mode == ExteraPlayerMode.LYRICS) 1f else 0f,
+        animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
+        label = "exteraLyricsAlpha"
+    )
+    val queueAlpha by animateFloatAsState(
+        targetValue = if (mode == ExteraPlayerMode.QUEUE) 1f else 0f,
+        animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
+        label = "exteraQueueAlpha"
     )
 
     val liveProgress = rememberLivePlaybackProgress(playbackState)
@@ -330,133 +343,243 @@ internal fun ExteraNowPlayingContent(
                 }
             }
 
-            // 2. Main Stage (flexible height: Big Album Cover / Full Lyrics / Queue)
+            // 2 + 3. Upper Stage (Big Cover <-> Lyrics/Queue + Morphing Compact Thumbnail + Title Row)
+            val localDensity = LocalDensity.current
+            val artSwipeState = rememberHorizontalSwipeSkipState()
+            val playScale by animateFloatAsState(
+                targetValue = if (!playPauseArtZoom || playbackState.isPlaying) 1f else 0.94f,
+                animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
+                label = "exteraCoverScale"
+            )
+            val artCorner by animateDpAsState(
+                targetValue = artCornerRadiusDp.coerceIn(0f, 48f).dp,
+                animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
+                label = "exteraArtCorner"
+            )
+            var stageWidthPx by remember { mutableFloatStateOf(0f) }
+            var stageHeightPx by remember { mutableFloatStateOf(0f) }
+            var row3TopPx by remember { mutableFloatStateOf(-1f) }
+            var row3HeightPx by remember { mutableFloatStateOf(0f) }
+
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
             ) {
-                AnimatedContent(
-                    targetState = mode,
-                    transitionSpec = {
-                        (fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)) +
-                            scaleIn(initialScale = 0.96f, animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion))) togetherWith
-                            (fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)))
-                    },
-                    label = "exteraStageMode"
-                ) { activeMode ->
-                    when (activeMode) {
-                        ExteraPlayerMode.COVER -> ExteraCoverStage(
-                            song = song,
-                            isPlaying = playbackState.isPlaying,
-                            palette = palette,
-                            artCornerRadiusDp = artCornerRadiusDp,
-                            showArtShadow = showArtShadow,
-                            playPauseArtZoom = playPauseArtZoom,
-                            liveArtScale = liveArtScale,
-                            onLiveArtScaleChange = onLiveArtScaleChange,
-                            onAlbumArtScaleCommit = onAlbumArtScaleCommit,
-                            artSharedModifier = artSharedModifier,
-                            playbackState = playbackState,
-                            onSkipNext = onSkipNext,
-                            onSkipPrevious = onSkipPrevious
-                        )
-                        ExteraPlayerMode.LYRICS -> ExteraLyricsStage(
-                            song = song,
-                            lyricsState = lyricsState,
-                            playbackPositionMs = liveProgress.positionMs,
-                            lyricsOffsetMs = lyricsOffsetMs,
-                            lyricsTextScale = lyricsTextScale,
-                            romanizationEnabled = lyricsRomanizationEnabled,
-                            palette = palette,
-                            onSeekTo = onSeekTo,
-                            onRetryFetch = onPrepareLyrics,
-                            onOpenFullEditor = onOpenFullLyricsEditor
-                        )
-                        ExteraPlayerMode.QUEUE -> ExteraQueueStage(
-                            queue = playbackState.queue,
-                            currentIndex = playbackState.currentIndex,
-                            palette = palette,
-                            onSelectIndex = { idx ->
-                                echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
-                                onSelectQueueIndex(idx)
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Stage 2: Swipe area for Cover mode + Lyrics / Queue panels
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .onSizeChanged {
+                                stageWidthPx = it.width.toFloat()
+                                stageHeightPx = it.height.toFloat()
                             }
-                        )
-                    }
-                }
-            }
+                            .then(
+                                if (mode == ExteraPlayerMode.COVER) {
+                                    Modifier.horizontalSwipeToSkip(
+                                        state = artSwipeState,
+                                        reducedMotion = reducedMotion,
+                                        onSkipNext = onSkipNext,
+                                        onSkipPrevious = onSkipPrevious
+                                    )
+                                } else Modifier
+                            )
+                    ) {
+                        val m = compactProgress.coerceIn(0f, 1f)
+                        val smoothM = m * m * (3f - 2f * m)
+                        val stageShiftPx = with(localDensity) { 16.dp.toPx() }
 
-            // 3. Title + Artist + Heart Row (morphs with 50dp compact cover thumbnail in Lyrics/Queue mode)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AnimatedVisibility(
-                    visible = compactMode,
-                    enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)) +
-                        expandHorizontally(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
-                    exit = fadeOut(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)) +
-                        shrinkHorizontally(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion))
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val thumbShape = RoundedCornerShape(14.dp)
-                        Surface(
-                            shape = thumbShape,
-                            color = palette.surfaceContainer,
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(thumbShape)
-                                .clickable { mode = ExteraPlayerMode.COVER }
-                                .testTag("extera_compact_cover")
-                        ) {
-                            AlbumArtwork(
-                                artUri = song.artUri,
-                                contentDescription = "Return to cover art for ${song.title}",
-                                shape = thumbShape,
-                                iconSize = 24.dp,
-                                decodeSizePx = 220,
-                                modifier = Modifier.fillMaxSize()
+                        val showLyricsLayer = mode == ExteraPlayerMode.LYRICS || (lyricsAlpha * smoothM) > 0.02f
+                        if (showLyricsLayer) {
+                            val effectiveAlpha = (lyricsAlpha * smoothM).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = effectiveAlpha
+                                        translationY = (1f - lyricsAlpha) * stageShiftPx
+                                    }
+                            ) {
+                                ExteraLyricsStage(
+                                    song = song,
+                                    lyricsState = lyricsState,
+                                    playbackPositionMs = liveProgress.positionMs,
+                                    lyricsOffsetMs = lyricsOffsetMs,
+                                    lyricsTextScale = lyricsTextScale,
+                                    romanizationEnabled = lyricsRomanizationEnabled,
+                                    palette = palette,
+                                    onSeekTo = onSeekTo,
+                                    onRetryFetch = onPrepareLyrics,
+                                    onOpenFullEditor = onOpenFullLyricsEditor
+                                )
+                            }
+                        }
+
+                        val showQueueLayer = mode == ExteraPlayerMode.QUEUE || (queueAlpha * smoothM) > 0.02f
+                        if (showQueueLayer) {
+                            val effectiveAlpha = (queueAlpha * smoothM).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = effectiveAlpha
+                                        translationY = (1f - queueAlpha) * stageShiftPx
+                                    }
+                            ) {
+                                ExteraQueueStage(
+                                    queue = playbackState.queue,
+                                    currentIndex = playbackState.currentIndex,
+                                    palette = palette,
+                                    onSelectIndex = { idx ->
+                                        echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
+                                        onSelectQueueIndex(idx)
+                                    }
+                                )
+                            }
+                        }
+
+                        if (mode == ExteraPlayerMode.COVER) {
+                            NowPlayingSwipePreviewPill(
+                                state = artSwipeState,
+                                playbackState = playbackState,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 12.dp)
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
                     }
-                }
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("extera_song_title")
-                    )
-                    if (showArtistName) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = song.artist,
-                            fontSize = 15.sp,
-                            color = palette.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("extera_song_artist")
-                        )
-                    }
-                }
-
-                if (showFavoriteButton) {
-                    IconButton(
-                        onClick = onToggleFavorite,
-                        modifier = Modifier.testTag("now_playing_favorite")
+                    // Row 3: Title + Artist + Heart Row (reserves 50dp compact cover slot smoothly as compactProgress -> 1f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                row3TopPx = coords.positionInParent().y
+                                row3HeightPx = coords.size.height.toFloat()
+                            }
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = if (favoriteSong) "Remove from favorites" else "Add to favorites",
-                            tint = if (favoriteSong) palette.accent else palette.icon,
-                            modifier = Modifier.size(24.dp)
+                        val slotWidth = 62.dp * compactProgress.coerceIn(0f, 1f)
+                        if (slotWidth > 0.5.dp) {
+                            Spacer(Modifier.width(slotWidth))
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = song.title,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("extera_song_title")
+                            )
+                            if (showArtistName) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = song.artist,
+                                    fontSize = 15.sp,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("extera_song_artist")
+                                )
+                            }
+                        }
+
+                        if (showFavoriteButton) {
+                            IconButton(
+                                onClick = onToggleFavorite,
+                                modifier = Modifier.testTag("now_playing_favorite")
+                            ) {
+                                Icon(
+                                    imageVector = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = if (favoriteSong) "Remove from favorites" else "Add to favorites",
+                                    tint = if (favoriteSong) palette.accent else palette.icon,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Single continuous morphing album artwork zooming between Big Cover <-> 50dp Row-3 thumbnail
+                if (stageWidthPx > 0f && stageHeightPx > 0f) {
+                    val sideFraction = (0.86f * liveArtScale.coerceIn(0.55f, 1.30f)).coerceIn(0.48f, 0.95f)
+                    val minBigPx = with(localDensity) { 120.dp.toPx() }
+                    val bigSidePx = minOf(stageWidthPx * sideFraction, stageHeightPx * 0.90f).coerceAtLeast(minBigPx)
+                    val bigLeftPx = (stageWidthPx - bigSidePx) / 2f
+                    val bigTopPx = (stageHeightPx - bigSidePx) / 2f
+
+                    val compactSizePx = with(localDensity) { 50.dp.toPx() }
+                    val compactLeftPx = with(localDensity) { 20.dp.toPx() }
+                    val resolvedRow3Top = if (row3TopPx >= 0f) row3TopPx else stageHeightPx
+                    val resolvedRow3Height = if (row3HeightPx > 0f) row3HeightPx else with(localDensity) { 70.dp.toPx() }
+                    val compactTopPx = resolvedRow3Top + (resolvedRow3Height - compactSizePx) / 2f
+
+                    val m = compactProgress.coerceIn(0f, 1f)
+                    val currentLeftPx = exteraLerp(bigLeftPx, compactLeftPx, m)
+                    val currentTopPx = exteraLerp(bigTopPx, compactTopPx, m)
+                    val currentSizePx = exteraLerp(bigSidePx, compactSizePx, m).coerceAtLeast(compactSizePx)
+                    val currentSizeDp = with(localDensity) { currentSizePx.toDp() }
+                    val currentCornerDp = exteraLerp(artCorner.value, 14f, m).dp
+                    val currentShape = RoundedCornerShape(currentCornerDp)
+                    val currentPlayScale = exteraLerp(playScale, 1f, m)
+                    val currentShadowDp = if (showArtShadow && currentCornerDp > 0.dp) {
+                        exteraLerp(if (playbackState.isPlaying) 18f else 8f, 2f, m).dp
+                    } else 0.dp
+
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(currentLeftPx.roundToInt(), currentTopPx.roundToInt()) }
+                            .size(currentSizeDp)
+                            .graphicsLayer {
+                                val swipe = artSwipeState.offsetX.value * (1f - m)
+                                val frac = (swipe / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f)
+                                translationX = swipe * 0.8f
+                                rotationY = frac * 10f * (1f - m)
+                                cameraDistance = 12f * density
+                                val s = currentPlayScale * (1f - abs(frac) * 0.04f)
+                                scaleX = s
+                                scaleY = s
+                            }
+                            .then(artSharedModifier)
+                            .then(
+                                if (!compactMode) {
+                                    Modifier.pinchToResizeArtwork(
+                                        currentScale = { liveArtScale },
+                                        onScaleChange = onLiveArtScaleChange,
+                                        onScaleCommit = onAlbumArtScaleCommit
+                                    )
+                                } else Modifier
+                            )
+                            .then(
+                                if (currentShadowDp > 0.dp) {
+                                    Modifier.shadow(elevation = currentShadowDp, shape = currentShape)
+                                } else Modifier
+                            )
+                            .clip(currentShape)
+                            .then(
+                                if (compactMode) {
+                                    Modifier.clickable { mode = ExteraPlayerMode.COVER }
+                                } else Modifier
+                            )
+                            .testTag(if (compactMode) "extera_compact_cover" else "extera_cover_artwork")
+                    ) {
+                        AlbumArtwork(
+                            artUri = song.artUri,
+                            contentDescription = if (compactMode) {
+                                "Return to cover art for ${song.title}"
+                            } else {
+                                "Album cover for ${song.title}"
+                            },
+                            shape = currentShape,
+                            iconSize = exteraLerp(72f, 24f, m).dp,
+                            decodeSizePx = 1024,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
                 }
@@ -734,96 +857,8 @@ internal fun ExteraNowPlayingContent(
     }
 }
 
-@Composable
-private fun ExteraCoverStage(
-    song: SongEntity,
-    isPlaying: Boolean,
-    palette: ExteraPlayerPalette,
-    artCornerRadiusDp: Float,
-    showArtShadow: Boolean,
-    playPauseArtZoom: Boolean,
-    liveArtScale: Float,
-    onLiveArtScaleChange: (Float) -> Unit,
-    onAlbumArtScaleCommit: (Float) -> Unit,
-    artSharedModifier: Modifier,
-    playbackState: PlaybackUiState,
-    onSkipNext: () -> Unit,
-    onSkipPrevious: () -> Unit
-) {
-    val reducedMotion = rememberReducedMotion()
-    val artSwipeState = rememberHorizontalSwipeSkipState()
-    val playScale by animateFloatAsState(
-        targetValue = if (!playPauseArtZoom || isPlaying) 1f else 0.94f,
-        animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
-        label = "exteraCoverScale"
-    )
-    val artCorner by animateDpAsState(
-        targetValue = artCornerRadiusDp.coerceIn(0f, 48f).dp,
-        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
-        label = "exteraArtCorner"
-    )
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .horizontalSwipeToSkip(
-                state = artSwipeState,
-                reducedMotion = reducedMotion,
-                onSkipNext = onSkipNext,
-                onSkipPrevious = onSkipPrevious
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        val sideFraction = (0.86f * liveArtScale.coerceIn(0.55f, 1.30f)).coerceIn(0.48f, 0.95f)
-        val side = minOf(maxWidth * sideFraction, maxHeight * 0.90f).coerceAtLeast(120.dp)
-        val shape = RoundedCornerShape(artCorner)
-
-        Box(
-            modifier = Modifier
-                .size(side)
-                .aspectRatio(1f)
-                .graphicsLayer {
-                    val swipe = artSwipeState.offsetX.value
-                    val frac = (swipe / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f)
-                    translationX = swipe * 0.8f
-                    rotationY = frac * 10f
-                    cameraDistance = 12f * density
-                    scaleX = playScale * (1f - abs(frac) * 0.04f)
-                    scaleY = playScale * (1f - abs(frac) * 0.04f)
-                }
-                .then(artSharedModifier)
-                .pinchToResizeArtwork(
-                    currentScale = { liveArtScale },
-                    onScaleChange = onLiveArtScaleChange,
-                    onScaleCommit = onAlbumArtScaleCommit
-                )
-                .then(
-                    if (showArtShadow && artCorner > 0.dp) {
-                        Modifier.shadow(elevation = if (isPlaying) 18.dp else 8.dp, shape = shape)
-                    } else Modifier
-                )
-                .clip(shape)
-                .testTag("extera_cover_artwork")
-        ) {
-            AlbumArtwork(
-                artUri = song.artUri,
-                contentDescription = "Album cover for ${song.title}",
-                shape = shape,
-                iconSize = 72.dp,
-                decodeSizePx = 1024,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-
-        NowPlayingSwipePreviewPill(
-            state = artSwipeState,
-            playbackState = playbackState,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 12.dp)
-        )
-    }
-}
+private fun exteraLerp(start: Float, stop: Float, fraction: Float): Float =
+    start + (stop - start) * fraction
 
 @Composable
 private fun ExteraLyricsStage(

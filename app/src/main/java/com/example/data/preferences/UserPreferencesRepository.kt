@@ -19,6 +19,7 @@ import com.example.player.EqualizerSpec
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import kotlinx.coroutines.flow.Flow
@@ -91,6 +92,7 @@ data class UserPreferences(
     val dynamicColor: Boolean = false,
     val albumArtTheme: Boolean = false,
     val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
+    val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.EXPRESSIVE,
     val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
     val autoFetchLyrics: Boolean = true,
     val albumArtScale: Float = 1.0f,
@@ -164,6 +166,7 @@ object SettingsBackupCodec {
             put("dynamicColor", prefs.dynamicColor)
             put("albumArtTheme", prefs.albumArtTheme)
             put("nowPlayingLook", prefs.nowPlayingLook.name)
+            put("miniPlayerStyle", prefs.miniPlayerStyle.name)
             put("preferredLyricsSource", prefs.preferredLyricsSource.name)
             put("autoFetchLyrics", prefs.autoFetchLyrics)
             put("albumArtScale", prefs.albumArtScale.toDouble())
@@ -240,6 +243,7 @@ object SettingsBackupCodec {
             dynamicColor = obj.optBoolean("dynamicColor", false),
             albumArtTheme = obj.optBoolean("albumArtTheme", false),
             nowPlayingLook = parseEnum(obj.optString("nowPlayingLook"), NowPlayingLook.DEFAULT),
+            miniPlayerStyle = parseEnum(obj.optString("miniPlayerStyle"), MiniPlayerStyle.EXPRESSIVE),
             preferredLyricsSource = parseEnum(obj.optString("preferredLyricsSource"), LyricsSource.AUTO),
             autoFetchLyrics = obj.optBoolean("autoFetchLyrics", true),
             albumArtScale = obj.optDouble("albumArtScale", 1.0).toFloat().coerceIn(0.55f, 1.50f),
@@ -361,6 +365,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val ALBUM_ART_THEME = booleanPreferencesKey("album_art_theme")
         val NOW_PLAYING_LOOK = stringPreferencesKey("now_playing_look")
+        val MINI_PLAYER_STYLE = stringPreferencesKey("mini_player_style")
         val PREFERRED_LYRICS_SOURCE = stringPreferencesKey("preferred_lyrics_source")
         val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_lyrics")
         val ALBUM_ART_SCALE = floatPreferencesKey("album_art_scale")
@@ -436,6 +441,7 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setDynamicColor(value: Boolean) = edit { it[Keys.DYNAMIC_COLOR] = value }
     suspend fun setAlbumArtTheme(value: Boolean) = edit { it[Keys.ALBUM_ART_THEME] = value }
     suspend fun setNowPlayingLook(value: NowPlayingLook) = edit { it[Keys.NOW_PLAYING_LOOK] = value.name }
+    suspend fun setMiniPlayerStyle(value: MiniPlayerStyle) = edit { it[Keys.MINI_PLAYER_STYLE] = value.name }
     suspend fun setPreferredLyricsSource(value: LyricsSource) = edit { it[Keys.PREFERRED_LYRICS_SOURCE] = value.name }
     suspend fun setAutoFetchLyrics(value: Boolean) = edit { it[Keys.AUTO_FETCH_LYRICS] = value }
     suspend fun setAlbumArtScale(value: Float) = edit { it[Keys.ALBUM_ART_SCALE] = value.coerceIn(0.55f, 1.50f) }
@@ -570,6 +576,7 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.DYNAMIC_COLOR] = snapshot.dynamicColor
             prefs[Keys.ALBUM_ART_THEME] = snapshot.albumArtTheme
             prefs[Keys.NOW_PLAYING_LOOK] = snapshot.nowPlayingLook.name
+            prefs[Keys.MINI_PLAYER_STYLE] = snapshot.miniPlayerStyle.name
             prefs[Keys.PREFERRED_LYRICS_SOURCE] = snapshot.preferredLyricsSource.name
             prefs[Keys.AUTO_FETCH_LYRICS] = snapshot.autoFetchLyrics
             prefs[Keys.ALBUM_ART_SCALE] = snapshot.albumArtScale.coerceIn(0.55f, 1.50f)
@@ -647,6 +654,7 @@ class UserPreferencesRepository(private val context: Context) {
             dynamicColor = prefs[Keys.DYNAMIC_COLOR] ?: false,
             albumArtTheme = prefs[Keys.ALBUM_ART_THEME] ?: false,
             nowPlayingLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT),
+            miniPlayerStyle = parseEnum(prefs[Keys.MINI_PLAYER_STYLE], MiniPlayerStyle.EXPRESSIVE),
             preferredLyricsSource = parseEnum(prefs[Keys.PREFERRED_LYRICS_SOURCE], LyricsSource.AUTO),
             autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
             albumArtScale = (prefs[Keys.ALBUM_ART_SCALE] ?: 1.0f).coerceIn(0.55f, 1.50f),

@@ -130,6 +130,7 @@ import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CollectionSongsDetailScreen
 import com.example.ui.screens.EchoXSettingsSheet
+import com.example.ui.screens.ExteraMiniPlayerBar
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LiveEditPreviewStage
@@ -148,6 +149,7 @@ import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.EchoXMiuixTheme
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.LocalIsMiuixUi
+import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.SonoraTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -1048,6 +1050,16 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                                 animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility,
                                                 hazeState = miuixHazeState
                                             )
+                                        } else if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
+                                            ExteraMiniPlayerBar(
+                                                playbackState = playbackState,
+                                                onExpand = expandFromMiniPlayer,
+                                                onTogglePlayPause = viewModel::togglePlayPause,
+                                                onSkipNext = viewModel::skipNext,
+                                                onSkipPrevious = viewModel::skipPrevious,
+                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                            )
                                         } else {
                                             MiniPlayerBar(
                                                 playbackState = playbackState,
@@ -1090,6 +1102,16 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
                                         animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility,
                                         hazeState = miuixHazeState
+                                    )
+                                } else if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
+                                    ExteraMiniPlayerBar(
+                                        playbackState = playbackState,
+                                        onExpand = expandFromMiniPlayer,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipNext = viewModel::skipNext,
+                                        onSkipPrevious = viewModel::skipPrevious,
+                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
                                     )
                                 } else {
                                     MiniPlayerBar(
@@ -1539,6 +1561,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onDynamicColorChange = viewModel::setDynamicColor,
                     onAlbumArtThemeChange = viewModel::setAlbumArtTheme,
                     onNowPlayingLookChange = viewModel::setNowPlayingLook,
+                    onMiniPlayerStyleChange = viewModel::setMiniPlayerStyle,
                     onAlbumArtScaleChange = viewModel::setAlbumArtScale,
                     onControlsPlacementChange = viewModel::setControlsPlacement,
                     onControlsAlignmentChange = viewModel::setControlsAlignment,

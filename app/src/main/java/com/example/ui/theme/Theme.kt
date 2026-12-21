@@ -470,6 +470,11 @@ enum class NowPlayingLook(val label: String) {
     EXTERA("Extera")
 }
 
+enum class MiniPlayerStyle(val label: String) {
+    EXPRESSIVE("Expressive"),
+    EXTERA("Extera")
+}
+
 enum class NowPlayingAccentMode(val label: String) {
     ALBUM_ART("Album Art"),
     THEME("App Theme"),
