@@ -46,8 +46,10 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private val equalizerController = EqualizerController()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var favoritesObserverJob: Job? = null
+    private var eqObserverJob: Job? = null
     @Volatile
     private var favoriteSongIds: Set<Long> = emptySet()
 
@@ -163,8 +165,16 @@ class PlaybackService : MediaSessionService() {
                 override fun onRepeatModeChanged(repeatMode: Int) {
                     refreshQuickSettingsButtons()
                 }
+
+                override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                    equalizerController.attachToAudioSession(audioSessionId)
+                }
             }
         )
+
+        if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET && player.audioSessionId > 0) {
+            equalizerController.attachToAudioSession(player.audioSessionId)
+        }
 
         val sessionContext = buildMediaSessionContext(this)
         mediaSession = MediaSession.Builder(sessionContext, player)
@@ -181,6 +191,16 @@ class PlaybackService : MediaSessionService() {
                     favoriteSongIds = updatedIds
                     refreshQuickSettingsButtons()
                 }
+            }
+        }
+
+        eqObserverJob = serviceScope.launch {
+            sonoraApp?.preferencesRepository?.preferencesFlow?.collect { prefs ->
+                equalizerController.updateSettings(
+                    enabled = prefs.eqEnabled,
+                    bandsDb = prefs.eqBandsDb,
+                    preampDb = prefs.eqPreampDb
+                )
             }
         }
     }
@@ -215,6 +235,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         favoritesObserverJob?.cancel()
+        eqObserverJob?.cancel()
+        equalizerController.release()
         serviceScope.cancel()
         mediaSession?.run {
             player.release()

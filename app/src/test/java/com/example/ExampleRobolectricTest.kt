@@ -3664,6 +3664,355 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("miuix_customize_art_h_align_slider").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("miuix_customize_art_v_align_slider").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun `LyricsRomanizer romanizes Japanese Korean and Cyrillic and skips Latin`() {
+        assertNull(com.example.data.lyrics.LyricsRomanizer.romanizeOrNull("Drop the needle, let the room glow"))
+        val jp = com.example.data.lyrics.LyricsRomanizer.romanizeOrNull("さくら の かぜ")
+        assertNotNull(jp)
+        assertTrue(jp!!.contains("sakura", ignoreCase = true))
+        val ko = com.example.data.lyrics.LyricsRomanizer.romanizeOrNull("밤하늘의 별처럼")
+        assertNotNull(ko)
+        assertTrue(ko!!.contains("bam", ignoreCase = true))
+        val cyr = com.example.data.lyrics.LyricsRomanizer.romanizeOrNull("Музыка домой")
+        assertNotNull(cyr)
+        assertTrue(cyr!!.contains("muzyka", ignoreCase = true))
+    }
+
+    @Test
+    fun `EqualizerSpec encodes decodes and clamps 12 bands accurately`() {
+        val raw = listOf(-20f, -6f, -3f, 0f, 1.5f, 3f, 4.5f, 6f, 9f, 12f, 18f, 0.5f)
+        val encoded = com.example.player.EqualizerSpec.encodeBands(raw)
+        val decoded = com.example.player.EqualizerSpec.decodeBands(encoded)
+        assertEquals(12, decoded.size)
+        assertEquals(-12f, decoded[0], 0.01f)
+        assertEquals(12f, decoded[10], 0.01f)
+        assertEquals(4.5f, decoded[6], 0.01f)
+        assertNotNull(com.example.player.EqualizerSpec.findPresetByName("Bass Boost"))
+    }
+
+    @Test
+    fun `SettingsBackupCodec round-trips EQ settings lyrics offsets and romanization`() {
+        val original = UserPreferences(
+            eqEnabled = true,
+            eqBandsDb = com.example.player.EqualizerSpec.PRESETS[1].bandsDb,
+            eqPreset = "Bass Boost",
+            eqPreampDb = -2.0f,
+            lyricsOffsetsMs = mapOf(-1001L to 400L, 42L to -300L),
+            lyricsRomanizationEnabled = true
+        )
+        val json = SettingsBackupCodec.exportToJson(original)
+        val restored = SettingsBackupCodec.importFromJson(json).getOrThrow()
+
+        assertTrue(restored.eqEnabled)
+        assertEquals("Bass Boost", restored.eqPreset)
+        assertEquals(-2.0f, restored.eqPreampDb, 0.01f)
+        assertEquals(12, restored.eqBandsDb.size)
+        assertEquals(400L, restored.lyricsOffsetsMs[-1001L])
+        assertEquals(-300L, restored.lyricsOffsetsMs[42L])
+        assertTrue(restored.lyricsRomanizationEnabled)
+    }
+
+    @Test
+    fun `LyricsScreen shows offset and romanize controls and romanizes lines`() {
+        val song = sampleSong(id = 42L, title = "Night Drive", artist = "Test Artist", album = "Test Album")
+        val syncedLrc = """
+            [00:00.00]City lights fade away
+            [00:04.00]東京の夜が静かに光る
+            [00:08.00]우리의 노래가 밤을 채워
+        """.trimIndent()
+        val synced = parseLrc(syncedLrc)
+        val content = LyricsContent(
+            trackKey = "test_track",
+            title = song.title,
+            artist = song.artist,
+            plainLyrics = synced.joinToString("\n") { it.text },
+            syncedLines = synced,
+            sourceName = "Local"
+        )
+        composeRule.setContent {
+            SonoraTheme {
+                LyricsScreen(
+                    playbackState = PlaybackUiState(currentSong = song, queue = listOf(song), currentIndex = 0, positionMs = 5_000L, durationMs = 18_000L),
+                    lyricsContent = content,
+                    isFetching = false,
+                    errorMessage = null,
+                    selectedSource = LyricsSource.AUTO,
+                    queryTitle = song.title,
+                    queryArtist = song.artist,
+                    bottomContentPadding = 0.dp,
+                    onBack = {},
+                    onTogglePlayPause = {},
+                    onQueryTitleChange = {},
+                    onQueryArtistChange = {},
+                    onSelectSource = {},
+                    onFetchLyrics = {},
+                    onUseCurrentTrack = {},
+                    onSeekToMs = {},
+                    onSaveCustomLyrics = {},
+                    onClearLyrics = {},
+                    lyricsSongId = song.id,
+                    lyricsOffsetMs = 200L,
+                    onAdjustLyricsOffset = {},
+                    onResetLyricsOffset = {},
+                    romanizationEnabled = true,
+                    onToggleRomanization = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("lyrics_offset_value").assertIsDisplayed()
+        composeRule.onNodeWithText("+0.2s").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_romanize_toggle").assertIsDisplayed()
+        composeRule.onNodeWithTag("lyrics_romanized_line_1", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `ContextualSelectionTopBarHost replaces normal top bar with SongSelectionBar`() {
+        val song = sampleSong(id = 43L, title = "Track One", artist = "Test Artist", album = "Test Album")
+        val selectionState = com.example.ui.components.SongSelectionState()
+        val actions = com.example.ui.components.SongSelectionActions(
+            onAddToPlaylist = {},
+            onShare = {},
+            onDeleteFromDevice = {},
+            defaultSelectAllSongs = listOf(song)
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.example.ui.components.LocalSongSelectionState provides selectionState,
+                    com.example.ui.components.LocalSongSelectionActions provides actions
+                ) {
+                    com.example.ui.components.ContextualSelectionTopBarHost(scopeSongs = listOf(song)) {
+                        androidx.compose.material3.Text("Library")
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithTag("song_selection_bar").assertDoesNotExist()
+
+        composeRule.runOnIdle { selectionState.toggle(song, listOf(song)) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("song_selection_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("Library").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("selection_close_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Library").assertIsDisplayed()
+        composeRule.onNodeWithTag("song_selection_bar").assertDoesNotExist()
+    }
+
+    @Test
+    @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+    fun `miniPlayerBoundsTransform uses zero-bounce tween when minimizing to mini player`() {
+        val transform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion = false)
+        val miniRect = androidx.compose.ui.geometry.Rect(0f, 800f, 400f, 872f)
+        val fullRect = androidx.compose.ui.geometry.Rect(0f, 0f, 400f, 900f)
+
+        val collapseSpec = transform.createAnimationSpec(initialBounds = fullRect, targetBounds = miniRect)
+        val expandSpec = transform.createAnimationSpec(initialBounds = miniRect, targetBounds = fullRect)
+
+        assertTrue(
+            "Minimizing to mini player should use a non-bouncing tween",
+            collapseSpec is androidx.compose.animation.core.TweenSpec<*>
+        )
+        assertTrue(
+            "Expanding from mini player should still use a spring spec",
+            expandSpec is SpringSpec<*>
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `live edit preview stage lets user preview peek cancel and apply Now Playing customizations`() {
+        val song = sampleSong(title = "Aurora Echo", artist = "Kiasmos")
+        val lyricContent = LyricsContent(
+            trackKey = "aurora_echo::kiasmos",
+            title = "Aurora Echo",
+            artist = "Kiasmos",
+            plainLyrics = "Live preview shimmer",
+            syncedLines = listOf(SyncedLyricLine(0L, "Live preview shimmer")),
+            sourceName = "LRCLIB"
+        )
+        val look = mutableStateOf(NowPlayingLook.EXPRESSIVE_PLUS)
+        val lyricsPlacement = mutableStateOf(NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
+        val appliedDrafts = mutableListOf<com.example.ui.screens.NowPlayingCustomizationDraft>()
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 2_000L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = LyricsUiState(
+                        lyricsContent = lyricContent,
+                        queryTitle = song.title
+                    ),
+                    nowPlayingLook = look.value,
+                    onNowPlayingLookChange = { look.value = it },
+                    lyricsPlacement = lyricsPlacement.value,
+                    onLyricsPlacementChange = { lyricsPlacement.value = it },
+                    onApplyLayoutCustomization = { draft ->
+                        appliedDrafts += draft
+                        look.value = draft.nowPlayingLook
+                        lyricsPlacement.value = draft.lyricsPlacement
+                    },
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open Live Edit customize dock
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("live_preview_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("live_edit_preview_viewport").assertIsDisplayed()
+        composeRule.onNodeWithTag("customize_peek_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("customize_cancel_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("customize_apply_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Live Preview").assertIsDisplayed()
+
+        // Edit placement in draft -> updates live preview immediately without committing yet
+        composeRule.onNodeWithTag("np_menu_lyrics_placement_above_seek_bar").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Live Preview · Edited").assertIsDisplayed()
+        composeRule.onNodeWithText("Apply Changes").assertIsDisplayed()
+        assertEquals(0, appliedDrafts.size)
+        assertEquals(NowPlayingLyricsPlacement.BELOW_SEEK_BAR, lyricsPlacement.value)
+
+        val previewSeekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val previewLyricBounds = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Draft edit should move lyric preview above seek bar live", previewLyricBounds.bottom <= previewSeekBounds.top + 4f)
+
+        // Toggle 1:1 full-screen Peek and return to editing
+        composeRule.onNodeWithTag("customize_peek_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("customize_resume_edit_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("customize_peek_apply_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_customize_sheet").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("customize_resume_edit_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_sheet").assertIsDisplayed()
+
+        // Cancel discards draft and restores committed player layout
+        composeRule.onNodeWithTag("customize_cancel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_sheet").assertDoesNotExist()
+        assertEquals(0, appliedDrafts.size)
+        val revertedSeekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val revertedLyricBounds = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Cancel should restore lyric preview below seek bar", revertedLyricBounds.top >= revertedSeekBounds.bottom - 4f)
+
+        // Edit again and Apply commits atomically
+        composeRule.onNodeWithTag("now_playing_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("now_playing_customize_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("np_menu_lyrics_placement_above_seek_bar").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("customize_apply_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, appliedDrafts.size)
+        assertEquals(NowPlayingLyricsPlacement.ABOVE_SEEK_BAR, appliedDrafts.first().lyricsPlacement)
+        assertEquals(NowPlayingLyricsPlacement.ABOVE_SEEK_BAR, lyricsPlacement.value)
+        val committedSeekBounds = composeRule.onNodeWithTag("now_playing_squiggly_bar").fetchSemanticsNode().boundsInRoot
+        val committedLyricBounds = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
+        assertTrue("Apply should commit lyric preview above seek bar", committedLyricBounds.bottom <= committedSeekBounds.top + 4f)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `MiuixPlayerCustomizeSheet cancel reverts live edits and apply commits`() {
+        val backdrop = mutableStateOf(NowPlayingBackdropStyle.GRADIENT)
+        var dismissedCount = 0
+        var appliedCount = 0
+        val useAtomicApply = mutableStateOf(false)
+
+        composeRule.setContent {
+            SonoraTheme {
+                MiuixPlayerCustomizeSheet(
+                    backdropStyle = backdrop.value,
+                    onBackdropStyleChange = { backdrop.value = it },
+                    artCornerRadiusDp = 28f,
+                    onArtCornerRadiusDpChange = {},
+                    titleScale = 1.0f,
+                    onTitleScaleChange = {},
+                    lyricsTextScale = 1.0f,
+                    onLyricsTextScaleChange = {},
+                    showAmbientGlow = true,
+                    onShowAmbientGlowChange = {},
+                    showArtShadow = true,
+                    onShowArtShadowChange = {},
+                    playPauseArtZoom = true,
+                    onPlayPauseArtZoomChange = {},
+                    showArtistName = true,
+                    onShowArtistNameChange = {},
+                    showAlbumName = false,
+                    onShowAlbumNameChange = {},
+                    showFavoriteButton = true,
+                    onShowFavoriteButtonChange = {},
+                    showSeekTimes = true,
+                    onShowSeekTimesChange = {},
+                    showRemainingTime = false,
+                    onShowRemainingTimeChange = {},
+                    showVolumeSlider = true,
+                    onShowVolumeSliderChange = {},
+                    showBottomDock = true,
+                    onShowBottomDockChange = {},
+                    hasPendingChanges = if (useAtomicApply.value) true else null,
+                    onApply = if (useAtomicApply.value) ({ appliedCount += 1 }) else null,
+                    onReset = {},
+                    onDismiss = { dismissedCount += 1 }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("miuix_customize_backdrop_pure_black").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingBackdropStyle.PURE_BLACK, backdrop.value)
+        composeRule.onNodeWithText("Apply Changes").assertIsDisplayed()
+
+        // Cancel in callback-driven mode reverts back to initial GRADIENT snapshot
+        composeRule.onNodeWithTag("miuix_customize_cancel_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingBackdropStyle.GRADIENT, backdrop.value)
+        assertEquals(1, dismissedCount)
+
+        // Switching to atomic apply mode triggers onApply on Apply Changes tap
+        useAtomicApply.value = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_customize_apply_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, appliedCount)
+    }
 }
+
 
 

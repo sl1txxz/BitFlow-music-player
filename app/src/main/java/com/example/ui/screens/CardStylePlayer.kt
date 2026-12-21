@@ -407,18 +407,18 @@ internal fun ExpressiveLookSelectorGrid(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            modifier = Modifier.padding(horizontal = if (pair.size >= 3) 4.dp else 8.dp)
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
                                 tint = contentColor,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(if (pair.size >= 3) 14.dp else 16.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(if (pair.size >= 3) 4.dp else 6.dp))
                             Text(
                                 text = look.label,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = if (pair.size >= 3) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = contentColor,
                                 maxLines = 1,
@@ -533,9 +533,7 @@ internal fun CardStyleNowPlayingContent(
             Modifier.sharedElement(
                 sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                }
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion)
             )
         }
     } else {

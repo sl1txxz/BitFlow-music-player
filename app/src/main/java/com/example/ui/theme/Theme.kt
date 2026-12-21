@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.util.LruCache
 import android.provider.Settings
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -263,6 +265,36 @@ object ExpressiveMotion {
         durationMillis = if (reducedMotion) 0 else durationMs.coerceIn(0, 300),
         easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
     )
+
+    /**
+     * Smooth zero-bounce curve when minimizing Now Playing back to the mini player.
+     */
+    fun <T> sheetCollapseNoBounce(
+        reducedMotion: Boolean = false,
+        durationMs: Int = 240
+    ): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap()
+        else tween(
+            durationMillis = durationMs.coerceIn(0, 320),
+            easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+        )
+
+    /**
+     * Direction-aware shared transition transform between the mini player and Now Playing:
+     * keeps expressive expand feel when opening, and eliminates all bounce when minimizing.
+     */
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    fun miniPlayerBoundsTransform(
+        reducedMotion: Boolean = false
+    ): BoundsTransform = BoundsTransform { initialBounds, targetBounds ->
+        val initialArea = initialBounds.width * initialBounds.height
+        val targetArea = targetBounds.width * targetBounds.height
+        if (targetArea > initialArea) {
+            expressiveExpandSpring(reducedMotion)
+        } else {
+            sheetCollapseNoBounce(reducedMotion)
+        }
+    }
 }
 
 fun isSystemReducedMotion(context: Context): Boolean {

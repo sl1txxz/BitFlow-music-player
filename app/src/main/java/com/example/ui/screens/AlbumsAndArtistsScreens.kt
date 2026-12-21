@@ -49,6 +49,7 @@ import com.example.data.model.ArtistGroup
 import com.example.player.PlaybackUiState
 import androidx.compose.foundation.BorderStroke
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.ContextualSelectionTopBarHost
 import com.example.ui.components.SongListItem
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.LocalIsMiuixUi
@@ -261,22 +262,24 @@ fun AlbumDetailScreen(
     onEditTrackInfo: (SongEntity) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+        ContextualSelectionTopBarHost(scopeSongs = songs) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                }
+                Text(
+                    text = albumTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
-            Text(
-                text = albumTitle,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
         }
 
         LazyColumn(

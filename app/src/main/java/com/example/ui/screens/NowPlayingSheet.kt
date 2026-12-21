@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -42,6 +43,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,6 +52,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +74,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -113,6 +117,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -137,7 +142,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -239,9 +246,7 @@ fun MiniPlayerBar(
                 animatedVisibilityScope = animatedVisibilityScope,
                 enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
                 exit = fadeOut(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)),
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(20.dp))
             )
         }
@@ -254,9 +259,7 @@ fun MiniPlayerBar(
             Modifier.sharedElement(
                 sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(12.dp))
             )
         }
@@ -552,6 +555,7 @@ fun NowPlayingOverlay(
     isDarkTheme: Boolean = true,
     onToggleThemeMode: () -> Unit = {},
     onResetLayoutCustomization: () -> Unit = {},
+    onApplyLayoutCustomization: ((NowPlayingCustomizationDraft) -> Unit)? = null,
     onCollapse: () -> Unit,
     onPrepareLyrics: () -> Unit = {},
     onLyricsQueryTitleChange: (String) -> Unit = {},
@@ -572,7 +576,13 @@ fun NowPlayingOverlay(
     onPitchChange: (Float) -> Unit,
     onResetAudioParams: () -> Unit,
     onSelectQueueIndex: (Int) -> Unit,
-    onEditTrackMetadata: (songId: Long, title: String, artist: String, album: String, refetchLyrics: Boolean) -> Unit = { _, _, _, _, _ -> }
+    onEditTrackMetadata: (songId: Long, title: String, artist: String, album: String, refetchLyrics: Boolean) -> Unit = { _, _, _, _, _ -> },
+    lyricsOffsetMs: Long = 0L,
+    onAdjustLyricsOffset: (Long) -> Unit = {},
+    onResetLyricsOffset: () -> Unit = {},
+    lyricsRomanizationEnabled: Boolean = false,
+    onToggleLyricsRomanization: (Boolean) -> Unit = {},
+    onOpenEqualizer: () -> Unit = {}
 ) {
     val song = playbackState.currentSong ?: return
     val reducedMotion = rememberReducedMotion()
@@ -617,9 +627,7 @@ fun NowPlayingOverlay(
                 animatedVisibilityScope = animatedVisibilityScope,
                 enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
                 exit = fadeOut(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)),
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(20.dp))
             )
         }
@@ -632,9 +640,7 @@ fun NowPlayingOverlay(
             Modifier.sharedElement(
                 sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(20.dp))
             )
         }
@@ -664,8 +670,184 @@ fun NowPlayingOverlay(
     var showQueueSheet by remember { mutableStateOf(false) }
     var audioMenuExpanded by remember { mutableStateOf(false) }
     var showCustomizeSheet by remember { mutableStateOf(false) }
+    var customizeDraft by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
+    var customizeInitialSnapshot by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
+    var customizeDidReset by remember { mutableStateOf(false) }
+    var peekFullScreen by remember { mutableStateOf(false) }
     var showEditTrackInfoDialog by remember { mutableStateOf(false) }
     var isScrubbingSeekBar by remember { mutableStateOf(false) }
+
+    val committedSnapshot = NowPlayingCustomizationDraft(
+        nowPlayingLook = nowPlayingLook,
+        albumArtScale = albumArtScale,
+        albumArtHorizontalAlign = albumArtHorizontalAlign,
+        albumArtVerticalAlign = albumArtVerticalAlign,
+        controlsPlacement = controlsPlacement,
+        controlsAlignment = controlsAlignment,
+        buttonOrder = buttonOrder,
+        controlsAlpha = controlsAlpha,
+        lyricsPlacement = lyricsPlacement,
+        lyricsAlignment = lyricsAlignment,
+        artCornerRadiusDp = artCornerRadiusDp,
+        showArtShadow = showArtShadow,
+        titleAlignment = titleAlignment,
+        showLyricsPreview = showLyricsPreview,
+        showBottomDock = showBottomDock,
+        showSeekTimes = showSeekTimes,
+        showAmbientGlow = showAmbientGlow,
+        seekBarStyle = seekBarStyle,
+        controlScale = controlScale,
+        cardCornerRadiusDp = cardCornerRadiusDp,
+        elementSpacingDp = elementSpacingDp,
+        titleScale = titleScale,
+        showAlbumName = showAlbumName,
+        showTrackBadge = showTrackBadge,
+        showHeaderThemeToggle = showHeaderThemeToggle,
+        nowPlayingAccentMode = nowPlayingAccentMode,
+        cardStyleFullWidthSeekBar = cardStyleFullWidthSeekBar,
+        showRemainingTime = showRemainingTime,
+        playButtonShape = playButtonShape,
+        backdropStyle = backdropStyle,
+        showArtistName = showArtistName,
+        showFavoriteButton = showFavoriteButton,
+        showSecondaryControls = showSecondaryControls,
+        showVolumeSlider = showVolumeSlider,
+        lyricsTextScale = lyricsTextScale,
+        playPauseArtZoom = playPauseArtZoom
+    )
+
+    LaunchedEffect(nowPlayingLook) {
+        if (showCustomizeSheet) {
+            customizeDraft = customizeDraft?.copy(nowPlayingLook = nowPlayingLook)
+        }
+    }
+    LaunchedEffect(isExpanded) {
+        if (!isExpanded && showCustomizeSheet) {
+            showCustomizeSheet = false
+            customizeDraft = null
+            customizeInitialSnapshot = null
+            customizeDidReset = false
+            peekFullScreen = false
+        }
+    }
+
+    val liveDraft = if (showCustomizeSheet) (customizeDraft ?: committedSnapshot) else committedSnapshot
+    val hasPendingCustomizeChanges = showCustomizeSheet &&
+        customizeInitialSnapshot != null &&
+        liveDraft.hasChangesComparedTo(customizeInitialSnapshot!!)
+
+    val openCustomizeEditor: () -> Unit = {
+        customizeInitialSnapshot = committedSnapshot
+        customizeDraft = committedSnapshot
+        customizeDidReset = false
+        peekFullScreen = false
+        showCustomizeSheet = true
+    }
+    val cancelCustomizeEditor: () -> Unit = {
+        showCustomizeSheet = false
+        customizeDraft = null
+        customizeInitialSnapshot = null
+        customizeDidReset = false
+        peekFullScreen = false
+    }
+    val applyCustomizeEditor: () -> Unit = {
+        val draftToApply = customizeDraft ?: committedSnapshot
+        val initial = customizeInitialSnapshot ?: committedSnapshot
+        if (onApplyLayoutCustomization != null) {
+            onApplyLayoutCustomization(draftToApply)
+        } else {
+            val resetBaseline = NowPlayingCustomizationDraft.resetKeepingLook(initial.nowPlayingLook)
+            if (customizeDidReset) {
+                onResetLayoutCustomization()
+                commitDraftDiffCallbacks(
+                    draft = draftToApply,
+                    baseline = resetBaseline,
+                    onNowPlayingLookChange = onNowPlayingLookChange,
+                    onAlbumArtScaleChange = onAlbumArtScaleChange,
+                    onAlbumArtHorizontalAlignChange = onAlbumArtHorizontalAlignChange,
+                    onAlbumArtVerticalAlignChange = onAlbumArtVerticalAlignChange,
+                    onControlsPlacementChange = onControlsPlacementChange,
+                    onControlsAlignmentChange = onControlsAlignmentChange,
+                    onButtonOrderChange = onButtonOrderChange,
+                    onControlsAlphaChange = onControlsAlphaChange,
+                    onLyricsPlacementChange = onLyricsPlacementChange,
+                    onLyricsAlignmentChange = onLyricsAlignmentChange,
+                    onArtCornerRadiusDpChange = onArtCornerRadiusDpChange,
+                    onShowArtShadowChange = onShowArtShadowChange,
+                    onTitleAlignmentChange = onTitleAlignmentChange,
+                    onShowLyricsPreviewChange = onShowLyricsPreviewChange,
+                    onShowBottomDockChange = onShowBottomDockChange,
+                    onShowSeekTimesChange = onShowSeekTimesChange,
+                    onShowAmbientGlowChange = onShowAmbientGlowChange,
+                    onSeekBarStyleChange = onSeekBarStyleChange,
+                    onControlScaleChange = onControlScaleChange,
+                    onCardCornerRadiusDpChange = onCardCornerRadiusDpChange,
+                    onElementSpacingDpChange = onElementSpacingDpChange,
+                    onTitleScaleChange = onTitleScaleChange,
+                    onShowAlbumNameChange = onShowAlbumNameChange,
+                    onShowTrackBadgeChange = onShowTrackBadgeChange,
+                    onShowHeaderThemeToggleChange = onShowHeaderThemeToggleChange,
+                    onNowPlayingAccentModeChange = onNowPlayingAccentModeChange,
+                    onCardStyleFullWidthSeekBarChange = onCardStyleFullWidthSeekBarChange,
+                    onShowRemainingTimeChange = onShowRemainingTimeChange,
+                    onPlayButtonShapeChange = onPlayButtonShapeChange,
+                    onBackdropStyleChange = onBackdropStyleChange,
+                    onShowArtistNameChange = onShowArtistNameChange,
+                    onShowFavoriteButtonChange = onShowFavoriteButtonChange,
+                    onShowSecondaryControlsChange = onShowSecondaryControlsChange,
+                    onShowVolumeSliderChange = onShowVolumeSliderChange,
+                    onLyricsTextScaleChange = onLyricsTextScaleChange,
+                    onPlayPauseArtZoomChange = onPlayPauseArtZoomChange
+                )
+            } else {
+                commitDraftDiffCallbacks(
+                    draft = draftToApply,
+                    baseline = initial,
+                    onNowPlayingLookChange = onNowPlayingLookChange,
+                    onAlbumArtScaleChange = onAlbumArtScaleChange,
+                    onAlbumArtHorizontalAlignChange = onAlbumArtHorizontalAlignChange,
+                    onAlbumArtVerticalAlignChange = onAlbumArtVerticalAlignChange,
+                    onControlsPlacementChange = onControlsPlacementChange,
+                    onControlsAlignmentChange = onControlsAlignmentChange,
+                    onButtonOrderChange = onButtonOrderChange,
+                    onControlsAlphaChange = onControlsAlphaChange,
+                    onLyricsPlacementChange = onLyricsPlacementChange,
+                    onLyricsAlignmentChange = onLyricsAlignmentChange,
+                    onArtCornerRadiusDpChange = onArtCornerRadiusDpChange,
+                    onShowArtShadowChange = onShowArtShadowChange,
+                    onTitleAlignmentChange = onTitleAlignmentChange,
+                    onShowLyricsPreviewChange = onShowLyricsPreviewChange,
+                    onShowBottomDockChange = onShowBottomDockChange,
+                    onShowSeekTimesChange = onShowSeekTimesChange,
+                    onShowAmbientGlowChange = onShowAmbientGlowChange,
+                    onSeekBarStyleChange = onSeekBarStyleChange,
+                    onControlScaleChange = onControlScaleChange,
+                    onCardCornerRadiusDpChange = onCardCornerRadiusDpChange,
+                    onElementSpacingDpChange = onElementSpacingDpChange,
+                    onTitleScaleChange = onTitleScaleChange,
+                    onShowAlbumNameChange = onShowAlbumNameChange,
+                    onShowTrackBadgeChange = onShowTrackBadgeChange,
+                    onShowHeaderThemeToggleChange = onShowHeaderThemeToggleChange,
+                    onNowPlayingAccentModeChange = onNowPlayingAccentModeChange,
+                    onCardStyleFullWidthSeekBarChange = onCardStyleFullWidthSeekBarChange,
+                    onShowRemainingTimeChange = onShowRemainingTimeChange,
+                    onPlayButtonShapeChange = onPlayButtonShapeChange,
+                    onBackdropStyleChange = onBackdropStyleChange,
+                    onShowArtistNameChange = onShowArtistNameChange,
+                    onShowFavoriteButtonChange = onShowFavoriteButtonChange,
+                    onShowSecondaryControlsChange = onShowSecondaryControlsChange,
+                    onShowVolumeSliderChange = onShowVolumeSliderChange,
+                    onLyricsTextScaleChange = onLyricsTextScaleChange,
+                    onPlayPauseArtZoomChange = onPlayPauseArtZoomChange
+                )
+            }
+        }
+        showCustomizeSheet = false
+        customizeDraft = null
+        customizeInitialSnapshot = null
+        customizeDidReset = false
+        peekFullScreen = false
+    }
 
     BackHandler {
         if (showLyricsPanel) {
@@ -686,9 +868,17 @@ fun NowPlayingOverlay(
         }
     }
 
-    var liveArtScale by remember { mutableFloatStateOf(albumArtScale.coerceIn(0.55f, 1.50f)) }
-    LaunchedEffect(albumArtScale) {
-        liveArtScale = albumArtScale.coerceIn(0.55f, 1.50f)
+    var liveArtScale by remember { mutableFloatStateOf(liveDraft.albumArtScale.coerceIn(0.55f, 1.50f)) }
+    LaunchedEffect(liveDraft.albumArtScale) {
+        liveArtScale = liveDraft.albumArtScale.coerceIn(0.55f, 1.50f)
+    }
+    val handleArtScaleCommit: (Float) -> Unit = { scale ->
+        liveArtScale = scale
+        if (showCustomizeSheet) {
+            customizeDraft = (customizeDraft ?: committedSnapshot).copy(albumArtScale = scale)
+        } else {
+            onAlbumArtScaleChange(scale)
+        }
     }
 
     var extractedTint by remember(song.id) { mutableStateOf(NowPlayingBerryBase) }
@@ -713,11 +903,11 @@ fun NowPlayingOverlay(
     }
 
     val fallbackColorScheme = MaterialTheme.colorScheme
-    val rawExpressivePalette = remember(albumArtPalette, fallbackColorScheme, nowPlayingAccentMode) {
-        buildExpressiveNowPlayingPalette(albumArtPalette, fallbackColorScheme, nowPlayingAccentMode)
+    val rawExpressivePalette = remember(albumArtPalette, fallbackColorScheme, liveDraft.nowPlayingAccentMode) {
+        buildExpressiveNowPlayingPalette(albumArtPalette, fallbackColorScheme, liveDraft.nowPlayingAccentMode)
     }
-    val rawCardStylePalette = remember(albumArtPalette, fallbackColorScheme, isDarkTheme, nowPlayingAccentMode) {
-        buildCardStylePalette(albumArtPalette, fallbackColorScheme, isDarkTheme, nowPlayingAccentMode)
+    val rawCardStylePalette = remember(albumArtPalette, fallbackColorScheme, isDarkTheme, liveDraft.nowPlayingAccentMode) {
+        buildCardStylePalette(albumArtPalette, fallbackColorScheme, isDarkTheme, liveDraft.nowPlayingAccentMode)
     }
     val expBgTop by animateColorAsState(
         rawExpressivePalette.bgTop,
@@ -745,34 +935,34 @@ fun NowPlayingOverlay(
         label = "expMenuBg"
     )
 
-    val isExpressiveLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE
-    val isExpressivePlusLook = nowPlayingLook == NowPlayingLook.EXPRESSIVE_PLUS
-    val isCardStyleLook = nowPlayingLook == NowPlayingLook.CARD_STYLE
-    val isAccordLook = nowPlayingLook == NowPlayingLook.ACCORD
+    val isExpressiveLook = liveDraft.nowPlayingLook == NowPlayingLook.EXPRESSIVE
+    val isExpressivePlusLook = liveDraft.nowPlayingLook == NowPlayingLook.EXPRESSIVE_PLUS
+    val isCardStyleLook = liveDraft.nowPlayingLook == NowPlayingLook.CARD_STYLE
+    val isAccordLook = liveDraft.nowPlayingLook == NowPlayingLook.ACCORD
     val isLightCardStyle = isCardStyleLook && !isDarkTheme
     val hasRichPaletteLook = isExpressiveLook || isExpressivePlusLook
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInNowPlaying = customBg.isActive && customBg.applyToNowPlaying
-    val isPureBlackBackdrop = backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBgInNowPlaying
-    val useArtBlurBackdrop = backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying && !song.artUri.isNullOrBlank()
+    val isPureBlackBackdrop = liveDraft.backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBgInNowPlaying
+    val useArtBlurBackdrop = liveDraft.backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying && !song.artUri.isNullOrBlank()
     val bgBrush = remember(
-        nowPlayingLook,
+        liveDraft.nowPlayingLook,
         expBgTop,
         expBgBottom,
         animatedBaseBg,
         deeperTint,
         rawCardStylePalette.background,
         useCustomBgInNowPlaying,
-        backdropStyle
+        liveDraft.backdropStyle
     ) {
         when {
-            backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBgInNowPlaying -> Brush.verticalGradient(
+            liveDraft.backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBgInNowPlaying -> Brush.verticalGradient(
                 colors = listOf(Color.Black, Color.Black)
             )
-            backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying -> Brush.verticalGradient(
+            liveDraft.backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying -> Brush.verticalGradient(
                 colors = listOf(Color.Black.copy(alpha = 0.36f), Color.Black.copy(alpha = 0.68f))
             )
-            useCustomBgInNowPlaying -> when (nowPlayingLook) {
+            useCustomBgInNowPlaying -> when (liveDraft.nowPlayingLook) {
                 NowPlayingLook.EXPRESSIVE -> Brush.verticalGradient(
                     colors = listOf(expBgTop.copy(alpha = 0.56f), expBgBottom.copy(alpha = 0.68f))
                 )
@@ -793,7 +983,7 @@ fun NowPlayingOverlay(
                     )
                 )
             }
-            else -> when (nowPlayingLook) {
+            else -> when (liveDraft.nowPlayingLook) {
                 NowPlayingLook.EXPRESSIVE -> Brush.verticalGradient(colors = listOf(expBgTop, expBgBottom))
                 NowPlayingLook.EXPRESSIVE_PLUS -> Brush.verticalGradient(colors = listOf(Color.Black, Color.Black))
                 NowPlayingLook.CARD_STYLE -> Brush.verticalGradient(
@@ -803,7 +993,7 @@ fun NowPlayingOverlay(
             }
         }
     }
-    val topBarButtonBg = when (nowPlayingLook) {
+    val topBarButtonBg = when (liveDraft.nowPlayingLook) {
         NowPlayingLook.EXPRESSIVE -> Color.Black.copy(alpha = 0.30f)
         NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.46f)
         NowPlayingLook.CARD_STYLE -> rawCardStylePalette.cardSurface
@@ -861,6 +1051,16 @@ fun NowPlayingOverlay(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
+    LiveEditPreviewStage(
+        isLiveEditing = showCustomizeSheet,
+        peekFullScreen = peekFullScreen,
+        hasPendingChanges = hasPendingCustomizeChanges,
+        accentColor = menuAccentColor,
+        onAccentColor = menuOnAccentColor,
+        onTogglePeek = { peekFullScreen = !peekFullScreen },
+        onApply = applyCustomizeEditor
+    ) {
     if (isAccordLook) {
         MiuixAccordNowPlayingOverlay(
             playbackState = playbackState,
@@ -888,31 +1088,34 @@ fun NowPlayingOverlay(
             onSelectQueueIndex = onSelectQueueIndex,
             onEditTrackMetadata = onEditTrackMetadata,
             showPlayerLookSwitcher = true,
-            onNowPlayingLookChange = onNowPlayingLookChange,
-            onOpenCustomize = { showCustomizeSheet = true },
-            backdropStyle = backdropStyle,
-            showAmbientGlow = showAmbientGlow,
-            artCornerRadiusDp = artCornerRadiusDp,
-            albumArtScale = liveArtScale,
-            onAlbumArtScaleChange = { scale ->
-                liveArtScale = scale
-                onAlbumArtScaleChange(scale)
+            onNowPlayingLookChange = { look ->
+                if (showCustomizeSheet) {
+                    customizeDraft = (customizeDraft ?: committedSnapshot).copy(nowPlayingLook = look)
+                } else {
+                    onNowPlayingLookChange(look)
+                }
             },
-            albumArtHorizontalAlign = albumArtHorizontalAlign,
-            albumArtVerticalAlign = albumArtVerticalAlign,
-            showArtShadow = showArtShadow,
-            titleScale = titleScale,
-            showArtistName = showArtistName,
-            showAlbumName = showAlbumName,
-            showFavoriteButton = showFavoriteButton,
-            showSeekTimes = showSeekTimes,
-            showRemainingTime = showRemainingTime,
-            showVolumeSlider = showVolumeSlider,
-            showBottomDock = showBottomDock,
-            lyricsTextScale = lyricsTextScale,
-            playPauseArtZoom = playPauseArtZoom,
-            showLyricsPreview = showLyricsPreview,
-            lyricsAlignment = lyricsAlignment
+            onOpenCustomize = openCustomizeEditor,
+            backdropStyle = liveDraft.backdropStyle,
+            showAmbientGlow = liveDraft.showAmbientGlow,
+            artCornerRadiusDp = liveDraft.artCornerRadiusDp,
+            albumArtScale = liveArtScale,
+            onAlbumArtScaleChange = handleArtScaleCommit,
+            albumArtHorizontalAlign = liveDraft.albumArtHorizontalAlign,
+            albumArtVerticalAlign = liveDraft.albumArtVerticalAlign,
+            showArtShadow = liveDraft.showArtShadow,
+            titleScale = liveDraft.titleScale,
+            showArtistName = liveDraft.showArtistName,
+            showAlbumName = liveDraft.showAlbumName,
+            showFavoriteButton = liveDraft.showFavoriteButton,
+            showSeekTimes = liveDraft.showSeekTimes,
+            showRemainingTime = liveDraft.showRemainingTime,
+            showVolumeSlider = liveDraft.showVolumeSlider,
+            showBottomDock = liveDraft.showBottomDock,
+            lyricsTextScale = liveDraft.lyricsTextScale,
+            playPauseArtZoom = liveDraft.playPauseArtZoom,
+            showLyricsPreview = liveDraft.showLyricsPreview,
+            lyricsAlignment = liveDraft.lyricsAlignment
         )
     } else {
     Box(
@@ -985,7 +1188,7 @@ fun NowPlayingOverlay(
             )
         }
         // Ambient artwork glow bloom on sheet rise
-        if (!isExpressivePlusLook && !isCardStyleLook && showAmbientGlow && !isPureBlackBackdrop) {
+        if (!isExpressivePlusLook && !isCardStyleLook && liveDraft.showAmbientGlow && !isPureBlackBackdrop) {
             val glowColor = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface
             Box(
                 modifier = Modifier
@@ -1081,7 +1284,12 @@ fun NowPlayingOverlay(
                         onClearLyrics = onClearLyrics,
                         onEditTrackInfo = { showEditTrackInfoDialog = true },
                         transparentBackground = true,
-                        lyricsSongId = lyricsState.songId
+                        lyricsSongId = lyricsState.songId,
+                        lyricsOffsetMs = lyricsOffsetMs,
+                        onAdjustLyricsOffset = onAdjustLyricsOffset,
+                        onResetLyricsOffset = onResetLyricsOffset,
+                        romanizationEnabled = lyricsRomanizationEnabled,
+                        onToggleRomanization = onToggleLyricsRomanization
                     )
                 }
             } else {
@@ -1100,8 +1308,8 @@ fun NowPlayingOverlay(
                             .testTag("now_playing_audio_menu")
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1126,41 +1334,41 @@ fun NowPlayingOverlay(
 
                                 val modified = playbackState.playbackSpeed != 1.0f ||
                                     playbackState.playbackPitch != 1.0f ||
-                                    albumArtScale != 1.0f ||
-                                    albumArtHorizontalAlign != 0f ||
-                                    albumArtVerticalAlign != 0f ||
-                                    controlsPlacement != NowPlayingControlsPlacement.BELOW_SEEK_BAR ||
-                                    controlsAlignment != NowPlayingControlsAlignment.CENTER ||
-                                    buttonOrder != NowPlayingButtonOrder.PREV_PLAY_NEXT ||
-                                    controlsAlpha != 1.0f ||
-                                    lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR ||
-                                    lyricsAlignment != NowPlayingControlsAlignment.LEFT ||
-                                    artCornerRadiusDp != 28f ||
-                                    !showArtShadow ||
-                                    titleAlignment != NowPlayingControlsAlignment.CENTER ||
-                                    !showLyricsPreview ||
-                                    !showBottomDock ||
-                                    !showSeekTimes ||
-                                    !showAmbientGlow ||
-                                    seekBarStyle != NowPlayingSeekBarStyle.WAVY ||
-                                    controlScale != 1.0f ||
-                                    cardCornerRadiusDp != 22f ||
-                                    elementSpacingDp != 10f ||
-                                    titleScale != 1.0f ||
-                                    showAlbumName ||
-                                    showTrackBadge ||
-                                    !showHeaderThemeToggle ||
-                                    nowPlayingAccentMode != NowPlayingAccentMode.ALBUM_ART ||
-                                    !cardStyleFullWidthSeekBar ||
-                                    showRemainingTime ||
-                                    playButtonShape != NowPlayingPlayButtonShape.ROUNDED ||
-                                    backdropStyle != NowPlayingBackdropStyle.GRADIENT ||
-                                    !showArtistName ||
-                                    !showFavoriteButton ||
-                                    !showSecondaryControls ||
-                                    !showVolumeSlider ||
-                                    lyricsTextScale != 1.0f ||
-                                    !playPauseArtZoom
+                                    liveDraft.albumArtScale != 1.0f ||
+                                    liveDraft.albumArtHorizontalAlign != 0f ||
+                                    liveDraft.albumArtVerticalAlign != 0f ||
+                                    liveDraft.controlsPlacement != NowPlayingControlsPlacement.BELOW_SEEK_BAR ||
+                                    liveDraft.controlsAlignment != NowPlayingControlsAlignment.CENTER ||
+                                    liveDraft.buttonOrder != NowPlayingButtonOrder.PREV_PLAY_NEXT ||
+                                    liveDraft.controlsAlpha != 1.0f ||
+                                    liveDraft.lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR ||
+                                    liveDraft.lyricsAlignment != NowPlayingControlsAlignment.LEFT ||
+                                    liveDraft.artCornerRadiusDp != 28f ||
+                                    !liveDraft.showArtShadow ||
+                                    liveDraft.titleAlignment != NowPlayingControlsAlignment.CENTER ||
+                                    !liveDraft.showLyricsPreview ||
+                                    !liveDraft.showBottomDock ||
+                                    !liveDraft.showSeekTimes ||
+                                    !liveDraft.showAmbientGlow ||
+                                    liveDraft.seekBarStyle != NowPlayingSeekBarStyle.WAVY ||
+                                    liveDraft.controlScale != 1.0f ||
+                                    liveDraft.cardCornerRadiusDp != 22f ||
+                                    liveDraft.elementSpacingDp != 10f ||
+                                    liveDraft.titleScale != 1.0f ||
+                                    liveDraft.showAlbumName ||
+                                    liveDraft.showTrackBadge ||
+                                    !liveDraft.showHeaderThemeToggle ||
+                                    liveDraft.nowPlayingAccentMode != NowPlayingAccentMode.ALBUM_ART ||
+                                    !liveDraft.cardStyleFullWidthSeekBar ||
+                                    liveDraft.showRemainingTime ||
+                                    liveDraft.playButtonShape != NowPlayingPlayButtonShape.ROUNDED ||
+                                    liveDraft.backdropStyle != NowPlayingBackdropStyle.GRADIENT ||
+                                    !liveDraft.showArtistName ||
+                                    !liveDraft.showFavoriteButton ||
+                                    !liveDraft.showSecondaryControls ||
+                                    !liveDraft.showVolumeSlider ||
+                                    liveDraft.lyricsTextScale != 1.0f ||
+                                    !liveDraft.playPauseArtZoom
                                 TextButton(
                                     onClick = {
                                         onResetAudioParams()
@@ -1185,8 +1393,14 @@ fun NowPlayingOverlay(
                             }
 
                             ExpressiveLookSelectorGrid(
-                                selectedLook = nowPlayingLook,
-                                onSelect = onNowPlayingLookChange,
+                                selectedLook = liveDraft.nowPlayingLook,
+                                onSelect = { look ->
+                                    if (showCustomizeSheet) {
+                                        customizeDraft = (customizeDraft ?: committedSnapshot).copy(nowPlayingLook = look)
+                                    } else {
+                                        onNowPlayingLookChange(look)
+                                    }
+                                },
                                 testTagProvider = { look -> "np_menu_look_${look.name.lowercase()}" },
                                 selectedContainerColor = menuAccentColor,
                                 selectedContentColor = menuOnAccentColor,
@@ -1196,14 +1410,14 @@ fun NowPlayingOverlay(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
                                     color = menuUnselectedBg,
                                     onClick = {
                                         audioMenuExpanded = false
-                                        showCustomizeSheet = true
+                                        openCustomizeEditor()
                                     },
                                     modifier = Modifier
                                         .weight(1f)
@@ -1213,7 +1427,7 @@ fun NowPlayingOverlay(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                        modifier = Modifier.padding(horizontal = 4.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.ZoomOutMap,
@@ -1221,10 +1435,10 @@ fun NowPlayingOverlay(
                                             tint = menuAccentColor,
                                             modifier = Modifier.size(16.dp)
                                         )
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = "Customize",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            text = "Style",
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = menuTextColor,
                                             maxLines = 1,
@@ -1248,7 +1462,7 @@ fun NowPlayingOverlay(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(horizontal = 8.dp)
+                                        modifier = Modifier.padding(horizontal = 4.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Edit,
@@ -1256,10 +1470,45 @@ fun NowPlayingOverlay(
                                             tint = menuAccentColor,
                                             modifier = Modifier.size(16.dp)
                                         )
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
-                                            text = "Track Info",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            text = "Info",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = menuTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = menuUnselectedBg,
+                                    onClick = {
+                                        audioMenuExpanded = false
+                                        onOpenEqualizer()
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("now_playing_equalizer_button")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Equalizer,
+                                            contentDescription = null,
+                                            tint = menuAccentColor,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "EQ",
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = menuTextColor,
                                             maxLines = 1,
@@ -1376,28 +1625,28 @@ fun NowPlayingOverlay(
                         isDarkTheme = isDarkTheme,
                         liveArtScale = liveArtScale,
                         onLiveArtScaleChange = { liveArtScale = it },
-                        onAlbumArtScaleCommit = onAlbumArtScaleChange,
-                        controlsPlacement = controlsPlacement,
-                        controlsAlignment = controlsAlignment,
-                        buttonOrder = buttonOrder,
-                        controlsAlpha = controlsAlpha,
-                        lyricsPlacement = lyricsPlacement,
-                        lyricsAlignment = lyricsAlignment,
-                        artCornerRadiusDp = artCornerRadiusDp,
-                        showArtShadow = showArtShadow,
-                        titleAlignment = titleAlignment,
-                        titleScale = titleScale,
-                        showAlbumName = showAlbumName,
-                        showTrackBadge = showTrackBadge,
-                        showHeaderThemeToggle = showHeaderThemeToggle,
-                        showLyricsPreview = showLyricsPreview,
-                        showBottomDock = showBottomDock,
-                        showSeekTimes = showSeekTimes,
-                        seekBarStyle = seekBarStyle,
-                        cardStyleFullWidthSeekBar = cardStyleFullWidthSeekBar,
-                        cardCornerRadiusDp = cardCornerRadiusDp,
-                        elementSpacingDp = elementSpacingDp,
-                        controlScale = controlScale,
+                        onAlbumArtScaleCommit = handleArtScaleCommit,
+                        controlsPlacement = liveDraft.controlsPlacement,
+                        controlsAlignment = liveDraft.controlsAlignment,
+                        buttonOrder = liveDraft.buttonOrder,
+                        controlsAlpha = liveDraft.controlsAlpha,
+                        lyricsPlacement = liveDraft.lyricsPlacement,
+                        lyricsAlignment = liveDraft.lyricsAlignment,
+                        artCornerRadiusDp = liveDraft.artCornerRadiusDp,
+                        showArtShadow = liveDraft.showArtShadow,
+                        titleAlignment = liveDraft.titleAlignment,
+                        titleScale = liveDraft.titleScale,
+                        showAlbumName = liveDraft.showAlbumName,
+                        showTrackBadge = liveDraft.showTrackBadge,
+                        showHeaderThemeToggle = liveDraft.showHeaderThemeToggle,
+                        showLyricsPreview = liveDraft.showLyricsPreview,
+                        showBottomDock = liveDraft.showBottomDock,
+                        showSeekTimes = liveDraft.showSeekTimes,
+                        seekBarStyle = liveDraft.seekBarStyle,
+                        cardStyleFullWidthSeekBar = liveDraft.cardStyleFullWidthSeekBar,
+                        cardCornerRadiusDp = liveDraft.cardCornerRadiusDp,
+                        elementSpacingDp = liveDraft.elementSpacingDp,
+                        controlScale = liveDraft.controlScale,
                         audioMenuActive = audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
@@ -1415,15 +1664,15 @@ fun NowPlayingOverlay(
                         onSkipPrevious = rawSkipPrevious,
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = rawSkipNext,
-                        showRemainingTime = showRemainingTime,
-                        playButtonShape = playButtonShape,
-                        showArtistName = showArtistName,
-                        showFavoriteButton = showFavoriteButton,
-                        showSecondaryControls = showSecondaryControls,
-                        lyricsTextScale = lyricsTextScale,
-                        playPauseArtZoom = playPauseArtZoom,
-                        albumArtHorizontalAlign = albumArtHorizontalAlign,
-                        albumArtVerticalAlign = albumArtVerticalAlign
+                        showRemainingTime = liveDraft.showRemainingTime,
+                        playButtonShape = liveDraft.playButtonShape,
+                        showArtistName = liveDraft.showArtistName,
+                        showFavoriteButton = liveDraft.showFavoriteButton,
+                        showSecondaryControls = liveDraft.showSecondaryControls,
+                        lyricsTextScale = liveDraft.lyricsTextScale,
+                        playPauseArtZoom = liveDraft.playPauseArtZoom,
+                        albumArtHorizontalAlign = liveDraft.albumArtHorizontalAlign,
+                        albumArtVerticalAlign = liveDraft.albumArtVerticalAlign
                     )
                 } else if (isExpressivePlusLook) {
                     ExpressivePlusNowPlayingContent(
@@ -1433,25 +1682,25 @@ fun NowPlayingOverlay(
                         lyricsState = lyricsState,
                         liveArtScale = liveArtScale,
                         onLiveArtScaleChange = { liveArtScale = it },
-                        onAlbumArtScaleCommit = onAlbumArtScaleChange,
-                        controlsPlacement = controlsPlacement,
-                        controlsAlignment = controlsAlignment,
-                        buttonOrder = buttonOrder,
-                        controlsAlpha = controlsAlpha,
-                        lyricsPlacement = lyricsPlacement,
-                        lyricsAlignment = lyricsAlignment,
-                        artCornerRadiusDp = artCornerRadiusDp,
-                        showArtShadow = showArtShadow,
-                        titleAlignment = titleAlignment,
-                        showLyricsPreview = showLyricsPreview,
-                        showSeekTimes = showSeekTimes,
-                        seekBarStyle = seekBarStyle,
-                        controlScale = controlScale,
-                        titleScale = titleScale,
-                        elementSpacingDp = elementSpacingDp,
-                        showAlbumName = showAlbumName,
-                        showTrackBadge = showTrackBadge,
-                        showHeaderThemeToggle = showHeaderThemeToggle,
+                        onAlbumArtScaleCommit = handleArtScaleCommit,
+                        controlsPlacement = liveDraft.controlsPlacement,
+                        controlsAlignment = liveDraft.controlsAlignment,
+                        buttonOrder = liveDraft.buttonOrder,
+                        controlsAlpha = liveDraft.controlsAlpha,
+                        lyricsPlacement = liveDraft.lyricsPlacement,
+                        lyricsAlignment = liveDraft.lyricsAlignment,
+                        artCornerRadiusDp = liveDraft.artCornerRadiusDp,
+                        showArtShadow = liveDraft.showArtShadow,
+                        titleAlignment = liveDraft.titleAlignment,
+                        showLyricsPreview = liveDraft.showLyricsPreview,
+                        showSeekTimes = liveDraft.showSeekTimes,
+                        seekBarStyle = liveDraft.seekBarStyle,
+                        controlScale = liveDraft.controlScale,
+                        titleScale = liveDraft.titleScale,
+                        elementSpacingDp = liveDraft.elementSpacingDp,
+                        showAlbumName = liveDraft.showAlbumName,
+                        showTrackBadge = liveDraft.showTrackBadge,
+                        showHeaderThemeToggle = liveDraft.showHeaderThemeToggle,
                         isDarkTheme = isDarkTheme,
                         audioMenuActive = audioMenuExpanded || playbackState.playbackSpeed != 1.0f || playbackState.playbackPitch != 1.0f,
                         sharedTransitionScope = sharedTransitionScope,
@@ -1470,14 +1719,14 @@ fun NowPlayingOverlay(
                         onSkipPrevious = rawSkipPrevious,
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = rawSkipNext,
-                        showRemainingTime = showRemainingTime,
-                        playButtonShape = playButtonShape,
-                        showArtistName = showArtistName,
-                        showFavoriteButton = showFavoriteButton,
-                        showSecondaryControls = showSecondaryControls,
-                        lyricsTextScale = lyricsTextScale,
-                        albumArtHorizontalAlign = albumArtHorizontalAlign,
-                        albumArtVerticalAlign = albumArtVerticalAlign
+                        showRemainingTime = liveDraft.showRemainingTime,
+                        playButtonShape = liveDraft.playButtonShape,
+                        showArtistName = liveDraft.showArtistName,
+                        showFavoriteButton = liveDraft.showFavoriteButton,
+                        showSecondaryControls = liveDraft.showSecondaryControls,
+                        lyricsTextScale = liveDraft.lyricsTextScale,
+                        albumArtHorizontalAlign = liveDraft.albumArtHorizontalAlign,
+                        albumArtVerticalAlign = liveDraft.albumArtVerticalAlign
                     )
                 } else {
                     Box(
@@ -1530,7 +1779,7 @@ fun NowPlayingOverlay(
                     modifier = Modifier.weight(1f)
                 )
 
-                if (showHeaderThemeToggle) {
+                if (liveDraft.showHeaderThemeToggle) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = topBarButtonBg,
@@ -1645,14 +1894,14 @@ fun NowPlayingOverlay(
                     Modifier
                 }
 
-                val safeControlsAlpha = controlsAlpha.coerceIn(0.15f, 1.0f)
-                val safeControlScale = controlScale.coerceIn(0.85f, 1.15f)
-                val resolvedTitleHorizAlign = when (titleAlignment) {
+                val safeControlsAlpha = liveDraft.controlsAlpha.coerceIn(0.15f, 1.0f)
+                val safeControlScale = liveDraft.controlScale.coerceIn(0.85f, 1.15f)
+                val resolvedTitleHorizAlign = when (liveDraft.titleAlignment) {
                     NowPlayingControlsAlignment.LEFT -> Alignment.Start
                     NowPlayingControlsAlignment.CENTER -> Alignment.CenterHorizontally
                     NowPlayingControlsAlignment.RIGHT -> Alignment.End
                 }
-                val resolvedTitleTextAlign = when (titleAlignment) {
+                val resolvedTitleTextAlign = when (liveDraft.titleAlignment) {
                     NowPlayingControlsAlignment.LEFT -> TextAlign.Start
                     NowPlayingControlsAlignment.CENTER -> TextAlign.Center
                     NowPlayingControlsAlignment.RIGHT -> TextAlign.End
@@ -1660,8 +1909,8 @@ fun NowPlayingOverlay(
 
                 if (isExpressiveLook) {
                     val buttonSize = (if (compactHeight) 48.dp else 62.dp) * safeControlScale
-                    val safeHAlign = albumArtHorizontalAlign.coerceIn(-1f, 1f)
-                    val safeVAlign = albumArtVerticalAlign.coerceIn(-1f, 1f)
+                    val safeHAlign = liveDraft.albumArtHorizontalAlign.coerceIn(-1f, 1f)
+                    val safeVAlign = liveDraft.albumArtVerticalAlign.coerceIn(-1f, 1f)
                     val maxArtAllowed = minOf(maxWidth, (maxHeight - 130.dp).coerceAtLeast(130.dp))
                     val minArtAllowed = (if (compactHeight) 64.dp else 110.dp).coerceAtMost(maxArtAllowed)
                     val baseSquareSize = if (compactHeight) {
@@ -1683,9 +1932,9 @@ fun NowPlayingOverlay(
                         label = "expressiveOverflowZoom"
                     )
                     val targetSquareCorner = if (playbackState.isPlaying) {
-                        artCornerRadiusDp.coerceIn(0f, 48f)
+                        liveDraft.artCornerRadiusDp.coerceIn(0f, 48f)
                     } else {
-                        (artCornerRadiusDp - 6f).coerceIn(0f, 48f)
+                        (liveDraft.artCornerRadiusDp - 6f).coerceIn(0f, 48f)
                     }
                     val squareCorner by animateDpAsState(
                         targetValue = targetSquareCorner.dp,
@@ -1693,7 +1942,7 @@ fun NowPlayingOverlay(
                         label = "expressiveSquareCorner"
                     )
                     val squarePlayScale by animateFloatAsState(
-                        targetValue = if (!playPauseArtZoom || playbackState.isPlaying) 1f else 0.92f,
+                        targetValue = if (!liveDraft.playPauseArtZoom || playbackState.isPlaying) 1f else 0.92f,
                         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "expressiveArtScale"
                     )
@@ -1707,9 +1956,9 @@ fun NowPlayingOverlay(
                             inactiveColor = Color.White.copy(alpha = 0.26f),
                             timeTextColor = Color.White.copy(alpha = 0.90f),
                             timeTextStyle = MaterialTheme.typography.labelMedium,
-                            seekBarStyle = seekBarStyle,
-                            showSeekTimes = showSeekTimes,
-                            showRemainingTime = showRemainingTime,
+                            seekBarStyle = liveDraft.seekBarStyle,
+                            showSeekTimes = liveDraft.showSeekTimes,
+                            showRemainingTime = liveDraft.showRemainingTime,
                             onScrubStateChange = { isScrubbingSeekBar = it },
                             onSeekTo = onSeekTo,
                             modifier = Modifier.fillMaxWidth()
@@ -1723,8 +1972,8 @@ fun NowPlayingOverlay(
                             playbackState = playbackState,
                             accentColor = expPillAccent,
                             containerColor = Color.Black.copy(alpha = 0.22f),
-                            alignment = lyricsAlignment,
-                            textScale = lyricsTextScale,
+                            alignment = liveDraft.lyricsAlignment,
+                            textScale = liveDraft.lyricsTextScale,
                             onClick = { showLyricsPanel = true },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1740,11 +1989,11 @@ fun NowPlayingOverlay(
                             maxRowWidth = maxWidth,
                             accentColor = expPillAccent,
                             onAccentColor = expOnPillAccent,
-                            alignment = controlsAlignment,
-                            buttonOrder = buttonOrder,
+                            alignment = liveDraft.controlsAlignment,
+                            buttonOrder = liveDraft.buttonOrder,
                             buttonAlpha = safeControlsAlpha,
                             controlScale = safeControlScale,
-                            playButtonShape = playButtonShape,
+                            playButtonShape = liveDraft.playButtonShape,
                             onSkipPrevious = onSkipPrevious,
                             onTogglePlayPause = onTogglePlayPause,
                             onSkipNext = onSkipNext
@@ -1779,7 +2028,7 @@ fun NowPlayingOverlay(
                                     .pinchToResizeArtwork(
                                         currentScale = { liveArtScale },
                                         onScaleChange = { liveArtScale = it },
-                                        onScaleCommit = onAlbumArtScaleChange
+                                        onScaleCommit = handleArtScaleCommit
                                     )
                                     .testTag("expressive_square_artwork"),
                                 contentAlignment = Alignment.Center
@@ -1787,7 +2036,7 @@ fun NowPlayingOverlay(
                                 Surface(
                                     shape = RoundedCornerShape(squareCorner),
                                     color = Color.Transparent,
-                                    shadowElevation = if (!showArtShadow) 0.dp else if (playbackState.isPlaying) 14.dp else 6.dp,
+                                    shadowElevation = if (!liveDraft.showArtShadow) 0.dp else if (playbackState.isPlaying) 14.dp else 6.dp,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
@@ -1820,10 +2069,10 @@ fun NowPlayingOverlay(
                             )
                         }
 
-                        val safeTitleScale = titleScale.coerceIn(0.85f, 1.25f)
-                        val safeSpacing = elementSpacingDp.coerceIn(4f, 22f).dp
-                        val trackBadge = remember(song.mimeType, song.displayName, song.year, song.sizeBytes, showTrackBadge) {
-                            if (showTrackBadge) formatTrackMetaBadge(song) else null
+                        val safeTitleScale = liveDraft.titleScale.coerceIn(0.85f, 1.25f)
+                        val safeSpacing = liveDraft.elementSpacingDp.coerceIn(4f, 22f).dp
+                        val trackBadge = remember(song.mimeType, song.displayName, song.year, song.sizeBytes, liveDraft.showTrackBadge) {
+                            if (liveDraft.showTrackBadge) formatTrackMetaBadge(song) else null
                         }
                         Spacer(Modifier.height(if (compactHeight) 4.dp else safeSpacing))
 
@@ -1852,8 +2101,8 @@ fun NowPlayingOverlay(
                                     .testTag("expressive_title")
                             )
                             val expSubtitleLine = buildString {
-                                if (showArtistName && song.artist.isNotBlank()) append(song.artist)
-                                if (showAlbumName && song.album.isNotBlank()) {
+                                if (liveDraft.showArtistName && song.artist.isNotBlank()) append(song.artist)
+                                if (liveDraft.showAlbumName && song.album.isNotBlank()) {
                                     if (isNotEmpty()) append(" • ")
                                     append(song.album)
                                 }
@@ -1882,8 +2131,8 @@ fun NowPlayingOverlay(
 
                         Spacer(Modifier.height(if (compactHeight) 4.dp else safeSpacing))
 
-                        val blockOrder = remember(controlsPlacement, lyricsPlacement) {
-                            orderedNowPlayingBlocks(controlsPlacement, lyricsPlacement)
+                        val blockOrder = remember(liveDraft.controlsPlacement, liveDraft.lyricsPlacement) {
+                            orderedNowPlayingBlocks(liveDraft.controlsPlacement, liveDraft.lyricsPlacement)
                         }
                         Column(
                             modifier = Modifier
@@ -1896,7 +2145,7 @@ fun NowPlayingOverlay(
                                 when (block) {
                                     NowPlayingContentBlock.SEEK_BAR -> expressiveSeekBlock()
                                     NowPlayingContentBlock.LYRICS_PREVIEW -> {
-                                        if (showLyricsPreview) {
+                                        if (liveDraft.showLyricsPreview) {
                                             expressiveLyricsPreviewBlock()
                                         }
                                     }
@@ -1906,16 +2155,16 @@ fun NowPlayingOverlay(
                         }
                     }
                 } else {
-                    val showDefaultLyricPreview = showLyricsPreview && (hasMatchingLyricsForSong(
+                    val showDefaultLyricPreview = liveDraft.showLyricsPreview && (hasMatchingLyricsForSong(
                         lyricsContent = lyricsState.lyricsContent,
                         queryTitle = lyricsState.queryTitle,
                         songTitle = song.title,
                         lyricsSongId = lyricsState.songId,
                         songId = song.id
-                    ) || lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
+                    ) || liveDraft.lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
                     val reservedVertical = (if (compactHeight) 182.dp else 224.dp) + if (showDefaultLyricPreview) 54.dp else 0.dp
-                    val safeHAlign = albumArtHorizontalAlign.coerceIn(-1f, 1f)
-                    val safeVAlign = albumArtVerticalAlign.coerceIn(-1f, 1f)
+                    val safeHAlign = liveDraft.albumArtHorizontalAlign.coerceIn(-1f, 1f)
+                    val safeVAlign = liveDraft.albumArtVerticalAlign.coerceIn(-1f, 1f)
                     val maxArtAllowed = minOf(maxWidth, (maxHeight - 130.dp).coerceAtLeast(130.dp))
                     val minArtAllowed = (if (compactHeight) 64.dp else 110.dp).coerceAtMost(maxArtAllowed)
                     val baseArtSize = if (compactHeight) {
@@ -1942,9 +2191,9 @@ fun NowPlayingOverlay(
                     val beforeTransportGap = if (compactHeight) 6.dp else 12.dp
                     val afterTransportGap = if (compactHeight) 4.dp else 10.dp
                     val targetArtCorner = if (playbackState.isPlaying) {
-                        artCornerRadiusDp.coerceIn(0f, 48f)
+                        liveDraft.artCornerRadiusDp.coerceIn(0f, 48f)
                     } else {
-                        (artCornerRadiusDp - 8f).coerceIn(0f, 48f)
+                        (liveDraft.artCornerRadiusDp - 8f).coerceIn(0f, 48f)
                     }
                     val artCorner by animateDpAsState(
                         targetValue = targetArtCorner.dp,
@@ -1952,7 +2201,7 @@ fun NowPlayingOverlay(
                         label = "nowPlayingArtCorner"
                     )
                     val artScale by animateFloatAsState(
-                        targetValue = if (!playPauseArtZoom || playbackState.isPlaying) 1f else 0.92f,
+                        targetValue = if (!liveDraft.playPauseArtZoom || playbackState.isPlaying) 1f else 0.92f,
                         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "nowPlayingArtScale"
                     )
@@ -1965,9 +2214,9 @@ fun NowPlayingOverlay(
                             timeTextColor = NowPlayingPlaySurface.copy(alpha = 0.88f),
                             timeTextStyle = MaterialTheme.typography.labelMedium,
                             spacerHeight = if (compactHeight) 2.dp else 4.dp,
-                            seekBarStyle = seekBarStyle,
-                            showSeekTimes = showSeekTimes,
-                            showRemainingTime = showRemainingTime,
+                            seekBarStyle = liveDraft.seekBarStyle,
+                            showSeekTimes = liveDraft.showSeekTimes,
+                            showRemainingTime = liveDraft.showRemainingTime,
                             onScrubStateChange = { isScrubbingSeekBar = it },
                             onSeekTo = onSeekTo,
                             modifier = Modifier.fillMaxWidth()
@@ -1981,8 +2230,8 @@ fun NowPlayingOverlay(
                             playbackState = playbackState,
                             accentColor = NowPlayingPlaySurface,
                             containerColor = Color.Black.copy(alpha = 0.20f),
-                            alignment = lyricsAlignment,
-                            textScale = lyricsTextScale,
+                            alignment = liveDraft.lyricsAlignment,
+                            textScale = liveDraft.lyricsTextScale,
                             onClick = { showLyricsPanel = true },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1993,11 +2242,11 @@ fun NowPlayingOverlay(
                     val defaultTransportBlock: @Composable () -> Unit = {
                         SplitTransportButtonGroup(
                             isPlaying = playbackState.isPlaying,
-                            alignment = controlsAlignment,
-                            buttonOrder = buttonOrder,
+                            alignment = liveDraft.controlsAlignment,
+                            buttonOrder = liveDraft.buttonOrder,
                             buttonAlpha = safeControlsAlpha,
                             controlScale = safeControlScale,
-                            playButtonShape = playButtonShape,
+                            playButtonShape = liveDraft.playButtonShape,
                             onSkipPrevious = onSkipPrevious,
                             onTogglePlayPause = onTogglePlayPause,
                             onSkipNext = onSkipNext
@@ -2031,7 +2280,7 @@ fun NowPlayingOverlay(
                                     .pinchToResizeArtwork(
                                         currentScale = { liveArtScale },
                                         onScaleChange = { liveArtScale = it },
-                                        onScaleCommit = onAlbumArtScaleChange
+                                        onScaleCommit = handleArtScaleCommit
                                     )
                                     .testTag("default_square_artwork"),
                                 contentAlignment = Alignment.Center
@@ -2039,7 +2288,7 @@ fun NowPlayingOverlay(
                                 Surface(
                                     shape = RoundedCornerShape(artCorner),
                                     color = Color.Transparent,
-                                    shadowElevation = if (!showArtShadow) 0.dp else if (playbackState.isPlaying) 18.dp else 8.dp,
+                                    shadowElevation = if (!liveDraft.showArtShadow) 0.dp else if (playbackState.isPlaying) 18.dp else 8.dp,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer {
@@ -2072,10 +2321,10 @@ fun NowPlayingOverlay(
                             )
                         }
 
-                        val safeTitleScale = titleScale.coerceIn(0.85f, 1.25f)
-                        val safeSpacing = elementSpacingDp.coerceIn(4f, 22f).dp
-                        val trackBadge = remember(song.mimeType, song.displayName, song.year, song.sizeBytes, showTrackBadge) {
-                            if (showTrackBadge) formatTrackMetaBadge(song) else null
+                        val safeTitleScale = liveDraft.titleScale.coerceIn(0.85f, 1.25f)
+                        val safeSpacing = liveDraft.elementSpacingDp.coerceIn(4f, 22f).dp
+                        val trackBadge = remember(song.mimeType, song.displayName, song.year, song.sizeBytes, liveDraft.showTrackBadge) {
+                            if (liveDraft.showTrackBadge) formatTrackMetaBadge(song) else null
                         }
                         Spacer(Modifier.height(afterArtGap))
 
@@ -2104,8 +2353,8 @@ fun NowPlayingOverlay(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             val defSubtitleLine = buildString {
-                                if (showArtistName && song.artist.isNotBlank()) append(song.artist)
-                                if (showAlbumName && song.album.isNotBlank()) {
+                                if (liveDraft.showArtistName && song.artist.isNotBlank()) append(song.artist)
+                                if (liveDraft.showAlbumName && song.album.isNotBlank()) {
                                     if (isNotEmpty()) append(" • ")
                                     append(song.album)
                                 }
@@ -2134,8 +2383,8 @@ fun NowPlayingOverlay(
 
                         Spacer(Modifier.height(if (compactHeight) beforeTransportGap else safeSpacing))
 
-                        val blockOrder = remember(controlsPlacement, lyricsPlacement) {
-                            orderedNowPlayingBlocks(controlsPlacement, lyricsPlacement)
+                        val blockOrder = remember(liveDraft.controlsPlacement, liveDraft.lyricsPlacement) {
+                            orderedNowPlayingBlocks(liveDraft.controlsPlacement, liveDraft.lyricsPlacement)
                         }
                         Column(
                             modifier = Modifier
@@ -2171,7 +2420,7 @@ fun NowPlayingOverlay(
             val dockActiveIcon = if (isExpressiveLook) expOnPillAccent else NowPlayingPlaySurface
             val dockInactiveBg = if (isExpressiveLook) Color.White.copy(alpha = 0.16f) else NowPlayingDockButton
 
-            if (showBottomDock && (showSecondaryControls || showFavoriteButton)) {
+            if (liveDraft.showBottomDock && (liveDraft.showSecondaryControls || liveDraft.showFavoriteButton)) {
                 Surface(
                     shape = RoundedCornerShape(28.dp),
                     color = dockBgColor,
@@ -2189,7 +2438,7 @@ fun NowPlayingOverlay(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (showSecondaryControls) {
+                        if (liveDraft.showSecondaryControls) {
                             DockPillButton(
                                 icon = Icons.Rounded.Shuffle,
                                 contentDescription = "Shuffle",
@@ -2211,7 +2460,7 @@ fun NowPlayingOverlay(
                                 active = playbackState.repeatMode != RepeatMode.OFF,
                                 stateKey = playbackState.repeatMode,
                                 isLeading = false,
-                                isTrailing = !showFavoriteButton,
+                                isTrailing = !liveDraft.showFavoriteButton,
                                 activeBg = dockActiveBg,
                                 activeTint = dockActiveIcon,
                                 inactiveBg = dockInactiveBg,
@@ -2221,13 +2470,13 @@ fun NowPlayingOverlay(
                                     .testTag("now_playing_repeat")
                             )
                         }
-                        if (showFavoriteButton) {
+                        if (liveDraft.showFavoriteButton) {
                             DockPillButton(
                                 icon = if (favoriteSong) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = if (favoriteSong) "Remove favorite" else "Favorite",
                                 active = favoriteSong,
                                 stateKey = favoriteSong,
-                                isLeading = !showSecondaryControls,
+                                isLeading = !liveDraft.showSecondaryControls,
                                 isTrailing = true,
                                 activeBg = dockActiveBg,
                                 activeTint = dockActiveIcon,
@@ -2248,6 +2497,889 @@ fun NowPlayingOverlay(
         }
     }
     }
+    } // end LiveEditPreviewStage
+
+    // Live Edit anchored split-screen customization dock (non-scrimmed so player stays sharp above)
+    AnimatedVisibility(
+        visible = showCustomizeSheet && !peekFullScreen,
+        enter = slideInVertically(
+            initialOffsetY = { it },
+            animationSpec = ExpressiveMotion.sheetRiseSpring(reducedMotion = reducedMotion)
+        ) + fadeIn(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)),
+        exit = slideOutVertically(
+            targetOffsetY = { it },
+            animationSpec = ExpressiveMotion.sheetCloseTween(180, reducedMotion = reducedMotion)
+        ) + fadeOut(ExpressiveMotion.sheetCloseTween(140, reducedMotion = reducedMotion)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .fillMaxHeight(0.52f)
+            .zIndex(6f)
+    ) {
+        val customizeScrollState = rememberScrollState()
+        var sectionLookY by remember { mutableIntStateOf(0) }
+        var sectionArtworkY by remember { mutableIntStateOf(0) }
+        var sectionControlsY by remember { mutableIntStateOf(0) }
+        var sectionLyricsY by remember { mutableIntStateOf(0) }
+        var sectionElementsY by remember { mutableIntStateOf(0) }
+
+        val updateDraft: ((NowPlayingCustomizationDraft) -> NowPlayingCustomizationDraft) -> Unit = { transform ->
+            val updated = transform(customizeDraft ?: committedSnapshot)
+            customizeDraft = updated
+            liveArtScale = updated.albumArtScale.coerceIn(0.55f, 1.50f)
+        }
+
+        LiveEditEditorDock(
+            title = "Customize Art & Buttons",
+            hasPendingChanges = hasPendingCustomizeChanges,
+            containerColor = menuContainerColor,
+            textColor = menuTextColor,
+            mutedTextColor = menuMutedTextColor,
+            dividerColor = menuDividerColor,
+            accentColor = menuAccentColor,
+            onAccentColor = menuOnAccentColor,
+            borderColor = menuBorderColor,
+            onCancel = cancelCustomizeEditor,
+            onApply = applyCustomizeEditor,
+            headerTrailingContent = {
+                TextButton(
+                    onClick = {
+                        customizeDidReset = true
+                        updateDraft { NowPlayingCustomizationDraft.resetKeepingLook(it.nowPlayingLook) }
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("customize_reset_button")
+                ) {
+                    Text("Reset", color = menuAccentColor, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(customizeScrollState)
+                    .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 20.dp)
+                    .testTag("now_playing_customize_sheet"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Album Art Size placed first so it's visible immediately in live preview dock
+                Column(
+                    modifier = Modifier.onGloballyPositioned { sectionArtworkY = it.positionInParent().y.roundToInt() }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.ZoomOutMap,
+                                contentDescription = "Album art size",
+                                tint = menuMutedTextColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Album Art Size",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = menuTextColor
+                            )
+                        }
+                        Text(
+                            text = "${(liveArtScale * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveArtScale.coerceIn(0.55f, 1.50f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
+                            updateDraft { it.copy(albumArtScale = stepped) }
+                        },
+                        valueRange = 0.55f..1.50f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_art_size_slider")
+                    )
+                }
+
+                // Quick-jump section pills
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "Artwork" to sectionArtworkY,
+                        "Look" to sectionLookY,
+                        "Controls" to sectionControlsY,
+                        "Lyrics" to sectionLyricsY,
+                        "Elements" to sectionElementsY
+                    ).forEach { (chipLabel, targetY) ->
+                        Surface(
+                            shape = CircleShape,
+                            color = menuUnselectedBg,
+                            border = BorderStroke(1.dp, menuBorderColor),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(CircleShape)
+                                .clickable {
+                                    scope.launch { customizeScrollState.animateScrollTo(targetY) }
+                                }
+                                .testTag("customize_jump_${chipLabel.lowercase()}")
+                        ) {
+                            Text(
+                                text = chipLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = menuTextColor,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Album Art Horizontal Alignment",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = formatArtAlignLabel(liveDraft.albumArtHorizontalAlign, "Left", "Right"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveDraft.albumArtHorizontalAlign.coerceIn(-1f, 1f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                            val normalized = if (snapped == 0f) 0f else snapped
+                            updateDraft { it.copy(albumArtHorizontalAlign = normalized) }
+                        },
+                        valueRange = -1f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_art_h_align_slider")
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Album Art Vertical Alignment",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = formatArtAlignLabel(liveDraft.albumArtVerticalAlign, "Top", "Bottom"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveDraft.albumArtVerticalAlign.coerceIn(-1f, 1f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                            val normalized = if (snapped == 0f) 0f else snapped
+                            updateDraft { it.copy(albumArtVerticalAlign = normalized) }
+                        },
+                        valueRange = -1f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_art_v_align_slider")
+                    )
+                }
+
+                HorizontalDivider(color = menuDividerColor)
+
+                // Player Look 2x2 selector inside Live Edit dock
+                Column(
+                    modifier = Modifier.onGloballyPositioned { sectionLookY = it.positionInParent().y.roundToInt() },
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Player Look",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = menuMutedTextColor
+                    )
+                    ExpressiveLookSelectorGrid(
+                        selectedLook = liveDraft.nowPlayingLook,
+                        onSelect = { look -> updateDraft { it.copy(nowPlayingLook = look) } },
+                        testTagProvider = { look -> "np_customize_look_${look.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+
+                    Text(
+                        text = "Color Accent Palette",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = menuMutedTextColor
+                    )
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingAccentMode.entries,
+                        selectedItem = liveDraft.nowPlayingAccentMode,
+                        labelProvider = { it.label },
+                        onSelect = { am -> updateDraft { it.copy(nowPlayingAccentMode = am) } },
+                        testTagProvider = { am -> "np_menu_accent_${am.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+
+                    Text(
+                        text = "Backdrop Style",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = menuMutedTextColor
+                    )
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingBackdropStyle.entries,
+                        selectedItem = liveDraft.backdropStyle,
+                        labelProvider = { it.label },
+                        onSelect = { bs -> updateDraft { it.copy(backdropStyle = bs) } },
+                        testTagProvider = { bs -> "np_menu_backdrop_${bs.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+                }
+
+                HorizontalDivider(color = menuDividerColor)
+
+                Column(
+                    modifier = Modifier.onGloballyPositioned { sectionControlsY = it.positionInParent().y.roundToInt() },
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Controls Position",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = menuMutedTextColor
+                    )
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingControlsPlacement.entries,
+                        selectedItem = liveDraft.controlsPlacement,
+                        labelProvider = { it.label },
+                        onSelect = { cp -> updateDraft { it.copy(controlsPlacement = cp) } },
+                        testTagProvider = { p -> "np_menu_placement_${p.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+
+                    Text(
+                        text = "Horizontal Alignment",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = menuMutedTextColor
+                    )
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingControlsAlignment.entries,
+                        selectedItem = liveDraft.controlsAlignment,
+                        labelProvider = { it.label },
+                        onSelect = { ca -> updateDraft { it.copy(controlsAlignment = ca) } },
+                        testTagProvider = { a -> "np_menu_align_${a.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.SwapHoriz,
+                            contentDescription = null,
+                            tint = menuMutedTextColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Button Order",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = menuMutedTextColor
+                        )
+                    }
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingButtonOrder.entries,
+                        selectedItem = liveDraft.buttonOrder,
+                        labelProvider = {
+                            when (it) {
+                                NowPlayingButtonOrder.PREV_PLAY_NEXT -> "Prev | Play | Next"
+                                NowPlayingButtonOrder.PLAY_PREV_NEXT -> "Play | Prev | Next"
+                                NowPlayingButtonOrder.NEXT_PLAY_PREV -> "Next | Play | Prev"
+                            }
+                        },
+                        onSelect = { bo -> updateDraft { it.copy(buttonOrder = bo) } },
+                        testTagProvider = { o -> "np_menu_order_${o.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+
+                    Text(
+                        text = "Play Button Shape",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = menuMutedTextColor
+                    )
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingPlayButtonShape.entries,
+                        selectedItem = liveDraft.playButtonShape,
+                        labelProvider = { it.label },
+                        onSelect = { ps -> updateDraft { it.copy(playButtonShape = ps) } },
+                        testTagProvider = { ps -> "np_menu_play_shape_${ps.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+                }
+
+                HorizontalDivider(color = menuDividerColor)
+
+                Column(
+                    modifier = Modifier.onGloballyPositioned { sectionLyricsY = it.positionInParent().y.roundToInt() },
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = null,
+                            tint = menuMutedTextColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Lyrics Preview Position",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = menuMutedTextColor
+                        )
+                    }
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingLyricsPlacement.entries,
+                        selectedItem = liveDraft.lyricsPlacement,
+                        labelProvider = { it.label },
+                        onSelect = { lp -> updateDraft { it.copy(lyricsPlacement = lp) } },
+                        testTagProvider = { lp -> "np_menu_lyrics_placement_${lp.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+
+                    Text(
+                        text = "Lyrics Preview Alignment",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = menuMutedTextColor
+                    )
+                    ExpressiveConnectedButtonGroup(
+                        items = NowPlayingControlsAlignment.entries,
+                        selectedItem = liveDraft.lyricsAlignment,
+                        labelProvider = { it.label },
+                        onSelect = { la -> updateDraft { it.copy(lyricsAlignment = la) } },
+                        testTagProvider = { la -> "np_menu_lyrics_align_${la.name.lowercase()}" },
+                        selectedContainerColor = menuAccentColor,
+                        selectedContentColor = menuOnAccentColor,
+                        unselectedContainerColor = menuUnselectedBg,
+                        unselectedContentColor = menuTextColor
+                    )
+
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Lyrics Text Size",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = menuTextColor
+                            )
+                            Text(
+                                text = "${(liveDraft.lyricsTextScale.coerceIn(0.85f, 1.35f) * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = menuAccentColor
+                            )
+                        }
+                        Slider(
+                            value = liveDraft.lyricsTextScale.coerceIn(0.85f, 1.35f),
+                            onValueChange = { raw ->
+                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.35f)
+                                updateDraft { it.copy(lyricsTextScale = stepped) }
+                            },
+                            valueRange = 0.85f..1.35f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = menuAccentColor,
+                                activeTrackColor = menuAccentColor,
+                                inactiveTrackColor = menuUnselectedBg
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("now_playing_lyrics_scale_slider")
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = menuDividerColor)
+
+                val transparencyPct = ((1f - liveDraft.controlsAlpha.coerceIn(0.15f, 1.0f)) * 100f).roundToInt()
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = "Button transparency",
+                                tint = menuMutedTextColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Button Transparency",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = menuTextColor
+                            )
+                        }
+                        Text(
+                            text = "$transparencyPct%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = 1f - liveDraft.controlsAlpha.coerceIn(0.15f, 1.0f),
+                        onValueChange = { transparency ->
+                            val alpha = (1f - transparency).coerceIn(0.15f, 1.0f)
+                            val stepped = ((alpha * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f)
+                            updateDraft { it.copy(controlsAlpha = stepped) }
+                        },
+                        valueRange = 0f..0.85f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_controls_alpha_slider")
+                    )
+                }
+
+                // Control Size slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Control Button Size",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${(liveDraft.controlScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveDraft.controlScale.coerceIn(0.85f, 1.15f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
+                            updateDraft { it.copy(controlScale = stepped) }
+                        },
+                        valueRange = 0.85f..1.15f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_control_scale_slider")
+                    )
+                }
+
+                // Card Corner Radius slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Card Corner Radius",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${liveDraft.cardCornerRadiusDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveDraft.cardCornerRadiusDp.coerceIn(8f, 32f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(8f, 32f)
+                            updateDraft { it.copy(cardCornerRadiusDp = snapped) }
+                        },
+                        valueRange = 8f..32f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_card_radius_slider")
+                    )
+                }
+
+                // Element Spacing slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Element Spacing",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${liveDraft.elementSpacingDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveDraft.elementSpacingDp.coerceIn(4f, 22f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(4f, 22f)
+                            updateDraft { it.copy(elementSpacingDp = snapped) }
+                        },
+                        valueRange = 4f..22f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_spacing_slider")
+                    )
+                }
+
+                // Title Size Scale slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Title Size",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${(liveDraft.titleScale.coerceIn(0.85f, 1.25f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveDraft.titleScale.coerceIn(0.85f, 1.25f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
+                            updateDraft { it.copy(titleScale = stepped) }
+                        },
+                        valueRange = 0.85f..1.25f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_title_scale_slider")
+                    )
+                }
+
+                HorizontalDivider(color = menuDividerColor)
+
+                // Artwork Corner Radius slider
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Artwork Corner Radius",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = "${liveDraft.artCornerRadiusDp.roundToInt()} dp",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = liveDraft.artCornerRadiusDp.coerceIn(0f, 48f),
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(0f, 48f)
+                            updateDraft { it.copy(artCornerRadiusDp = snapped) }
+                        },
+                        valueRange = 0f..48f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_corner_radius_slider")
+                    )
+                }
+
+                Text(
+                    text = "Title Alignment",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = menuMutedTextColor
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingControlsAlignment.entries,
+                    selectedItem = liveDraft.titleAlignment,
+                    labelProvider = { it.label },
+                    onSelect = { ta -> updateDraft { it.copy(titleAlignment = ta) } },
+                    testTagProvider = { ta -> "np_menu_title_align_${ta.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
+                )
+
+                Text(
+                    text = "Seek Bar Style",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = menuMutedTextColor
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = NowPlayingSeekBarStyle.entries,
+                    selectedItem = liveDraft.seekBarStyle,
+                    labelProvider = { it.label },
+                    onSelect = { sb -> updateDraft { it.copy(seekBarStyle = sb) } },
+                    testTagProvider = { sb -> "np_menu_seek_style_${sb.name.lowercase()}" },
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor
+                )
+
+                HorizontalDivider(color = menuDividerColor)
+
+                Column(
+                    modifier = Modifier.onGloballyPositioned { sectionElementsY = it.positionInParent().y.roundToInt() },
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CustomizeSwitchRow(
+                        label = "Chunky Card Progress Bar",
+                        checked = liveDraft.cardStyleFullWidthSeekBar,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_card_seek_bar",
+                        onCheckedChange = { checked -> updateDraft { it.copy(cardStyleFullWidthSeekBar = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Album Name",
+                        checked = liveDraft.showAlbumName,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_album_name",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showAlbumName = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Format & Size Badge",
+                        checked = liveDraft.showTrackBadge,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_track_badge",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showTrackBadge = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Header Theme Toggle",
+                        checked = liveDraft.showHeaderThemeToggle,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_header_theme",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showHeaderThemeToggle = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Artwork Shadow",
+                        checked = liveDraft.showArtShadow,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_art_shadow",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showArtShadow = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Seek Timestamps",
+                        checked = liveDraft.showSeekTimes,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_seek_times",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showSeekTimes = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Lyrics Preview",
+                        checked = liveDraft.showLyricsPreview,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_lyrics_preview",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showLyricsPreview = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Bottom Action Dock",
+                        checked = liveDraft.showBottomDock,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_bottom_dock",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showBottomDock = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Ambient Glow",
+                        checked = liveDraft.showAmbientGlow,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_ambient_glow",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showAmbientGlow = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Remaining Time (-m:ss)",
+                        checked = liveDraft.showRemainingTime,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_remaining_time",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showRemainingTime = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Artist Name",
+                        checked = liveDraft.showArtistName,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_artist_name",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showArtistName = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Favorite Button",
+                        checked = liveDraft.showFavoriteButton,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_favorite_button",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showFavoriteButton = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Shuffle & Repeat",
+                        checked = liveDraft.showSecondaryControls,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_secondary_controls",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showSecondaryControls = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Show Accord Volume Slider",
+                        checked = liveDraft.showVolumeSlider,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_volume_slider",
+                        onCheckedChange = { checked -> updateDraft { it.copy(showVolumeSlider = checked) } }
+                    )
+                    CustomizeSwitchRow(
+                        label = "Play/Pause Artwork Zoom",
+                        checked = liveDraft.playPauseArtZoom,
+                        accentColor = menuAccentColor,
+                        onAccentColor = menuOnAccentColor,
+                        labelColor = menuTextColor,
+                        testTag = "np_toggle_art_zoom",
+                        onCheckedChange = { checked -> updateDraft { it.copy(playPauseArtZoom = checked) } }
+                    )
+                }
+            }
+        }
+    }
+
+    // Intercept Back press while live-editing so Accord's BackHandler doesn't collapse Now Playing first
+    BackHandler(enabled = showCustomizeSheet) {
+        if (peekFullScreen) {
+            peekFullScreen = false
+        } else {
+            cancelCustomizeEditor()
+        }
+    }
+    } // end outer Box
 
     if (showQueueSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2315,804 +3447,6 @@ fun NowPlayingOverlay(
                         }
                     }
                 }
-            }
-        }
-    }
-
-    if (showCustomizeSheet) {
-        val customizeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showCustomizeSheet = false },
-            sheetState = customizeSheetState,
-            containerColor = when {
-                isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
-                isExpressivePlusLook -> Color(0xFF18181C)
-                isExpressiveLook -> expMenuBg.copy(alpha = 1f)
-                else -> NowPlayingDockBackground
-            }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
-                    .testTag("now_playing_customize_sheet"),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Customize Art & Buttons",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = menuTextColor
-                    )
-                    TextButton(
-                        onClick = {
-                            liveArtScale = 1.0f
-                            onResetLayoutCustomization()
-                        },
-                        modifier = Modifier.testTag("customize_reset_button")
-                    ) {
-                        Text("Reset", color = menuAccentColor)
-                    }
-                }
-
-                // Player Look 2x2 selector inside Customize sheet as well
-                Text(
-                    text = "Player Look",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveLookSelectorGrid(
-                    selectedLook = nowPlayingLook,
-                    onSelect = onNowPlayingLookChange,
-                    testTagProvider = { look -> "np_customize_look_${look.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                Text(
-                    text = "Color Accent Palette",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingAccentMode.entries,
-                    selectedItem = nowPlayingAccentMode,
-                    labelProvider = { it.label },
-                    onSelect = onNowPlayingAccentModeChange,
-                    testTagProvider = { am -> "np_menu_accent_${am.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                HorizontalDivider(color = menuDividerColor)
-
-                // Album Art Size
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.ZoomOutMap,
-                                contentDescription = "Album art size",
-                                tint = menuMutedTextColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Album Art Size",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = menuTextColor
-                            )
-                        }
-                        Text(
-                            text = "${(liveArtScale * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Text(
-                        text = "Tip: Pinch the album artwork directly to resize",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = menuMutedTextColor
-                    )
-                    Slider(
-                        value = liveArtScale.coerceIn(0.55f, 1.50f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
-                            liveArtScale = stepped
-                            onAlbumArtScaleChange(stepped)
-                        },
-                        valueRange = 0.55f..1.50f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_art_size_slider")
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Album Art Horizontal Alignment",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = formatArtAlignLabel(albumArtHorizontalAlign, "Left", "Right"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = albumArtHorizontalAlign.coerceIn(-1f, 1f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
-                            onAlbumArtHorizontalAlignChange(stepped)
-                        },
-                        valueRange = -1f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_art_h_align_slider")
-                    )
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Album Art Vertical Alignment",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = formatArtAlignLabel(albumArtVerticalAlign, "Top", "Bottom"),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = albumArtVerticalAlign.coerceIn(-1f, 1f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
-                            onAlbumArtVerticalAlignChange(stepped)
-                        },
-                        valueRange = -1f..1f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_art_v_align_slider")
-                    )
-                }
-
-                HorizontalDivider(color = menuDividerColor)
-
-                Text(
-                    text = "Controls Position",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingControlsPlacement.entries,
-                    selectedItem = controlsPlacement,
-                    labelProvider = { it.label },
-                    onSelect = onControlsPlacementChange,
-                    testTagProvider = { p -> "np_menu_placement_${p.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                Text(
-                    text = "Horizontal Alignment",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingControlsAlignment.entries,
-                    selectedItem = controlsAlignment,
-                    labelProvider = { it.label },
-                    onSelect = onControlsAlignmentChange,
-                    testTagProvider = { a -> "np_menu_align_${a.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.SwapHoriz,
-                        contentDescription = null,
-                        tint = menuMutedTextColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Button Order",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = menuMutedTextColor
-                    )
-                }
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingButtonOrder.entries,
-                    selectedItem = buttonOrder,
-                    labelProvider = {
-                        when (it) {
-                            NowPlayingButtonOrder.PREV_PLAY_NEXT -> "Prev | Play | Next"
-                            NowPlayingButtonOrder.PLAY_PREV_NEXT -> "Play | Prev | Next"
-                            NowPlayingButtonOrder.NEXT_PLAY_PREV -> "Next | Play | Prev"
-                        }
-                    },
-                    onSelect = onButtonOrderChange,
-                    testTagProvider = { o -> "np_menu_order_${o.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                HorizontalDivider(color = menuDividerColor)
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lyrics,
-                        contentDescription = null,
-                        tint = menuMutedTextColor,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "Lyrics Preview Position",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = menuMutedTextColor
-                    )
-                }
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingLyricsPlacement.entries,
-                    selectedItem = lyricsPlacement,
-                    labelProvider = { it.label },
-                    onSelect = onLyricsPlacementChange,
-                    testTagProvider = { lp -> "np_menu_lyrics_placement_${lp.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                Text(
-                    text = "Lyrics Preview Alignment",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingControlsAlignment.entries,
-                    selectedItem = lyricsAlignment,
-                    labelProvider = { it.label },
-                    onSelect = onLyricsAlignmentChange,
-                    testTagProvider = { la -> "np_menu_lyrics_align_${la.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                HorizontalDivider(color = menuDividerColor)
-
-                val transparencyPct = ((1f - controlsAlpha.coerceIn(0.15f, 1.0f)) * 100f).roundToInt()
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Visibility,
-                                contentDescription = "Button transparency",
-                                tint = menuMutedTextColor,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Button Transparency",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = menuTextColor
-                            )
-                        }
-                        Text(
-                            text = "$transparencyPct%",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = 1f - controlsAlpha.coerceIn(0.15f, 1.0f),
-                        onValueChange = { transparency ->
-                            val alpha = (1f - transparency).coerceIn(0.15f, 1.0f)
-                            onControlsAlphaChange(((alpha * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f))
-                        },
-                        valueRange = 0f..0.85f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_controls_alpha_slider")
-                    )
-                }
-
-                // Control Size slider
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Control Button Size",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = "${(controlScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = controlScale.coerceIn(0.85f, 1.15f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
-                            onControlScaleChange(stepped)
-                        },
-                        valueRange = 0.85f..1.15f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_control_scale_slider")
-                    )
-                }
-
-                // Card Corner Radius slider
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Card Corner Radius",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = "${cardCornerRadiusDp.roundToInt()} dp",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = cardCornerRadiusDp.coerceIn(8f, 32f),
-                        onValueChange = { raw ->
-                            val snapped = (raw / 2f).roundToInt() * 2f
-                            onCardCornerRadiusDpChange(snapped.coerceIn(8f, 32f))
-                        },
-                        valueRange = 8f..32f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_card_radius_slider")
-                    )
-                }
-
-                // Element Spacing slider
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Element Spacing",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = "${elementSpacingDp.roundToInt()} dp",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = elementSpacingDp.coerceIn(4f, 22f),
-                        onValueChange = { raw ->
-                            val snapped = (raw / 2f).roundToInt() * 2f
-                            onElementSpacingDpChange(snapped.coerceIn(4f, 22f))
-                        },
-                        valueRange = 4f..22f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_spacing_slider")
-                    )
-                }
-
-                // Title Size Scale slider
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Title Size",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = "${(titleScale.coerceIn(0.85f, 1.25f) * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = titleScale.coerceIn(0.85f, 1.25f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
-                            onTitleScaleChange(stepped)
-                        },
-                        valueRange = 0.85f..1.25f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_title_scale_slider")
-                    )
-                }
-
-                HorizontalDivider(color = menuDividerColor)
-
-                // Artwork Corner Radius slider
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Artwork Corner Radius",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = "${artCornerRadiusDp.roundToInt()} dp",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = artCornerRadiusDp.coerceIn(0f, 48f),
-                        onValueChange = { raw ->
-                            val snapped = (raw / 2f).roundToInt() * 2f
-                            onArtCornerRadiusDpChange(snapped.coerceIn(0f, 48f))
-                        },
-                        valueRange = 0f..48f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_corner_radius_slider")
-                    )
-                }
-
-                Text(
-                    text = "Title Alignment",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingControlsAlignment.entries,
-                    selectedItem = titleAlignment,
-                    labelProvider = { it.label },
-                    onSelect = onTitleAlignmentChange,
-                    testTagProvider = { ta -> "np_menu_title_align_${ta.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                Text(
-                    text = "Seek Bar Style",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingSeekBarStyle.entries,
-                    selectedItem = seekBarStyle,
-                    labelProvider = { it.label },
-                    onSelect = onSeekBarStyleChange,
-                    testTagProvider = { sb -> "np_menu_seek_style_${sb.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                HorizontalDivider(color = menuDividerColor)
-
-                // Toggle switches for every Now Playing element
-                CustomizeSwitchRow(
-                    label = "Chunky Card Progress Bar",
-                    checked = cardStyleFullWidthSeekBar,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_card_seek_bar",
-                    onCheckedChange = onCardStyleFullWidthSeekBarChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Album Name",
-                    checked = showAlbumName,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_album_name",
-                    onCheckedChange = onShowAlbumNameChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Format & Size Badge",
-                    checked = showTrackBadge,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_track_badge",
-                    onCheckedChange = onShowTrackBadgeChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Header Theme Toggle",
-                    checked = showHeaderThemeToggle,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_header_theme",
-                    onCheckedChange = onShowHeaderThemeToggleChange
-                )
-                CustomizeSwitchRow(
-                    label = "Artwork Shadow",
-                    checked = showArtShadow,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_art_shadow",
-                    onCheckedChange = onShowArtShadowChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Seek Timestamps",
-                    checked = showSeekTimes,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_seek_times",
-                    onCheckedChange = onShowSeekTimesChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Lyrics Preview",
-                    checked = showLyricsPreview,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_lyrics_preview",
-                    onCheckedChange = onShowLyricsPreviewChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Bottom Action Dock",
-                    checked = showBottomDock,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_bottom_dock",
-                    onCheckedChange = onShowBottomDockChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Ambient Glow",
-                    checked = showAmbientGlow,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_ambient_glow",
-                    onCheckedChange = onShowAmbientGlowChange
-                )
-
-                HorizontalDivider(color = menuDividerColor)
-
-                Text(
-                    text = "Backdrop Style",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingBackdropStyle.entries,
-                    selectedItem = backdropStyle,
-                    labelProvider = { it.label },
-                    onSelect = onBackdropStyleChange,
-                    testTagProvider = { bs -> "np_menu_backdrop_${bs.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                Text(
-                    text = "Play Button Shape",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = menuMutedTextColor
-                )
-                ExpressiveConnectedButtonGroup(
-                    items = NowPlayingPlayButtonShape.entries,
-                    selectedItem = playButtonShape,
-                    labelProvider = { it.label },
-                    onSelect = onPlayButtonShapeChange,
-                    testTagProvider = { ps -> "np_menu_play_shape_${ps.name.lowercase()}" },
-                    selectedContainerColor = menuAccentColor,
-                    selectedContentColor = menuOnAccentColor,
-                    unselectedContainerColor = menuUnselectedBg,
-                    unselectedContentColor = menuTextColor
-                )
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Lyrics Text Size",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = menuTextColor
-                        )
-                        Text(
-                            text = "${(lyricsTextScale.coerceIn(0.85f, 1.35f) * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = menuAccentColor
-                        )
-                    }
-                    Slider(
-                        value = lyricsTextScale.coerceIn(0.85f, 1.35f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.35f)
-                            onLyricsTextScaleChange(stepped)
-                        },
-                        valueRange = 0.85f..1.35f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = menuAccentColor,
-                            activeTrackColor = menuAccentColor,
-                            inactiveTrackColor = menuUnselectedBg
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_lyrics_scale_slider")
-                    )
-                }
-
-                CustomizeSwitchRow(
-                    label = "Show Remaining Time (-m:ss)",
-                    checked = showRemainingTime,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_remaining_time",
-                    onCheckedChange = onShowRemainingTimeChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Artist Name",
-                    checked = showArtistName,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_artist_name",
-                    onCheckedChange = onShowArtistNameChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Favorite Button",
-                    checked = showFavoriteButton,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_favorite_button",
-                    onCheckedChange = onShowFavoriteButtonChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Shuffle & Repeat",
-                    checked = showSecondaryControls,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_secondary_controls",
-                    onCheckedChange = onShowSecondaryControlsChange
-                )
-                CustomizeSwitchRow(
-                    label = "Show Accord Volume Slider",
-                    checked = showVolumeSlider,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_volume_slider",
-                    onCheckedChange = onShowVolumeSliderChange
-                )
-                CustomizeSwitchRow(
-                    label = "Play/Pause Artwork Zoom",
-                    checked = playPauseArtZoom,
-                    accentColor = menuAccentColor,
-                    onAccentColor = menuOnAccentColor,
-                    labelColor = menuTextColor,
-                    testTag = "np_toggle_art_zoom",
-                    onCheckedChange = onPlayPauseArtZoomChange
-                )
             }
         }
     }

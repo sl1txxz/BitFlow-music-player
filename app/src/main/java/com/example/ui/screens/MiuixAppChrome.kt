@@ -375,9 +375,7 @@ internal fun MiuixMiniPlayerBar(
                 animatedVisibilityScope = animatedVisibilityScope,
                 enter = fadeIn(ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion)),
                 exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)),
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(cardShape)
             )
         }
@@ -390,9 +388,7 @@ internal fun MiuixMiniPlayerBar(
             Modifier.sharedElement(
                 sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(10.dp))
             )
         }

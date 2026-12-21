@@ -52,6 +52,7 @@ import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import androidx.compose.foundation.BorderStroke
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.ContextualSelectionTopBarHost
 import com.example.ui.components.SongListItem
 import com.example.ui.theme.LocalIsMiuixUi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -98,12 +99,14 @@ fun SearchScreen(
             .fillMaxSize()
             .testTag("search_screen")
     ) {
-        Text(
-            text = "Search",
-            style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
-        )
+        ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
+            Text(
+                text = "Search",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+            )
+        }
 
         val isMiuix = LocalIsMiuixUi.current
         Surface(

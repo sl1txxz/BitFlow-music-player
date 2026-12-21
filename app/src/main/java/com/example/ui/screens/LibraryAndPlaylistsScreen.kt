@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lyrics
@@ -123,6 +124,7 @@ import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.ContextualSelectionTopBarHost
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.LocalCustomBackgroundConfig
@@ -207,54 +209,56 @@ fun LibraryScreen(
             )
             .testTag("library_screen")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Library",
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = {
-                        if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
-                    },
-                    enabled = !uiState.isSyncing,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("library_sync_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = "Sync device music",
-                        tint = MaterialTheme.colorScheme.primary
+        ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Library",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("library_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Settings",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
+                        },
+                        enabled = !uiState.isSyncing,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_sync_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = "Sync device music",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -660,30 +664,32 @@ fun CollectionSongsDetailScreen(
     var showRenameDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (canModifyPlaylist && onRenamePlaylist != null) {
-                IconButton(onClick = { showRenameDialog = true }) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Rename playlist")
+        ContextualSelectionTopBarHost(scopeSongs = songs) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
-            }
-            if (canModifyPlaylist && onDeletePlaylist != null) {
-                IconButton(onClick = onDeletePlaylist) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist")
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (canModifyPlaylist && onRenamePlaylist != null) {
+                    IconButton(onClick = { showRenameDialog = true }) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Rename playlist")
+                    }
+                }
+                if (canModifyPlaylist && onDeletePlaylist != null) {
+                    IconButton(onClick = onDeletePlaylist) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete playlist")
+                    }
                 }
             }
         }
@@ -872,7 +878,8 @@ fun EchoXSettingsSheet(
     onPinHomeWidget: () -> Unit = {},
     onPinControlsWidget: () -> Unit = {},
     onPinLyricsWidget: () -> Unit = {},
-    onMiuixUiEnabledChange: (Boolean) -> Unit = {}
+    onMiuixUiEnabledChange: (Boolean) -> Unit = {},
+    onOpenEqualizer: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
@@ -997,6 +1004,42 @@ fun EchoXSettingsSheet(
                     unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                     unselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
+
+                // Quick action: 12-Band Equalizer
+                Surface(
+                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    onClick = onOpenEqualizer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_open_eq_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Equalizer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "12-Band Equalizer",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = if (uiState.eqEnabled) uiState.eqPreset else "Bypassed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f)
+                            )
+                        }
+                    }
+                }
 
                 // Separate Miuix UI (HyperOS) toggle with pre-activation warning confirmation
                 Surface(

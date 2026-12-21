@@ -316,9 +316,7 @@ fun MiuixAccordNowPlayingOverlay(
                 animatedVisibilityScope = animatedVisibilityScope,
                 enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
                 exit = fadeOut(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)),
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(16.dp))
             )
         }
@@ -331,9 +329,7 @@ fun MiuixAccordNowPlayingOverlay(
             Modifier.sharedElement(
                 sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                },
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion),
                 clipInOverlayDuringTransition = OverlayClip(RoundedCornerShape(14.dp))
             )
         }

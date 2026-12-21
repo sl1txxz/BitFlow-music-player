@@ -15,6 +15,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.lyrics.LyricsSource
 import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
+import com.example.player.EqualizerSpec
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
@@ -138,7 +139,13 @@ data class UserPreferences(
     val playPauseArtZoom: Boolean = true,
     val albumArtHorizontalAlign: Float = 0f,
     val albumArtVerticalAlign: Float = 0f,
-    val customHeaderGifUri: String? = null
+    val customHeaderGifUri: String? = null,
+    val eqEnabled: Boolean = false,
+    val eqBandsDb: List<Float> = EqualizerSpec.FLAT_BANDS,
+    val eqPreset: String = "Flat",
+    val eqPreampDb: Float = 0f,
+    val lyricsOffsetsMs: Map<Long, Long> = emptyMap(),
+    val lyricsRomanizationEnabled: Boolean = false
 )
 
 object SettingsBackupCodec {
@@ -206,6 +213,14 @@ object SettingsBackupCodec {
             put("albumArtVerticalAlign", prefs.albumArtVerticalAlign.toDouble())
             if (!prefs.customHeaderGifUri.isNullOrBlank()) {
                 put("customHeaderGifUri", prefs.customHeaderGifUri)
+            }
+            put("eqEnabled", prefs.eqEnabled)
+            put("eqBands", EqualizerSpec.encodeBands(prefs.eqBandsDb))
+            put("eqPreset", prefs.eqPreset)
+            put("eqPreampDb", prefs.eqPreampDb.toDouble())
+            put("lyricsRomanizationEnabled", prefs.lyricsRomanizationEnabled)
+            if (prefs.lyricsOffsetsMs.isNotEmpty()) {
+                put("lyricsOffsets", encodeLyricsOffsets(prefs.lyricsOffsetsMs))
             }
         }.toString(2)
     }
@@ -293,8 +308,38 @@ object SettingsBackupCodec {
             playPauseArtZoom = obj.optBoolean("playPauseArtZoom", true),
             albumArtHorizontalAlign = obj.optDouble("albumArtHorizontalAlign", 0.0).toFloat().coerceIn(-1f, 1f),
             albumArtVerticalAlign = obj.optDouble("albumArtVerticalAlign", 0.0).toFloat().coerceIn(-1f, 1f),
-            customHeaderGifUri = obj.optString("customHeaderGifUri").takeIf { it.isNotBlank() }
+            customHeaderGifUri = obj.optString("customHeaderGifUri").takeIf { it.isNotBlank() },
+            eqEnabled = obj.optBoolean("eqEnabled", false),
+            eqBandsDb = EqualizerSpec.decodeBands(obj.optString("eqBands")),
+            eqPreset = obj.optString("eqPreset", "Flat").ifBlank { "Flat" },
+            eqPreampDb = obj.optDouble("eqPreampDb", 0.0).toFloat().coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB),
+            lyricsOffsetsMs = decodeLyricsOffsets(obj.optString("lyricsOffsets")),
+            lyricsRomanizationEnabled = obj.optBoolean("lyricsRomanizationEnabled", false)
         )
+    }
+
+    internal fun encodeLyricsOffsets(offsets: Map<Long, Long>): String {
+        val obj = JSONObject()
+        offsets.forEach { (id, ms) ->
+            if (ms != 0L) obj.put(id.toString(), ms.coerceIn(-15_000L, 15_000L))
+        }
+        return obj.toString()
+    }
+
+    internal fun decodeLyricsOffsets(raw: String?): Map<Long, Long> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = mutableMapOf<Long, Long>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val songId = key.toLongOrNull() ?: continue
+                val offset = obj.optLong(key, 0L).coerceIn(-15_000L, 15_000L)
+                if (offset != 0L) result[songId] = offset
+            }
+            result.toMap()
+        }.getOrDefault(emptyMap())
     }
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, default: T): T {
@@ -365,6 +410,12 @@ class UserPreferencesRepository(private val context: Context) {
         val ALBUM_ART_HORIZONTAL_ALIGN = floatPreferencesKey("album_art_horizontal_align")
         val ALBUM_ART_VERTICAL_ALIGN = floatPreferencesKey("album_art_vertical_align")
         val CUSTOM_HEADER_GIF_URI = stringPreferencesKey("custom_header_gif_uri")
+        val EQ_ENABLED = booleanPreferencesKey("eq_enabled")
+        val EQ_BANDS = stringPreferencesKey("eq_bands")
+        val EQ_PRESET = stringPreferencesKey("eq_preset")
+        val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
+        val LYRICS_OFFSETS_JSON = stringPreferencesKey("lyrics_offsets_json")
+        val LYRICS_ROMANIZATION_ENABLED = booleanPreferencesKey("lyrics_romanization_enabled")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -444,6 +495,69 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setCustomHeaderGifUri(uri: String?) = edit {
         if (uri.isNullOrBlank()) it.remove(Keys.CUSTOM_HEADER_GIF_URI) else it[Keys.CUSTOM_HEADER_GIF_URI] = uri
     }
+    suspend fun setEqEnabled(value: Boolean) = edit { it[Keys.EQ_ENABLED] = value }
+    suspend fun setEqBands(bands: List<Float>, presetName: String = "Custom") = edit {
+        it[Keys.EQ_BANDS] = EqualizerSpec.encodeBands(bands)
+        it[Keys.EQ_PRESET] = presetName
+    }
+    suspend fun setEqPreset(preset: EqualizerSpec.Preset) = edit {
+        it[Keys.EQ_BANDS] = EqualizerSpec.encodeBands(preset.bandsDb)
+        it[Keys.EQ_PRESET] = preset.name
+        it[Keys.EQ_PREAMP_DB] = preset.preampDb.coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB)
+    }
+    suspend fun setEqPreampDb(value: Float) = edit {
+        it[Keys.EQ_PREAMP_DB] = value.coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB)
+    }
+    suspend fun setLyricsOffsetForSong(songId: Long, offsetMs: Long) = edit { prefs ->
+        val current = SettingsBackupCodec.decodeLyricsOffsets(prefs[Keys.LYRICS_OFFSETS_JSON]).toMutableMap()
+        val clamped = offsetMs.coerceIn(-15_000L, 15_000L)
+        if (clamped == 0L) current.remove(songId) else current[songId] = clamped
+        prefs[Keys.LYRICS_OFFSETS_JSON] = SettingsBackupCodec.encodeLyricsOffsets(current)
+    }
+    suspend fun setLyricsRomanizationEnabled(value: Boolean) = edit {
+        it[Keys.LYRICS_ROMANIZATION_ENABLED] = value
+    }
+
+    suspend fun applyNowPlayingCustomization(draft: com.example.ui.screens.NowPlayingCustomizationDraft) {
+        edit { prefs ->
+            prefs[Keys.NOW_PLAYING_LOOK] = draft.nowPlayingLook.name
+            prefs[Keys.ALBUM_ART_SCALE] = draft.albumArtScale.coerceIn(0.55f, 1.50f)
+            prefs[Keys.ALBUM_ART_HORIZONTAL_ALIGN] = draft.albumArtHorizontalAlign.coerceIn(-1f, 1f)
+            prefs[Keys.ALBUM_ART_VERTICAL_ALIGN] = draft.albumArtVerticalAlign.coerceIn(-1f, 1f)
+            prefs[Keys.CONTROLS_PLACEMENT] = draft.controlsPlacement.name
+            prefs[Keys.CONTROLS_ALIGNMENT] = draft.controlsAlignment.name
+            prefs[Keys.BUTTON_ORDER] = draft.buttonOrder.name
+            prefs[Keys.CONTROLS_ALPHA] = draft.controlsAlpha.coerceIn(0.15f, 1.0f)
+            prefs[Keys.LYRICS_PLACEMENT] = draft.lyricsPlacement.name
+            prefs[Keys.LYRICS_ALIGNMENT] = draft.lyricsAlignment.name
+            prefs[Keys.ART_CORNER_RADIUS_DP] = draft.artCornerRadiusDp.coerceIn(0f, 48f)
+            prefs[Keys.SHOW_ART_SHADOW] = draft.showArtShadow
+            prefs[Keys.TITLE_ALIGNMENT] = draft.titleAlignment.name
+            prefs[Keys.SHOW_LYRICS_PREVIEW] = draft.showLyricsPreview
+            prefs[Keys.SHOW_BOTTOM_DOCK] = draft.showBottomDock
+            prefs[Keys.SHOW_SEEK_TIMES] = draft.showSeekTimes
+            prefs[Keys.SHOW_AMBIENT_GLOW] = draft.showAmbientGlow
+            prefs[Keys.SEEK_BAR_STYLE] = draft.seekBarStyle.name
+            prefs[Keys.CONTROL_SCALE] = draft.controlScale.coerceIn(0.85f, 1.15f)
+            prefs[Keys.CARD_CORNER_RADIUS_DP] = draft.cardCornerRadiusDp.coerceIn(8f, 32f)
+            prefs[Keys.ELEMENT_SPACING_DP] = draft.elementSpacingDp.coerceIn(4f, 22f)
+            prefs[Keys.TITLE_SCALE] = draft.titleScale.coerceIn(0.85f, 1.25f)
+            prefs[Keys.SHOW_ALBUM_NAME] = draft.showAlbumName
+            prefs[Keys.SHOW_TRACK_BADGE] = draft.showTrackBadge
+            prefs[Keys.SHOW_HEADER_THEME_TOGGLE] = draft.showHeaderThemeToggle
+            prefs[Keys.NOW_PLAYING_ACCENT_MODE] = draft.nowPlayingAccentMode.name
+            prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = draft.cardStyleFullWidthSeekBar
+            prefs[Keys.SHOW_REMAINING_TIME] = draft.showRemainingTime
+            prefs[Keys.PLAY_BUTTON_SHAPE] = draft.playButtonShape.name
+            prefs[Keys.BACKDROP_STYLE] = draft.backdropStyle.name
+            prefs[Keys.SHOW_ARTIST_NAME] = draft.showArtistName
+            prefs[Keys.SHOW_FAVORITE_BUTTON] = draft.showFavoriteButton
+            prefs[Keys.SHOW_SECONDARY_CONTROLS] = draft.showSecondaryControls
+            prefs[Keys.SHOW_VOLUME_SLIDER] = draft.showVolumeSlider
+            prefs[Keys.LYRICS_TEXT_SCALE] = draft.lyricsTextScale.coerceIn(0.85f, 1.35f)
+            prefs[Keys.PLAY_PAUSE_ART_ZOOM] = draft.playPauseArtZoom
+        }
+    }
 
     suspend fun restorePreferences(snapshot: UserPreferences) {
         edit { prefs ->
@@ -508,6 +622,12 @@ class UserPreferencesRepository(private val context: Context) {
             } else {
                 prefs[Keys.CUSTOM_HEADER_GIF_URI] = snapshot.customHeaderGifUri
             }
+            prefs[Keys.EQ_ENABLED] = snapshot.eqEnabled
+            prefs[Keys.EQ_BANDS] = EqualizerSpec.encodeBands(snapshot.eqBandsDb)
+            prefs[Keys.EQ_PRESET] = snapshot.eqPreset
+            prefs[Keys.EQ_PREAMP_DB] = snapshot.eqPreampDb.coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB)
+            prefs[Keys.LYRICS_OFFSETS_JSON] = SettingsBackupCodec.encodeLyricsOffsets(snapshot.lyricsOffsetsMs)
+            prefs[Keys.LYRICS_ROMANIZATION_ENABLED] = snapshot.lyricsRomanizationEnabled
         }
     }
 
@@ -596,7 +716,13 @@ class UserPreferencesRepository(private val context: Context) {
             playPauseArtZoom = prefs[Keys.PLAY_PAUSE_ART_ZOOM] ?: true,
             albumArtHorizontalAlign = (prefs[Keys.ALBUM_ART_HORIZONTAL_ALIGN] ?: 0f).coerceIn(-1f, 1f),
             albumArtVerticalAlign = (prefs[Keys.ALBUM_ART_VERTICAL_ALIGN] ?: 0f).coerceIn(-1f, 1f),
-            customHeaderGifUri = prefs[Keys.CUSTOM_HEADER_GIF_URI]
+            customHeaderGifUri = prefs[Keys.CUSTOM_HEADER_GIF_URI],
+            eqEnabled = prefs[Keys.EQ_ENABLED] ?: false,
+            eqBandsDb = EqualizerSpec.decodeBands(prefs[Keys.EQ_BANDS]),
+            eqPreset = prefs[Keys.EQ_PRESET]?.ifBlank { "Flat" } ?: "Flat",
+            eqPreampDb = (prefs[Keys.EQ_PREAMP_DB] ?: 0f).coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB),
+            lyricsOffsetsMs = SettingsBackupCodec.decodeLyricsOffsets(prefs[Keys.LYRICS_OFFSETS_JSON]),
+            lyricsRomanizationEnabled = prefs[Keys.LYRICS_ROMANIZATION_ENABLED] ?: false
         )
     }
 

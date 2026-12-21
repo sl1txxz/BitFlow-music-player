@@ -1,8 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +47,7 @@ import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicatorDefaults
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +78,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -538,8 +545,55 @@ class SongSelectionState {
     }
 }
 
+data class SongSelectionActions(
+    val onAddToPlaylist: (List<SongEntity>) -> Unit,
+    val onShare: (List<SongEntity>) -> Unit,
+    val onDeleteFromDevice: (List<SongEntity>) -> Unit,
+    val defaultSelectAllSongs: List<SongEntity>
+)
+
 val LocalSongSelectionState = staticCompositionLocalOf<SongSelectionState?> { null }
 val LocalSongSelectionScopeList = staticCompositionLocalOf<List<SongEntity>> { emptyList() }
+val LocalSongSelectionActions = staticCompositionLocalOf<SongSelectionActions?> { null }
+
+@Composable
+fun ContextualSelectionTopBarHost(
+    scopeSongs: List<SongEntity>? = null,
+    modifier: Modifier = Modifier,
+    normalContent: @Composable () -> Unit
+) {
+    val selectionState = LocalSongSelectionState.current
+    val selectionActions = LocalSongSelectionActions.current
+    val reducedMotion = rememberReducedMotion()
+    val showSelectionBar = selectionState?.isActive == true && selectionActions != null
+
+    AnimatedContent(
+        targetState = showSelectionBar,
+        transitionSpec = {
+            fadeIn(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)) togetherWith
+                fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion))
+        },
+        modifier = modifier.fillMaxWidth(),
+        label = "contextualTopBarSwap"
+    ) { isSelection ->
+        if (isSelection && selectionState != null && selectionActions != null) {
+            SongSelectionBar(
+                selectedCount = selectionState.count,
+                onClose = { selectionState.clear() },
+                onAddToPlaylist = { selectionActions.onAddToPlaylist(selectionState.selectedList) },
+                onShare = { selectionActions.onShare(selectionState.selectedList) },
+                onDeleteFromDevice = { selectionActions.onDeleteFromDevice(selectionState.selectedList) },
+                onSelectAll = {
+                    val target = scopeSongs?.takeIf { it.isNotEmpty() }
+                        ?: selectionActions.defaultSelectAllSongs
+                    selectionState.selectAll(target)
+                }
+            )
+        } else {
+            normalContent()
+        }
+    }
+}
 
 @Composable
 fun SongSelectionBar(
@@ -556,26 +610,25 @@ fun SongSelectionBar(
     val barColor = if (isDark) Color(0xFF1F1B1C) else MaterialTheme.colorScheme.surfaceContainerHigh
     val menuColor = if (isDark) Color(0xFF211C1D) else MaterialTheme.colorScheme.surfaceContainerHighest
     val menuTextColor = if (isDark) Color(0xFFEDE8E8) else MaterialTheme.colorScheme.onSurface
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RectangleShape,
         color = barColor,
-        tonalElevation = 6.dp,
-        shadowElevation = 8.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant
-        ),
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("song_selection_bar")
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             IconButton(
                 onClick = onClose,
                 modifier = Modifier
@@ -681,6 +734,8 @@ fun SongSelectionBar(
                     )
                 }
             }
+            }
+            HorizontalDivider(color = dividerColor)
         }
     }
 }

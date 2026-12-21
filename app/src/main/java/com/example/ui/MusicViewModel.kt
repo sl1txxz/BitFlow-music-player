@@ -31,6 +31,7 @@ import com.example.ui.components.persistCustomBackgroundImage
 import com.example.ui.components.persistCustomHeaderGif
 import com.example.data.preferences.UserPreferences
 import com.example.player.BackgroundPlaybackHelper
+import com.example.player.EqualizerSpec
 import com.example.player.PlaybackProgress
 import com.example.player.PlaybackUiState
 import com.example.ui.theme.AnimationIntensity
@@ -130,7 +131,13 @@ data class MusicLibraryUiState(
     val playPauseArtZoom: Boolean = true,
     val albumArtHorizontalAlign: Float = 0f,
     val albumArtVerticalAlign: Float = 0f,
-    val customHeaderGifUri: String? = null
+    val customHeaderGifUri: String? = null,
+    val eqEnabled: Boolean = false,
+    val eqBandsDb: List<Float> = EqualizerSpec.FLAT_BANDS,
+    val eqPreset: String = "Flat",
+    val eqPreampDb: Float = 0f,
+    val lyricsOffsetsMs: Map<Long, Long> = emptyMap(),
+    val lyricsRomanizationEnabled: Boolean = false
 )
 
 data class LyricsUiState(
@@ -279,7 +286,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             playPauseArtZoom = inter.prefs.playPauseArtZoom,
             albumArtHorizontalAlign = inter.prefs.albumArtHorizontalAlign,
             albumArtVerticalAlign = inter.prefs.albumArtVerticalAlign,
-            customHeaderGifUri = inter.prefs.customHeaderGifUri
+            customHeaderGifUri = inter.prefs.customHeaderGifUri,
+            eqEnabled = inter.prefs.eqEnabled,
+            eqBandsDb = inter.prefs.eqBandsDb,
+            eqPreset = inter.prefs.eqPreset,
+            eqPreampDb = inter.prefs.eqPreampDb,
+            lyricsOffsetsMs = inter.prefs.lyricsOffsetsMs,
+            lyricsRomanizationEnabled = inter.prefs.lyricsRomanizationEnabled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -293,6 +306,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         playbackController.connect()
+        viewModelScope.launch(Dispatchers.IO) {
+            app.database.musicDao().deleteSongById(-1001L)
+        }
         data class PlaybackPrefSnapshot(
             val shuffleEnabled: Boolean,
             val repeatMode: RepeatMode,
@@ -1105,6 +1121,54 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setEqEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setEqEnabled(enabled) }
+    }
+
+    fun setEqBandDb(index: Int, valueDb: Float) {
+        if (index !in 0 until EqualizerSpec.BAND_COUNT) return
+        viewModelScope.launch {
+            val current = uiState.value.eqBandsDb.toMutableList()
+            val normalized = if (current.size == EqualizerSpec.BAND_COUNT) current else EqualizerSpec.FLAT_BANDS.toMutableList()
+            normalized[index] = valueDb.coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB)
+            prefsRepository.setEqBands(normalized, presetName = "Custom")
+        }
+    }
+
+    fun selectEqPreset(preset: EqualizerSpec.Preset) {
+        viewModelScope.launch {
+            prefsRepository.setEqEnabled(true)
+            prefsRepository.setEqPreset(preset)
+        }
+    }
+
+    fun setEqPreampDb(preampDb: Float) {
+        viewModelScope.launch { prefsRepository.setEqPreampDb(preampDb) }
+    }
+
+    fun resetEqualizer() {
+        viewModelScope.launch {
+            prefsRepository.setEqPreset(EqualizerSpec.PRESETS.first())
+        }
+    }
+
+    fun adjustLyricsOffset(songId: Long, deltaMs: Long) {
+        viewModelScope.launch {
+            val current = uiState.value.lyricsOffsetsMs[songId] ?: 0L
+            prefsRepository.setLyricsOffsetForSong(songId, (current + deltaMs).coerceIn(-15_000L, 15_000L))
+        }
+    }
+
+    fun resetLyricsOffset(songId: Long) {
+        viewModelScope.launch {
+            prefsRepository.setLyricsOffsetForSong(songId, 0L)
+        }
+    }
+
+    fun setLyricsRomanizationEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setLyricsRomanizationEnabled(enabled) }
+    }
+
     fun resetNowPlayingCustomization() {
         viewModelScope.launch {
             prefsRepository.setAlbumArtScale(1.0f)
@@ -1142,6 +1206,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             prefsRepository.setShowVolumeSlider(true)
             prefsRepository.setLyricsTextScale(1.0f)
             prefsRepository.setPlayPauseArtZoom(true)
+        }
+    }
+
+    fun applyNowPlayingCustomization(draft: com.example.ui.screens.NowPlayingCustomizationDraft) {
+        viewModelScope.launch {
+            prefsRepository.applyNowPlayingCustomization(draft)
         }
     }
 

@@ -176,9 +176,7 @@ internal fun ExpressivePlusNowPlayingContent(
             Modifier.sharedElement(
                 sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = BoundsTransform { _, _ ->
-                    ExpressiveMotion.expressiveExpandSpring(reducedMotion)
-                }
+                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion)
             )
         }
     } else {

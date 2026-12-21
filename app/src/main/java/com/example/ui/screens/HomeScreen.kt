@@ -1,11 +1,14 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -99,7 +102,10 @@ import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.LocalSongLaunchOriginRecorder
+import com.example.ui.components.LocalSongSelectionActions
+import com.example.ui.components.LocalSongSelectionState
 import com.example.ui.components.SongListItem
+import com.example.ui.components.SongSelectionBar
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansRoundedWideFontFamily
 import com.example.ui.theme.LocalEchoXExtendedColors
@@ -156,37 +162,63 @@ fun HomeScreen(
     val visibleTracks = remember(uiState.songs, uiState.searchQuery) {
         if (uiState.searchQuery.isBlank()) uiState.songs.take(25) else uiState.songs
     }
+    val selectionState = LocalSongSelectionState.current
+    val selectionActions = LocalSongSelectionActions.current
+    val isSelectionActive = selectionState?.isActive == true && selectionActions != null
 
-    PullToRefreshBox(
-        isRefreshing = uiState.isSyncing,
-        onRefresh = {
-            if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
-        },
-        state = pullState,
-        indicator = {
-            PullToRefreshDefaults.LoadingIndicator(
-                state = pullState,
-                isRefreshing = uiState.isSyncing,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .testTag("pull_to_refresh_loading_indicator")
-            )
-        },
-        modifier = Modifier.fillMaxSize()
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("home_screen"),
-            contentPadding = PaddingValues(
-                start = 14.dp,
-                end = 14.dp,
-                top = 10.dp,
-                bottom = bottomContentPadding + 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+    Column(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = isSelectionActive,
+            enter = expandVertically(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)) +
+                fadeIn(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)),
+            exit = shrinkVertically(ExpressiveMotion.snappyTween(130, reducedMotion = reducedMotion)) +
+                fadeOut(ExpressiveMotion.snappyTween(120, reducedMotion = reducedMotion))
         ) {
-            item(key = "home_header") {
+            if (selectionState != null && selectionActions != null) {
+                SongSelectionBar(
+                    selectedCount = selectionState.count,
+                    onClose = { selectionState.clear() },
+                    onAddToPlaylist = { selectionActions.onAddToPlaylist(selectionState.selectedList) },
+                    onShare = { selectionActions.onShare(selectionState.selectedList) },
+                    onDeleteFromDevice = { selectionActions.onDeleteFromDevice(selectionState.selectedList) },
+                    onSelectAll = { selectionState.selectAll(uiState.songs) }
+                )
+            }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = uiState.isSyncing,
+            onRefresh = {
+                if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
+            },
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullState,
+                    isRefreshing = uiState.isSyncing,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .testTag("pull_to_refresh_loading_indicator")
+                )
+            },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("home_screen"),
+                contentPadding = PaddingValues(
+                    start = 14.dp,
+                    end = 14.dp,
+                    top = 10.dp,
+                    bottom = bottomContentPadding + 16.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!isSelectionActive) {
+                item(key = "home_header") {
                 val greeting = remember {
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
                     when (hour) {
@@ -305,6 +337,7 @@ fun HomeScreen(
                     }
                 }
             }
+                }
 
             item(key = "home_quotes_under_echox") {
                 HomeEntranceReveal(
@@ -807,6 +840,7 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
     }
 }
