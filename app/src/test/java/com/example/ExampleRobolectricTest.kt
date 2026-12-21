@@ -1782,9 +1782,9 @@ class ExampleRobolectricTest {
                         artist = song.artist,
                         plainLyrics = "Past lyric line\nCurrent lyric line\nUpcoming lyric line",
                         syncedLines = listOf(
-                            SyncedLyricLine(5_000L, "Past lyric line"),
-                            SyncedLyricLine(14_000L, "Current lyric line"),
-                            SyncedLyricLine(25_000L, "Upcoming lyric line")
+                            SyncedLyricLine(5_000L, "Past lyric line", isInterlude = false),
+                            SyncedLyricLine(14_000L, "Current lyric line", isInterlude = false),
+                            SyncedLyricLine(25_000L, "Upcoming lyric line", isInterlude = false)
                         ),
                         sourceName = "LRCLIB"
                     ),

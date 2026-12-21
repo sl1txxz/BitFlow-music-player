@@ -36,7 +36,10 @@ data class SyncedLyricWord(
 data class SyncedLyricLine(
     val timeMs: Long,
     val text: String,
-    val words: List<SyncedLyricWord> = emptyList()
+    val words: List<SyncedLyricWord> = emptyList(),
+    val isInterlude: Boolean = false,
+    val isBackground: Boolean = false,
+    val isSecondVoice: Boolean = false
 )
 
 data class LyricsContent(
