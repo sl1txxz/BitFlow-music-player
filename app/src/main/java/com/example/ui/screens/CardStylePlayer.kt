@@ -488,7 +488,9 @@ internal fun CardStyleNowPlayingContent(
     showFavoriteButton: Boolean = true,
     showSecondaryControls: Boolean = true,
     lyricsTextScale: Float = 1.0f,
-    playPauseArtZoom: Boolean = true
+    playPauseArtZoom: Boolean = true,
+    albumArtHorizontalAlign: Float = 0f,
+    albumArtVerticalAlign: Float = 0f
 ) {
     val reducedMotion = rememberReducedMotion()
     val echoXHaptics = LocalEchoXHaptics.current
@@ -677,24 +679,39 @@ internal fun CardStyleNowPlayingContent(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
+                    val safeHAlign = albumArtHorizontalAlign.coerceIn(-1f, 1f)
+                    val safeVAlign = albumArtVerticalAlign.coerceIn(-1f, 1f)
                     val minArtW = 64.dp.coerceAtMost(maxWidth)
                     val minArtH = 64.dp.coerceAtMost(maxHeight)
-                    val artFraction = (0.50f + 0.385f * normalizedArtScale).coerceIn(0.55f, 1.0f)
-                    val targetArtW = (maxWidth * artFraction).coerceIn(
+                    val desiredFraction = if (normalizedArtScale <= 1.0f) {
+                        (0.50f + 0.385f * normalizedArtScale).coerceAtLeast(0.55f)
+                    } else {
+                        0.885f * normalizedArtScale
+                    }
+                    val layoutFraction = desiredFraction.coerceIn(0.55f, 1.0f)
+                    val targetOverflowZoom = (desiredFraction / layoutFraction).coerceIn(1f, 1.50f)
+                    val targetArtW = (maxWidth * layoutFraction).coerceIn(
                         minArtW,
                         maxWidth.coerceAtLeast(minArtW)
                     )
-                    val targetArtH = (maxHeight * artFraction).coerceIn(
+                    val targetArtH = (maxHeight * layoutFraction).coerceIn(
                         minArtH,
                         maxHeight.coerceAtLeast(minArtH)
                     )
                     val animArtW by animateDpAsState(targetArtW, ExpressiveMotion.snappySpatialSpec(reducedMotion), label = "csArtW")
                     val animArtH by animateDpAsState(targetArtH, ExpressiveMotion.snappySpatialSpec(reducedMotion), label = "csArtH")
+                    val animOverflowZoom by animateFloatAsState(targetOverflowZoom, ExpressiveMotion.snappySpatialSpec(reducedMotion), label = "csArtOverflow")
+                    val maxShiftX = maxOf(((maxWidth - animArtW) / 2f).coerceAtLeast(0.dp), maxWidth * 0.16f)
+                    val maxShiftY = maxOf(((maxHeight - animArtH) / 2f).coerceAtLeast(0.dp), 40.dp)
 
                     Box(
                         modifier = Modifier
                             .width(animArtW)
                             .height(animArtH)
+                            .graphicsLayer {
+                                translationX = maxShiftX.toPx() * safeHAlign
+                                translationY = maxShiftY.toPx() * safeVAlign
+                            }
                             .then(artworkSharedModifier)
                             .pinchToResizeArtwork(
                                 currentScale = { liveArtScale },
@@ -716,8 +733,8 @@ internal fun CardStyleNowPlayingContent(
                                     val progress = artSwipeState.progress
                                     translationX = swipePx * 0.85f
                                     rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 3.0f
-                                    scaleX = artPlayScale * (1f - progress * 0.04f)
-                                    scaleY = artPlayScale * (1f - progress * 0.04f)
+                                    scaleX = artPlayScale * animOverflowZoom * (1f - progress * 0.04f)
+                                    scaleY = artPlayScale * animOverflowZoom * (1f - progress * 0.04f)
                                 }
                                 .then(
                                     if (showArtShadow && artCorner > 0.dp) {

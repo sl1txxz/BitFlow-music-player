@@ -3518,6 +3518,145 @@ class ExampleRobolectricTest {
         assertEquals(1.25f, restored.lyricsTextScale, 0.001f)
         assertEquals(false, restored.playPauseArtZoom)
     }
+
+    @Test
+    fun `SettingsBackupCodec round-trips album art alignment and custom header GIF URI`() {
+        val original = UserPreferences(
+            albumArtScale = 1.45f,
+            albumArtHorizontalAlign = -0.6f,
+            albumArtVerticalAlign = 0.75f,
+            customHeaderGifUri = "file:///data/user/0/com.echoexpressive.music.app/files/header_gifs/custom_header_1.gif"
+        )
+        val json = SettingsBackupCodec.exportToJson(original)
+        val restored = SettingsBackupCodec.importFromJson(json).getOrThrow()
+
+        assertEquals(1.45f, restored.albumArtScale, 0.001f)
+        assertEquals(-0.6f, restored.albumArtHorizontalAlign, 0.001f)
+        assertEquals(0.75f, restored.albumArtVerticalAlign, 0.001f)
+        assertEquals(original.customHeaderGifUri, restored.customHeaderGifUri)
+    }
+
+    @Test
+    fun `formatArtAlignLabel formats horizontal and vertical alignment clearly`() {
+        assertEquals("Center", com.example.ui.screens.formatArtAlignLabel(0f, "Left", "Right"))
+        assertEquals("Left 50%", com.example.ui.screens.formatArtAlignLabel(-0.5f, "Left", "Right"))
+        assertEquals("Right 100%", com.example.ui.screens.formatArtAlignLabel(1.4f, "Left", "Right"))
+        assertEquals("Top 25%", com.example.ui.screens.formatArtAlignLabel(-0.25f, "Top", "Bottom"))
+        assertEquals("Bottom 80%", com.example.ui.screens.formatArtAlignLabel(0.8f, "Top", "Bottom"))
+    }
+
+    @Test
+    fun `SongSelectionBar corner 3-dots menu exposes exact four batch actions`() {
+        var addClicked = false
+        var shareClicked = false
+        var deleteClicked = false
+        var selectAllClicked = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                com.example.ui.components.SongSelectionBar(
+                    selectedCount = 3,
+                    onClose = {},
+                    onAddToPlaylist = { addClicked = true },
+                    onShare = { shareClicked = true },
+                    onDeleteFromDevice = { deleteClicked = true },
+                    onSelectAll = { selectAllClicked = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("selection_count_text").assertIsDisplayed()
+        composeRule.onNodeWithText("3 selected").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("selection_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("selection_menu_add_to_playlist").assertIsDisplayed().performClick()
+        assertTrue(addClicked)
+
+        composeRule.onNodeWithTag("selection_more_button").performClick()
+        composeRule.onNodeWithTag("selection_menu_share").assertIsDisplayed().performClick()
+        assertTrue(shareClicked)
+
+        composeRule.onNodeWithTag("selection_more_button").performClick()
+        composeRule.onNodeWithTag("selection_menu_delete").assertIsDisplayed().performClick()
+        assertTrue(deleteClicked)
+
+        composeRule.onNodeWithTag("selection_more_button").performClick()
+        composeRule.onNodeWithTag("selection_menu_select_all").assertIsDisplayed().performClick()
+        assertTrue(selectAllClicked)
+    }
+
+    @Test
+    fun `AddToPlaylistDialog displays count for multiple selected songs`() {
+        val songs = listOf(
+            sampleSong(id = 1L, title = "Track A"),
+            sampleSong(id = 2L, title = "Track B"),
+            sampleSong(id = 3L, title = "Track C")
+        )
+        composeRule.setContent {
+            SonoraTheme {
+                com.example.ui.components.AddToPlaylistDialog(
+                    songs = songs,
+                    playlists = emptyList(),
+                    onSelectPlaylist = {},
+                    onCreateNewPlaylist = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("add_to_playlist_subtitle").assertIsDisplayed()
+        composeRule.onNodeWithText("3 songs selected").assertIsDisplayed()
+    }
+
+    @Test
+    fun `MiuixPlayerCustomizeSheet displays horizontal and vertical album art alignment sliders`() {
+        composeRule.setContent {
+            SonoraTheme {
+                MiuixPlayerCustomizeSheet(
+                    backdropStyle = NowPlayingBackdropStyle.GRADIENT,
+                    onBackdropStyleChange = {},
+                    albumArtScale = 1.35f,
+                    onAlbumArtScaleChange = {},
+                    albumArtHorizontalAlign = -0.3f,
+                    onAlbumArtHorizontalAlignChange = {},
+                    albumArtVerticalAlign = 0.4f,
+                    onAlbumArtVerticalAlignChange = {},
+                    artCornerRadiusDp = 16f,
+                    onArtCornerRadiusDpChange = {},
+                    titleScale = 1f,
+                    onTitleScaleChange = {},
+                    lyricsTextScale = 1f,
+                    onLyricsTextScaleChange = {},
+                    showAmbientGlow = true,
+                    onShowAmbientGlowChange = {},
+                    showArtShadow = true,
+                    onShowArtShadowChange = {},
+                    playPauseArtZoom = true,
+                    onPlayPauseArtZoomChange = {},
+                    showArtistName = true,
+                    onShowArtistNameChange = {},
+                    showAlbumName = false,
+                    onShowAlbumNameChange = {},
+                    showFavoriteButton = true,
+                    onShowFavoriteButtonChange = {},
+                    showSeekTimes = true,
+                    onShowSeekTimesChange = {},
+                    showRemainingTime = false,
+                    onShowRemainingTimeChange = {},
+                    showVolumeSlider = true,
+                    onShowVolumeSliderChange = {},
+                    showBottomDock = true,
+                    onShowBottomDockChange = {},
+                    onReset = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_customize_art_h_align_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_customize_art_v_align_slider").performScrollTo().assertIsDisplayed()
+    }
 }
 
 

@@ -26,7 +26,9 @@ import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.data.preferences.SettingsBackupCodec
 import com.example.ui.components.clearPersistedCustomBackground
+import com.example.ui.components.clearPersistedCustomHeaderGif
 import com.example.ui.components.persistCustomBackgroundImage
+import com.example.ui.components.persistCustomHeaderGif
 import com.example.data.preferences.UserPreferences
 import com.example.player.BackgroundPlaybackHelper
 import com.example.player.PlaybackProgress
@@ -125,7 +127,10 @@ data class MusicLibraryUiState(
     val showSecondaryControls: Boolean = true,
     val showVolumeSlider: Boolean = true,
     val lyricsTextScale: Float = 1.0f,
-    val playPauseArtZoom: Boolean = true
+    val playPauseArtZoom: Boolean = true,
+    val albumArtHorizontalAlign: Float = 0f,
+    val albumArtVerticalAlign: Float = 0f,
+    val customHeaderGifUri: String? = null
 )
 
 data class LyricsUiState(
@@ -271,7 +276,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             showSecondaryControls = inter.prefs.showSecondaryControls,
             showVolumeSlider = inter.prefs.showVolumeSlider,
             lyricsTextScale = inter.prefs.lyricsTextScale,
-            playPauseArtZoom = inter.prefs.playPauseArtZoom
+            playPauseArtZoom = inter.prefs.playPauseArtZoom,
+            albumArtHorizontalAlign = inter.prefs.albumArtHorizontalAlign,
+            albumArtVerticalAlign = inter.prefs.albumArtVerticalAlign,
+            customHeaderGifUri = inter.prefs.customHeaderGifUri
         )
     }.stateIn(
         scope = viewModelScope,
@@ -831,6 +839,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun addSongsToPlaylist(playlistId: Long, playlistName: String, songIds: List<Long>) {
+        if (songIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.addSongsToPlaylist(playlistId, songIds)
+            val label = if (songIds.size == 1) "1 song" else "${songIds.size} songs"
+            _events.emit("Added $label to $playlistName")
+        }
+    }
+
+    fun createPlaylistAndAddSongs(name: String, songIds: List<Long>) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val playlistId = repository.createPlaylist(name)
+            if (songIds.isNotEmpty()) {
+                repository.addSongsToPlaylist(playlistId, songIds)
+            }
+            _events.emit("Created playlist \"$name\"")
+        }
+    }
+
+    fun deleteSongsFromDb(songIds: List<Long>, deletedFromDevice: Boolean = true) {
+        if (songIds.isEmpty()) return
+        viewModelScope.launch {
+            repository.deleteSongsByIds(songIds)
+            val label = if (songIds.size == 1) "1 song" else "${songIds.size} songs"
+            val msg = if (deletedFromDevice) "Deleted $label" else "Removed $label from library"
+            _events.emit(msg)
+        }
+    }
+
     fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
         viewModelScope.launch { repository.removeSongFromPlaylist(playlistId, songId) }
     }
@@ -1039,9 +1077,39 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setPlayPauseArtZoom(enabled) }
     }
 
+    fun setAlbumArtHorizontalAlign(align: Float) {
+        viewModelScope.launch { prefsRepository.setAlbumArtHorizontalAlign(align) }
+    }
+
+    fun setAlbumArtVerticalAlign(align: Float) {
+        viewModelScope.launch { prefsRepository.setAlbumArtVerticalAlign(align) }
+    }
+
+    fun setCustomHeaderGif(sourceUri: Uri) {
+        viewModelScope.launch {
+            val savedUri = persistCustomHeaderGif(app, sourceUri)
+            if (savedUri != null) {
+                prefsRepository.setCustomHeaderGifUri(savedUri)
+                _events.emit("Custom header GIF applied")
+            } else {
+                _events.emit("Unable to load selected GIF")
+            }
+        }
+    }
+
+    fun clearCustomHeaderGif() {
+        viewModelScope.launch {
+            clearPersistedCustomHeaderGif(app)
+            prefsRepository.setCustomHeaderGifUri(null)
+            _events.emit("Default header GIF restored")
+        }
+    }
+
     fun resetNowPlayingCustomization() {
         viewModelScope.launch {
             prefsRepository.setAlbumArtScale(1.0f)
+            prefsRepository.setAlbumArtHorizontalAlign(0f)
+            prefsRepository.setAlbumArtVerticalAlign(0f)
             prefsRepository.setControlsPlacement(NowPlayingControlsPlacement.BELOW_SEEK_BAR)
             prefsRepository.setControlsAlignment(NowPlayingControlsAlignment.CENTER)
             prefsRepository.setButtonOrder(NowPlayingButtonOrder.PREV_PLAY_NEXT)

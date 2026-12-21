@@ -78,6 +78,41 @@ suspend fun clearPersistedCustomBackground(context: Context) = withContext(Dispa
 }
 
 /**
+ * Copies the user-selected GIF/image from the Android Photo Picker into internal app storage
+ * so it remains readable across restarts without requiring broad storage permissions.
+ */
+suspend fun persistCustomHeaderGif(context: Context, sourceUri: Uri): String? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val targetDir = File(context.filesDir, "header_gifs").apply { mkdirs() }
+            targetDir.listFiles()?.forEach { it.delete() }
+            val stamp = System.currentTimeMillis()
+            val mime = context.contentResolver.getType(sourceUri).orEmpty().lowercase()
+            val ext = when {
+                mime.contains("gif") -> "gif"
+                mime.contains("webp") -> "webp"
+                mime.contains("png") -> "png"
+                else -> "gif"
+            }
+            val outFile = File(targetDir, "custom_header_$stamp.$ext")
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 16 * 1024)
+                    output.flush()
+                }
+            } ?: return@withContext null
+            Uri.fromFile(outFile).toString()
+        }.getOrNull()
+    }
+
+suspend fun clearPersistedCustomHeaderGif(context: Context) = withContext(Dispatchers.IO) {
+    runCatching {
+        val targetDir = File(context.filesDir, "header_gifs")
+        targetDir.listFiles()?.forEach { it.delete() }
+    }
+}
+
+/**
  * Renders the user's custom photo full-bleed behind app content.
  * Uses GPU Modifier.blur on Android 12+ (API 31+) and a fast downsampled box-blur fallback
  * bitmap on Android 7–11 (API 24–30) so both Blurred and Sharp modes work everywhere.

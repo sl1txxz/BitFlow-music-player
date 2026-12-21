@@ -36,6 +36,10 @@ fun MiuixPlayerCustomizeSheet(
     onBackdropStyleChange: (NowPlayingBackdropStyle) -> Unit,
     albumArtScale: Float = 1.0f,
     onAlbumArtScaleChange: (Float) -> Unit = {},
+    albumArtHorizontalAlign: Float = 0f,
+    onAlbumArtHorizontalAlignChange: (Float) -> Unit = {},
+    albumArtVerticalAlign: Float = 0f,
+    onAlbumArtVerticalAlignChange: (Float) -> Unit = {},
     artCornerRadiusDp: Float,
     onArtCornerRadiusDpChange: (Float) -> Unit,
     titleScale: Float,
@@ -139,6 +143,28 @@ fun MiuixPlayerCustomizeSheet(
                 text = "Tip: Pinch the album artwork directly to resize",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            MiuixCustomizeSliderRow(
+                label = "Album Art Horizontal Alignment",
+                valueLabel = formatArtAlignLabel(albumArtHorizontalAlign, "Left", "Right"),
+                value = albumArtHorizontalAlign.coerceIn(-1f, 1f),
+                valueRange = -1f..1f,
+                onValueChange = { raw ->
+                    onAlbumArtHorizontalAlignChange(((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f))
+                },
+                testTag = "miuix_customize_art_h_align_slider"
+            )
+
+            MiuixCustomizeSliderRow(
+                label = "Album Art Vertical Alignment",
+                valueLabel = formatArtAlignLabel(albumArtVerticalAlign, "Top", "Bottom"),
+                value = albumArtVerticalAlign.coerceIn(-1f, 1f),
+                valueRange = -1f..1f,
+                onValueChange = { raw ->
+                    onAlbumArtVerticalAlignChange(((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f))
+                },
+                testTag = "miuix_customize_art_v_align_slider"
             )
 
             MiuixCustomizeSliderRow(

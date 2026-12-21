@@ -3,8 +3,11 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -48,12 +51,21 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -481,6 +493,199 @@ private val SongCardActiveShape = RoundedCornerShape(24.dp)
 private val SongCardPressedShape = RoundedCornerShape(26.dp)
 private val SongRowArtShape = RoundedCornerShape(10.dp)
 
+@Stable
+class SongSelectionState {
+    var selectedSongs by mutableStateOf<Map<Long, SongEntity>>(emptyMap())
+        private set
+    var scopeSongs by mutableStateOf<List<SongEntity>>(emptyList())
+        private set
+
+    val isActive: Boolean get() = selectedSongs.isNotEmpty()
+    val count: Int get() = selectedSongs.size
+    val selectedList: List<SongEntity> get() = selectedSongs.values.toList()
+    val selectedIds: Set<Long> get() = selectedSongs.keys
+
+    fun isSelected(songId: Long): Boolean = selectedSongs.containsKey(songId)
+
+    fun enterWith(song: SongEntity, availableSongs: List<SongEntity> = emptyList()) {
+        if (availableSongs.isNotEmpty()) {
+            scopeSongs = availableSongs
+        }
+        selectedSongs = selectedSongs + (song.id to song)
+    }
+
+    fun toggle(song: SongEntity, availableSongs: List<SongEntity> = emptyList()) {
+        if (availableSongs.isNotEmpty()) {
+            scopeSongs = availableSongs
+        }
+        selectedSongs = if (selectedSongs.containsKey(song.id)) {
+            selectedSongs - song.id
+        } else {
+            selectedSongs + (song.id to song)
+        }
+    }
+
+    fun selectAll(overrideSongs: List<SongEntity>? = null) {
+        val list = overrideSongs?.takeIf { it.isNotEmpty() } ?: scopeSongs
+        if (list.isNotEmpty()) {
+            scopeSongs = list
+            selectedSongs = list.associateBy { it.id }
+        }
+    }
+
+    fun clear() {
+        selectedSongs = emptyMap()
+    }
+}
+
+val LocalSongSelectionState = staticCompositionLocalOf<SongSelectionState?> { null }
+val LocalSongSelectionScopeList = staticCompositionLocalOf<List<SongEntity>> { emptyList() }
+
+@Composable
+fun SongSelectionBar(
+    selectedCount: Int,
+    onClose: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onShare: () -> Unit,
+    onDeleteFromDevice: () -> Unit,
+    onSelectAll: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val barColor = if (isDark) Color(0xFF1F1B1C) else MaterialTheme.colorScheme.surfaceContainerHigh
+    val menuColor = if (isDark) Color(0xFF211C1D) else MaterialTheme.colorScheme.surfaceContainerHighest
+    val menuTextColor = if (isDark) Color(0xFFEDE8E8) else MaterialTheme.colorScheme.onSurface
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = barColor,
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (isDark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("song_selection_bar")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("selection_close_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Exit selection",
+                    tint = menuTextColor
+                )
+            }
+
+            Text(
+                text = "$selectedCount selected",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = menuTextColor,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp)
+                    .testTag("selection_count_text")
+            )
+
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("selection_more_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Selection options",
+                        tint = menuTextColor
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = menuColor,
+                    modifier = Modifier
+                        .widthIn(min = 204.dp)
+                        .testTag("selection_options_menu")
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Add to playlist",
+                                color = menuTextColor,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToPlaylist()
+                        },
+                        modifier = Modifier.testTag("selection_menu_add_to_playlist")
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Share",
+                                color = menuTextColor,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onShare()
+                        },
+                        modifier = Modifier.testTag("selection_menu_share")
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Delete from device",
+                                color = menuTextColor,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDeleteFromDevice()
+                        },
+                        modifier = Modifier.testTag("selection_menu_delete")
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Select all",
+                                color = menuTextColor,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onSelectAll()
+                        },
+                        modifier = Modifier.testTag("selection_menu_select_all")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongListItem(
     song: SongEntity,
@@ -494,34 +699,47 @@ fun SongListItem(
     modifier: Modifier = Modifier,
     extraMenuActionLabel: String? = null,
     onExtraMenuAction: (() -> Unit)? = null,
-    onEditTrackInfo: ((SongEntity) -> Unit)? = null
+    onEditTrackInfo: ((SongEntity) -> Unit)? = null,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onLongClick: (() -> Unit)? = null
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var showDetailsDialog by remember { mutableStateOf(false) }
     var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val originRecorder = LocalSongLaunchOriginRecorder.current
+    val selectionState = LocalSongSelectionState.current
+    val selectionScopeList = LocalSongSelectionScopeList.current
+    val haptics = LocalHapticFeedback.current
     val extendedColors = LocalEchoXExtendedColors.current
     val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
+    val effectiveSelectionMode = selectionMode || (selectionState?.isActive == true)
+    val effectiveSelected = isSelected || (selectionState?.isSelected(song.id) == true)
+
     val customBg = LocalCustomBackgroundConfig.current
     val isMiuix = LocalIsMiuixUi.current
-    val cardBg = if (isPlayingCurrent) {
-        if (customBg.isActive) {
+    val cardBg = when {
+        effectiveSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (customBg.isActive) 0.78f else 0.72f)
+        isPlayingCurrent -> if (customBg.isActive) {
             MaterialTheme.colorScheme.secondaryContainer.copy(alpha = (customBg.cardOpacity + 0.16f).coerceIn(0.32f, 0.95f))
         } else {
             MaterialTheme.colorScheme.secondaryContainer
         }
-    } else {
-        extendedColors.songCardBg
+        else -> extendedColors.songCardBg
     }
     val cardBorder = when {
-        customBg.isActive -> androidx.compose.foundation.BorderStroke(
+        effectiveSelected -> BorderStroke(
+            width = 1.5.dp,
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+        )
+        customBg.isActive -> BorderStroke(
             width = 0.75.dp,
             color = Color.White.copy(alpha = if (isPlayingCurrent) 0.28f else 0.14f)
         )
-        isMiuix -> androidx.compose.foundation.BorderStroke(
+        isMiuix -> BorderStroke(
             width = 0.5.dp,
             color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)
         )
@@ -530,7 +748,7 @@ fun SongListItem(
     val cardShape = when {
         isMiuix -> RoundedCornerShape(14.dp)
         pressed -> SongCardPressedShape
-        isPlayingCurrent -> SongCardActiveShape
+        isPlayingCurrent || effectiveSelected -> SongCardActiveShape
         else -> SongCardDefaultShape
     }
     val pressScale by animateFloatAsState(
@@ -552,15 +770,31 @@ fun SongListItem(
                 alpha = if (pressed) 0.90f else 1f
             }
             .clip(cardShape)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 onClick = {
-                    val coords = itemCoords
-                    originRecorder?.invoke(
-                        if (coords != null && coords.isAttached) coords.boundsInRoot() else null
-                    )
-                    onClick()
+                    if (effectiveSelectionMode) {
+                        if (onLongClick != null && selectionState?.isActive != true) {
+                            onClick()
+                        } else {
+                            selectionState?.toggle(song, selectionScopeList) ?: onClick()
+                        }
+                    } else {
+                        val coords = itemCoords
+                        originRecorder?.invoke(
+                            if (coords != null && coords.isAttached) coords.boundsInRoot() else null
+                        )
+                        onClick()
+                    }
+                },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    when {
+                        onLongClick != null -> onLongClick()
+                        selectionState != null -> selectionState.toggle(song, selectionScopeList)
+                        else -> menuExpanded = true
+                    }
                 }
             )
             .minimumInteractiveComponentSize()
@@ -580,7 +814,22 @@ fun SongListItem(
                     iconSize = 22.dp,
                     decodeSizePx = 192
                 )
-                if (isPlayingCurrent) {
+                if (effectiveSelected) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(SongRowArtShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Selected",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                } else if (isPlayingCurrent) {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
@@ -621,6 +870,25 @@ fun SongListItem(
 
             Spacer(modifier = Modifier.width(8.dp))
 
+            if (effectiveSelectionMode) {
+                Box(
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (effectiveSelected) Icons.Rounded.CheckCircle else Icons.Rounded.Check,
+                        contentDescription = if (effectiveSelected) "Selected" else "Not selected",
+                        tint = if (effectiveSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        },
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            } else {
             Box {
                 Box(
                     modifier = Modifier
@@ -707,6 +975,16 @@ fun SongListItem(
                             }
                         )
                     }
+                    if (selectionState != null) {
+                        DropdownMenuItem(
+                            text = { Text("Select songs") },
+                            leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null) },
+                            onClick = {
+                                menuExpanded = false
+                                selectionState.enterWith(song, selectionScopeList)
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Track info") },
                         leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
@@ -716,6 +994,7 @@ fun SongListItem(
                         }
                     )
                 }
+            }
             }
         }
     }
@@ -779,18 +1058,41 @@ fun AddToPlaylistDialog(
     onCreateNewPlaylist: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    AddToPlaylistDialog(
+        songs = listOf(song),
+        playlists = playlists,
+        onSelectPlaylist = onSelectPlaylist,
+        onCreateNewPlaylist = onCreateNewPlaylist,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+fun AddToPlaylistDialog(
+    songs: List<SongEntity>,
+    playlists: List<PlaylistSummary>,
+    onSelectPlaylist: (PlaylistSummary) -> Unit,
+    onCreateNewPlaylist: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
     var newName by remember { mutableStateOf("") }
+    val subtitle = when {
+        songs.size == 1 -> songs.first().title
+        songs.size > 1 -> "${songs.size} songs selected"
+        else -> ""
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add to playlist") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = song.title,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("add_to_playlist_subtitle")
                 )
                 playlists.forEach { playlist ->
                     Surface(

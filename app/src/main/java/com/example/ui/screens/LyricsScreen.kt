@@ -840,15 +840,10 @@ fun LyricsScreen(
                                     animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
                                     label = "lyricLineColor"
                                 )
-                                val lineScale by animateFloatAsState(
-                                    targetValue = if (isActive) 1.07f else 0.97f,
-                                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = reducedMotion),
-                                    label = "lyricLineScale"
-                                )
-                                val lineShiftDp by animateDpAsState(
-                                    targetValue = if (isActive) 6.dp else 0.dp,
-                                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion = reducedMotion),
-                                    label = "lyricLineShift"
+                                val lineFontSizeSp by animateFloatAsState(
+                                    targetValue = if (isActive) 22.5f else 20.5f,
+                                    animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
+                                    label = "lyricLineFontSize"
                                 )
                                 val highlightAlpha by animateFloatAsState(
                                     targetValue = if (isActive) 0.14f else 0f,
@@ -858,9 +853,6 @@ fun LyricsScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .graphicsLayer {
-                                            translationX = lineShiftDp.toPx()
-                                        }
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(Color.White.copy(alpha = highlightAlpha))
                                         .clickable(enabled = isSameAsCurrentSong) {
@@ -872,14 +864,14 @@ fun LyricsScreen(
                                             resumeSyncTrigger++
                                             onSeekToMs(line.timeMs)
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
                                         .testTag(if (isActive) "lyrics_active_line" else "lyrics_inactive_line_$idx")
                                 ) {
                                     if (isActive && line.words.isNotEmpty()) {
                                         WordSyncedLyricText(
                                             words = line.words,
                                             playbackState = playbackState,
-                                            lineScale = lineScale
+                                            fontSizeSp = lineFontSizeSp
                                         )
                                     } else {
                                         Text(
@@ -889,15 +881,11 @@ fun LyricsScreen(
                                             } else {
                                                 GoogleSansRoundedThinFontFamily
                                             },
-                                            fontSize = 22.sp,
-                                            lineHeight = 30.sp,
+                                            fontSize = lineFontSizeSp.sp,
+                                            lineHeight = (lineFontSizeSp + 7.5f).sp,
                                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Thin,
                                             color = lineColor,
-                                            modifier = Modifier.graphicsLayer {
-                                                scaleX = lineScale
-                                                scaleY = lineScale
-                                                transformOrigin = TransformOrigin(0f, 0.5f)
-                                            }
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                     }
                                 }
@@ -1125,7 +1113,7 @@ fun LyricsScreen(
 private fun WordSyncedLyricText(
     words: List<SyncedLyricWord>,
     playbackState: PlaybackUiState,
-    lineScale: Float
+    fontSizeSp: Float
 ) {
     val liveProgress = rememberLivePlaybackProgress(playbackState)
     val posMs = liveProgress.positionMs
@@ -1150,15 +1138,11 @@ private fun WordSyncedLyricText(
     Text(
         text = wordAnnotated,
         fontFamily = GoogleSansRoundedBoldFontFamily,
-        fontSize = 22.sp,
-        lineHeight = 30.sp,
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp + 7.5f).sp,
         fontWeight = FontWeight.Bold,
         color = Color.White,
-        modifier = Modifier.graphicsLayer {
-            scaleX = lineScale
-            scaleY = lineScale
-            transformOrigin = TransformOrigin(0f, 0.5f)
-        }
+        modifier = Modifier.fillMaxWidth()
     )
 }
 

@@ -246,9 +246,11 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             val context = LocalContext.current
-                            val gifRequest = remember(context) {
+                            val customGif = uiState.customHeaderGifUri?.takeIf { it.isNotBlank() }
+                            val gifModel: Any = customGif ?: R.raw.home_mascot
+                            val gifRequest = remember(context, gifModel) {
                                 ImageRequest.Builder(context)
-                                    .data(R.raw.home_mascot)
+                                    .data(gifModel)
                                     .crossfade(false)
                                     .apply {
                                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {

@@ -135,7 +135,10 @@ data class UserPreferences(
     val showSecondaryControls: Boolean = true,
     val showVolumeSlider: Boolean = true,
     val lyricsTextScale: Float = 1.0f,
-    val playPauseArtZoom: Boolean = true
+    val playPauseArtZoom: Boolean = true,
+    val albumArtHorizontalAlign: Float = 0f,
+    val albumArtVerticalAlign: Float = 0f,
+    val customHeaderGifUri: String? = null
 )
 
 object SettingsBackupCodec {
@@ -199,6 +202,11 @@ object SettingsBackupCodec {
             put("showVolumeSlider", prefs.showVolumeSlider)
             put("lyricsTextScale", prefs.lyricsTextScale.toDouble())
             put("playPauseArtZoom", prefs.playPauseArtZoom)
+            put("albumArtHorizontalAlign", prefs.albumArtHorizontalAlign.toDouble())
+            put("albumArtVerticalAlign", prefs.albumArtVerticalAlign.toDouble())
+            if (!prefs.customHeaderGifUri.isNullOrBlank()) {
+                put("customHeaderGifUri", prefs.customHeaderGifUri)
+            }
         }.toString(2)
     }
 
@@ -282,7 +290,10 @@ object SettingsBackupCodec {
             showSecondaryControls = obj.optBoolean("showSecondaryControls", true),
             showVolumeSlider = obj.optBoolean("showVolumeSlider", true),
             lyricsTextScale = obj.optDouble("lyricsTextScale", 1.0).toFloat().coerceIn(0.85f, 1.35f),
-            playPauseArtZoom = obj.optBoolean("playPauseArtZoom", true)
+            playPauseArtZoom = obj.optBoolean("playPauseArtZoom", true),
+            albumArtHorizontalAlign = obj.optDouble("albumArtHorizontalAlign", 0.0).toFloat().coerceIn(-1f, 1f),
+            albumArtVerticalAlign = obj.optDouble("albumArtVerticalAlign", 0.0).toFloat().coerceIn(-1f, 1f),
+            customHeaderGifUri = obj.optString("customHeaderGifUri").takeIf { it.isNotBlank() }
         )
     }
 
@@ -351,6 +362,9 @@ class UserPreferencesRepository(private val context: Context) {
         val SHOW_VOLUME_SLIDER = booleanPreferencesKey("show_volume_slider")
         val LYRICS_TEXT_SCALE = floatPreferencesKey("lyrics_text_scale")
         val PLAY_PAUSE_ART_ZOOM = booleanPreferencesKey("play_pause_art_zoom")
+        val ALBUM_ART_HORIZONTAL_ALIGN = floatPreferencesKey("album_art_horizontal_align")
+        val ALBUM_ART_VERTICAL_ALIGN = floatPreferencesKey("album_art_vertical_align")
+        val CUSTOM_HEADER_GIF_URI = stringPreferencesKey("custom_header_gif_uri")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -421,6 +435,15 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setShowVolumeSlider(value: Boolean) = edit { it[Keys.SHOW_VOLUME_SLIDER] = value }
     suspend fun setLyricsTextScale(value: Float) = edit { it[Keys.LYRICS_TEXT_SCALE] = value.coerceIn(0.85f, 1.35f) }
     suspend fun setPlayPauseArtZoom(value: Boolean) = edit { it[Keys.PLAY_PAUSE_ART_ZOOM] = value }
+    suspend fun setAlbumArtHorizontalAlign(value: Float) = edit {
+        it[Keys.ALBUM_ART_HORIZONTAL_ALIGN] = value.coerceIn(-1f, 1f)
+    }
+    suspend fun setAlbumArtVerticalAlign(value: Float) = edit {
+        it[Keys.ALBUM_ART_VERTICAL_ALIGN] = value.coerceIn(-1f, 1f)
+    }
+    suspend fun setCustomHeaderGifUri(uri: String?) = edit {
+        if (uri.isNullOrBlank()) it.remove(Keys.CUSTOM_HEADER_GIF_URI) else it[Keys.CUSTOM_HEADER_GIF_URI] = uri
+    }
 
     suspend fun restorePreferences(snapshot: UserPreferences) {
         edit { prefs ->
@@ -478,6 +501,13 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.SHOW_VOLUME_SLIDER] = snapshot.showVolumeSlider
             prefs[Keys.LYRICS_TEXT_SCALE] = snapshot.lyricsTextScale.coerceIn(0.85f, 1.35f)
             prefs[Keys.PLAY_PAUSE_ART_ZOOM] = snapshot.playPauseArtZoom
+            prefs[Keys.ALBUM_ART_HORIZONTAL_ALIGN] = snapshot.albumArtHorizontalAlign.coerceIn(-1f, 1f)
+            prefs[Keys.ALBUM_ART_VERTICAL_ALIGN] = snapshot.albumArtVerticalAlign.coerceIn(-1f, 1f)
+            if (snapshot.customHeaderGifUri.isNullOrBlank()) {
+                prefs.remove(Keys.CUSTOM_HEADER_GIF_URI)
+            } else {
+                prefs[Keys.CUSTOM_HEADER_GIF_URI] = snapshot.customHeaderGifUri
+            }
         }
     }
 
@@ -563,7 +593,10 @@ class UserPreferencesRepository(private val context: Context) {
             showSecondaryControls = prefs[Keys.SHOW_SECONDARY_CONTROLS] ?: true,
             showVolumeSlider = prefs[Keys.SHOW_VOLUME_SLIDER] ?: true,
             lyricsTextScale = (prefs[Keys.LYRICS_TEXT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
-            playPauseArtZoom = prefs[Keys.PLAY_PAUSE_ART_ZOOM] ?: true
+            playPauseArtZoom = prefs[Keys.PLAY_PAUSE_ART_ZOOM] ?: true,
+            albumArtHorizontalAlign = (prefs[Keys.ALBUM_ART_HORIZONTAL_ALIGN] ?: 0f).coerceIn(-1f, 1f),
+            albumArtVerticalAlign = (prefs[Keys.ALBUM_ART_VERTICAL_ALIGN] ?: 0f).coerceIn(-1f, 1f),
+            customHeaderGifUri = prefs[Keys.CUSTOM_HEADER_GIF_URI]
         )
     }
 

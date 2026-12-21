@@ -162,6 +162,18 @@ class MusicRepository(
         dao.addSongToPlaylist(PlaylistSongCrossRef(playlistId = playlistId, songId = songId))
     }
 
+    suspend fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>) = withContext(Dispatchers.IO) {
+        songIds.distinct().forEach { songId ->
+            dao.addSongToPlaylist(PlaylistSongCrossRef(playlistId = playlistId, songId = songId))
+        }
+    }
+
+    suspend fun deleteSongsByIds(songIds: List<Long>) = withContext(Dispatchers.IO) {
+        if (songIds.isNotEmpty()) {
+            dao.deleteSongsByIds(songIds)
+        }
+    }
+
     suspend fun removeSongFromPlaylist(playlistId: Long, songId: Long) = withContext(Dispatchers.IO) {
         dao.removeSongFromPlaylist(playlistId, songId)
     }

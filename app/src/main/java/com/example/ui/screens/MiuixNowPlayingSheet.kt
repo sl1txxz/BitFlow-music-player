@@ -213,6 +213,8 @@ fun MiuixAccordNowPlayingOverlay(
     artCornerRadiusDp: Float = 14f,
     albumArtScale: Float = 1.0f,
     onAlbumArtScaleChange: (Float) -> Unit = {},
+    albumArtHorizontalAlign: Float = 0f,
+    albumArtVerticalAlign: Float = 0f,
     showArtShadow: Boolean = true,
     titleScale: Float = 1.0f,
     showArtistName: Boolean = true,
@@ -539,29 +541,40 @@ fun MiuixAccordNowPlayingOverlay(
             ) {
                 val availWidth = maxWidth
                 val availHeight = maxHeight
+                val safeArtScale = liveArtScale.coerceIn(0.55f, 1.50f)
+                val safeHAlign = albumArtHorizontalAlign.coerceIn(-1f, 1f)
+                val safeVAlign = albumArtVerticalAlign.coerceIn(-1f, 1f)
                 val maxPlayerArtByHeight = (availHeight - 94.dp).coerceAtLeast(80.dp)
                 val maxPlayerArtByWidth = (availWidth - 12.dp).coerceAtLeast(80.dp).coerceAtMost(336.dp)
                 val baseFullArtSize = minOf(maxPlayerArtByWidth, maxPlayerArtByHeight).coerceAtLeast(48.dp)
                 val maxAllowedArtSize = minOf(
-                    (availWidth - 4.dp).coerceAtLeast(48.dp),
-                    (availHeight - 94.dp).coerceAtLeast(48.dp)
+                    (availWidth + 32.dp).coerceAtLeast(48.dp),
+                    (availHeight - 86.dp).coerceAtLeast(48.dp)
                 ).coerceAtLeast(48.dp)
                 val minAllowedArtSize = 112.dp.coerceAtMost(maxAllowedArtSize)
-                val targetFullArtSize = (baseFullArtSize * liveArtScale.coerceIn(0.55f, 1.50f))
-                    .coerceIn(minAllowedArtSize, maxAllowedArtSize)
+                val desiredFullArtSize = (baseFullArtSize * safeArtScale).coerceAtLeast(minAllowedArtSize)
+                val targetFullArtSize = desiredFullArtSize.coerceIn(minAllowedArtSize, maxAllowedArtSize)
+                val targetArtOverflowZoom = (desiredFullArtSize / targetFullArtSize).coerceIn(1f, 1.55f)
                 val fullArtSize by animateDpAsState(
                     targetValue = targetFullArtSize,
                     animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
                     label = "accordFullArtSize"
                 )
+                val artOverflowZoom by animateFloatAsState(
+                    targetValue = targetArtOverflowZoom,
+                    animationSpec = ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion),
+                    label = "accordArtOverflowZoom"
+                )
                 val compactArtSize = 48.dp
                 val artSize = lerpDp(fullArtSize, compactArtSize, safeTabProgress).coerceAtLeast(1.dp)
                 val artCorner = lerpDp(artCornerRadiusDp.coerceIn(0f, 48f).dp, 10.dp, safeTabProgress).coerceAtLeast(0.dp)
 
-                val fullArtX = ((availWidth - fullArtSize) / 2f).coerceAtLeast(0.dp)
-                val artX = lerpDp(fullArtX, 0.dp, safeTabProgress).coerceAtLeast(0.dp)
+                val maxShiftX = maxOf(((availWidth - fullArtSize) / 2f).coerceAtLeast(0.dp), availWidth * 0.18f)
+                val fullArtX = ((availWidth - fullArtSize) / 2f) + (maxShiftX * safeHAlign)
+                val artX = lerpDp(fullArtX, 0.dp, safeTabProgress)
                 val topPlayerOffset = ((availHeight - (fullArtSize + 86.dp)) * 0.42f).coerceIn(6.dp, 26.dp)
-                val artY = lerpDp(topPlayerOffset, 4.dp, safeTabProgress).coerceAtLeast(0.dp)
+                val maxShiftY = (availHeight * 0.08f).coerceIn(28.dp, 56.dp)
+                val artY = lerpDp(topPlayerOffset + (maxShiftY * safeVAlign), 4.dp, safeTabProgress)
 
                 val metaStartPad = lerpDp(0.dp, compactArtSize + 14.dp, safeTabProgress).coerceAtLeast(0.dp)
                 val metaY = lerpDp(topPlayerOffset + fullArtSize + 20.dp, 2.dp, safeTabProgress).coerceAtLeast(0.dp)
@@ -570,6 +583,7 @@ fun MiuixAccordNowPlayingOverlay(
                     60.dp,
                     safeTabProgress
                 ).coerceAtLeast(60.dp)
+                val effectiveArtZoom = lerp(artOverflowZoom, 1f, safeTabProgress)
 
                 val artSwipeState = rememberHorizontalSwipeSkipState(thresholdDp = 64.dp, maxDragDp = 110.dp)
 
@@ -585,8 +599,8 @@ fun MiuixAccordNowPlayingOverlay(
                                 .offset(x = artX, y = artY)
                                 .size(artSize)
                                 .graphicsLayer {
-                                    scaleX = playPauseArtScale
-                                    scaleY = playPauseArtScale
+                                    scaleX = playPauseArtScale * effectiveArtZoom
+                                    scaleY = playPauseArtScale * effectiveArtZoom
                                     translationX = if (activeTab == MiuixPlayerTab.PLAYER) {
                                         artSwipeState.offsetX.value * 0.78f
                                     } else 0f

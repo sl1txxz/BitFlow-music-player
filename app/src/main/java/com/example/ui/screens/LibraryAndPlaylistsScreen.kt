@@ -102,7 +102,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.AutoAwesome
 import coil.compose.AsyncImage
+import coil.request.repeatCount
 import coil.request.ImageRequest
 import com.example.BuildConfig
 import com.example.data.local.PlaylistSummary
@@ -850,6 +852,10 @@ fun EchoXSettingsSheet(
     onPlayPauseArtZoomChange: (Boolean) -> Unit = {},
     onPickCustomBackground: () -> Unit = {},
     onClearCustomBackground: () -> Unit = {},
+    onPickCustomHeaderGif: () -> Unit = {},
+    onClearCustomHeaderGif: () -> Unit = {},
+    onAlbumArtHorizontalAlignChange: (Float) -> Unit = {},
+    onAlbumArtVerticalAlignChange: (Float) -> Unit = {},
     onCustomBackgroundBlurChange: (Boolean) -> Unit = {},
     onCustomBackgroundBlurRadiusChange: (Float) -> Unit = {},
     onCustomBackgroundDimChange: (Float) -> Unit = {},
@@ -1165,6 +1171,80 @@ fun EchoXSettingsSheet(
                             Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Remove")
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                val hasCustomHeaderGif = !uiState.customHeaderGifUri.isNullOrBlank()
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Custom Header GIF", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        text = "Replace the animated mascot GIF on the Home header with your own GIF using Android Photo Picker.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (hasCustomHeaderGif) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .size(width = 88.dp, height = 64.dp)
+                                .testTag("settings_header_gif_preview")
+                        ) {
+                            AsyncImage(
+                                model = remember(context, uiState.customHeaderGifUri) {
+                                    ImageRequest.Builder(context)
+                                        .data(uiState.customHeaderGifUri)
+                                        .apply {
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                                decoderFactory(coil.decode.ImageDecoderDecoder.Factory())
+                                            } else {
+                                                decoderFactory(coil.decode.GifDecoder.Factory())
+                                            }
+                                            repeatCount(-1)
+                                        }
+                                        .build()
+                                },
+                                contentDescription = "Selected custom header GIF",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onPickCustomHeaderGif,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_pick_header_gif_button")
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (hasCustomHeaderGif) "Change GIF" else "Choose GIF")
+                        }
+                        if (hasCustomHeaderGif) {
+                            OutlinedButton(
+                                onClick = onClearCustomHeaderGif,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_clear_header_gif_button")
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Default")
+                            }
                         }
                     }
                 }
@@ -1849,6 +1929,54 @@ fun EchoXSettingsSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("settings_miuix_art_size_slider")
+                        )
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Album Art Horizontal Alignment", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = formatArtAlignLabel(uiState.albumArtHorizontalAlign, "Left", "Right"),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = uiState.albumArtHorizontalAlign.coerceIn(-1f, 1f),
+                            onValueChange = { raw ->
+                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                                onAlbumArtHorizontalAlignChange(stepped)
+                            },
+                            valueRange = -1f..1f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_art_h_align_slider")
+                        )
+                    }
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Album Art Vertical Alignment", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = formatArtAlignLabel(uiState.albumArtVerticalAlign, "Top", "Bottom"),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = uiState.albumArtVerticalAlign.coerceIn(-1f, 1f),
+                            onValueChange = { raw ->
+                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                                onAlbumArtVerticalAlignChange(stepped)
+                            },
+                            valueRange = -1f..1f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_art_v_align_slider")
                         )
                     }
                     Column {

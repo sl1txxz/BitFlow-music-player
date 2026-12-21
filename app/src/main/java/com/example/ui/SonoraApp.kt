@@ -104,10 +104,25 @@ import androidx.navigation.navArgument
 import com.example.data.local.SongEntity
 import com.example.data.sync.DeviceMusicScanner
 import com.example.player.BackgroundPlaybackHelper
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import androidx.activity.compose.BackHandler
+import androidx.activity.result.IntentSenderRequest
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.BackgroundUsagePromptDialog
 import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.components.FloatingPillNavBar
+import com.example.ui.components.LocalSongSelectionScopeList
+import com.example.ui.components.LocalSongSelectionState
+import com.example.ui.components.SongSelectionBar
+import com.example.ui.components.SongSelectionState
 import com.example.ui.screens.AlbumDetailScreen
 import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CollectionSongsDetailScreen
@@ -217,7 +232,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showMiuixCustomizeSheet by remember { mutableStateOf(false) }
     var songToAddToPlaylist by remember { mutableStateOf<SongEntity?>(null) }
+    var songsToAddToPlaylist by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
+    var songsPendingDelete by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
     var songToEditMetadata by remember { mutableStateOf<SongEntity?>(null) }
+    val songSelectionState = remember { SongSelectionState() }
 
     val openSongWithMotion: (SongEntity, List<SongEntity>) -> Unit = remember(viewModel) {
         { song, queue ->
@@ -294,6 +312,24 @@ fun SonoraApp(viewModel: MusicViewModel) {
         uri?.let { viewModel.setCustomBackgroundPhoto(it) }
     }
 
+    val pickHeaderGifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        uri?.let { viewModel.setCustomHeaderGif(it) }
+    }
+
+    var pendingMediaStoreDeleteIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+    val deleteRequestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val ids = pendingMediaStoreDeleteIds
+        pendingMediaStoreDeleteIds = emptyList()
+        if (result.resultCode == Activity.RESULT_OK && ids.isNotEmpty()) {
+            viewModel.deleteSongsFromDb(ids, deletedFromDevice = true)
+            songSelectionState.clear()
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.events.collect { message ->
             snackbarHostState.showSnackbar(message)
@@ -328,6 +364,75 @@ fun SonoraApp(viewModel: MusicViewModel) {
             pickBackgroundLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
+        }
+    }
+    val launchHeaderGifPicker = remember(pickHeaderGifLauncher) {
+        {
+            pickHeaderGifLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.SingleMimeType("image/gif"))
+            )
+        }
+    }
+    val shareSongs: (List<SongEntity>) -> Unit = remember(context) {
+        { songs ->
+            val uris = ArrayList<Uri>(songs.mapNotNull { runCatching { Uri.parse(it.uri) }.getOrNull() })
+            if (uris.isNotEmpty()) {
+                val shareIntent = if (uris.size == 1) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "audio/*"
+                        putExtra(Intent.EXTRA_STREAM, uris.first())
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } else {
+                    Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                        type = "audio/*"
+                        putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(shareIntent, "Share ${songs.size} track(s)"))
+                }
+            }
+        }
+    }
+    val executeDeleteSongs: (List<SongEntity>) -> Unit = remember(context, viewModel, deleteRequestLauncher) {
+        { songs ->
+            val mediaStoreUris = mutableListOf<Uri>()
+            val mediaStoreIds = mutableListOf<Long>()
+            val otherSongs = mutableListOf<SongEntity>()
+            songs.forEach { song ->
+                val uri = runCatching { Uri.parse(song.uri) }.getOrNull()
+                if (uri != null && uri.authority == MediaStore.AUTHORITY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    mediaStoreUris.add(uri)
+                    mediaStoreIds.add(song.id)
+                } else {
+                    otherSongs.add(song)
+                }
+            }
+            if (otherSongs.isNotEmpty()) {
+                val deletedIds = mutableListOf<Long>()
+                otherSongs.forEach { song ->
+                    val uri = runCatching { Uri.parse(song.uri) }.getOrNull()
+                    if (uri != null) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    }
+                    deletedIds.add(song.id)
+                }
+                viewModel.deleteSongsFromDb(deletedIds, deletedFromDevice = false)
+            }
+            if (mediaStoreUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    val intentSender = MediaStore.createDeleteRequest(context.contentResolver, mediaStoreUris).intentSender
+                    pendingMediaStoreDeleteIds = mediaStoreIds
+                    deleteRequestLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                }.onFailure {
+                    viewModel.deleteSongsFromDb(mediaStoreIds, deletedFromDevice = false)
+                    songSelectionState.clear()
+                }
+            } else {
+                songSelectionState.clear()
+            }
         }
     }
 
@@ -576,6 +681,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             .nestedScroll(nestedScrollConnection)
                     ) {
 
+                        BackHandler(enabled = songSelectionState.isActive && !nowPlayingExpanded) {
+                            songSelectionState.clear()
+                        }
+
+                        CompositionLocalProvider(
+                            LocalSongSelectionState provides songSelectionState,
+                            LocalSongSelectionScopeList provides uiState.songs
+                        ) {
                         NavHost(
                             navController = navController,
                             startDestination = SonoraRoutes.ROUTE_HOME,
@@ -877,6 +990,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 )
                             }
                         }
+                        }
 
                         if (!useRail) {
                             Column(
@@ -964,6 +1078,33 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 }
                             }
                         }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = songSelectionState.isActive && !nowPlayingExpanded,
+                            enter = fadeIn(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)),
+                            exit = fadeOut(ExpressiveMotion.snappyTween(140, reducedMotion = reducedMotion)),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            SongSelectionBar(
+                                selectedCount = songSelectionState.count,
+                                onClose = { songSelectionState.clear() },
+                                onAddToPlaylist = {
+                                    songsToAddToPlaylist = songSelectionState.selectedList
+                                },
+                                onShare = {
+                                    shareSongs(songSelectionState.selectedList)
+                                },
+                                onDeleteFromDevice = {
+                                    songsPendingDelete = songSelectionState.selectedList
+                                },
+                                onSelectAll = {
+                                    songSelectionState.selectAll(uiState.songs)
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1032,6 +1173,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         artCornerRadiusDp = uiState.artCornerRadiusDp,
                         albumArtScale = uiState.albumArtScale,
                         onAlbumArtScaleChange = viewModel::setAlbumArtScale,
+                        albumArtHorizontalAlign = uiState.albumArtHorizontalAlign,
+                        albumArtVerticalAlign = uiState.albumArtVerticalAlign,
                         showArtShadow = uiState.showArtShadow,
                         titleScale = uiState.titleScale,
                         showArtistName = uiState.showArtistName,
@@ -1058,6 +1201,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         onNowPlayingLookChange = viewModel::setNowPlayingLook,
                         albumArtScale = uiState.albumArtScale,
                         onAlbumArtScaleChange = viewModel::setAlbumArtScale,
+                        albumArtHorizontalAlign = uiState.albumArtHorizontalAlign,
+                        onAlbumArtHorizontalAlignChange = viewModel::setAlbumArtHorizontalAlign,
+                        albumArtVerticalAlign = uiState.albumArtVerticalAlign,
+                        onAlbumArtVerticalAlignChange = viewModel::setAlbumArtVerticalAlign,
                         controlsPlacement = uiState.controlsPlacement,
                         onControlsPlacementChange = viewModel::setControlsPlacement,
                         controlsAlignment = uiState.controlsAlignment,
@@ -1157,6 +1304,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onBackdropStyleChange = viewModel::setBackdropStyle,
                     albumArtScale = uiState.albumArtScale,
                     onAlbumArtScaleChange = viewModel::setAlbumArtScale,
+                    albumArtHorizontalAlign = uiState.albumArtHorizontalAlign,
+                    onAlbumArtHorizontalAlignChange = viewModel::setAlbumArtHorizontalAlign,
+                    albumArtVerticalAlign = uiState.albumArtVerticalAlign,
+                    onAlbumArtVerticalAlignChange = viewModel::setAlbumArtVerticalAlign,
                     artCornerRadiusDp = uiState.artCornerRadiusDp,
                     onArtCornerRadiusDpChange = viewModel::setArtCornerRadiusDp,
                     titleScale = uiState.titleScale,
@@ -1241,6 +1392,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onPlayPauseArtZoomChange = viewModel::setPlayPauseArtZoom,
                     onPickCustomBackground = launchBackgroundPicker,
                     onClearCustomBackground = viewModel::clearCustomBackground,
+                    onPickCustomHeaderGif = launchHeaderGifPicker,
+                    onClearCustomHeaderGif = viewModel::clearCustomHeaderGif,
+                    onAlbumArtHorizontalAlignChange = viewModel::setAlbumArtHorizontalAlign,
+                    onAlbumArtVerticalAlignChange = viewModel::setAlbumArtVerticalAlign,
                     onCustomBackgroundBlurChange = viewModel::setCustomBackgroundBlur,
                     onCustomBackgroundBlurRadiusChange = viewModel::setCustomBackgroundBlurRadius,
                     onCustomBackgroundDimChange = viewModel::setCustomBackgroundDim,
@@ -1335,6 +1490,56 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         viewModel.createPlaylist(name, initialSongId = targetSong.id)
                     },
                     onDismiss = { songToAddToPlaylist = null }
+                )
+            }
+
+            if (songsToAddToPlaylist.isNotEmpty()) {
+                val batch = songsToAddToPlaylist
+                AddToPlaylistDialog(
+                    songs = batch,
+                    playlists = uiState.playlists,
+                    onSelectPlaylist = { playlist ->
+                        viewModel.addSongsToPlaylist(playlist.id, playlist.name, batch.map { it.id })
+                        songSelectionState.clear()
+                    },
+                    onCreateNewPlaylist = { name ->
+                        viewModel.createPlaylistAndAddSongs(name, batch.map { it.id })
+                        songSelectionState.clear()
+                    },
+                    onDismiss = { songsToAddToPlaylist = emptyList() }
+                )
+            }
+
+            if (songsPendingDelete.isNotEmpty()) {
+                val toDelete = songsPendingDelete
+                AlertDialog(
+                    onDismissRequest = { songsPendingDelete = emptyList() },
+                    title = { Text("Delete from device?") },
+                    text = {
+                        Text(
+                            if (toDelete.size == 1) {
+                                "Delete \"${toDelete.first().title}\" from your device? This action cannot be undone."
+                            } else {
+                                "Delete ${toDelete.size} selected songs from your device? This action cannot be undone."
+                            }
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                songsPendingDelete = emptyList()
+                                executeDeleteSongs(toDelete)
+                            },
+                            modifier = Modifier.testTag("confirm_delete_songs_button")
+                        ) {
+                            Text("Delete")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { songsPendingDelete = emptyList() }) {
+                            Text("Cancel")
+                        }
+                    }
                 )
             }
 

@@ -154,7 +154,9 @@ internal fun ExpressivePlusNowPlayingContent(
     showArtistName: Boolean = true,
     showFavoriteButton: Boolean = true,
     showSecondaryControls: Boolean = true,
-    lyricsTextScale: Float = 1.0f
+    lyricsTextScale: Float = 1.0f,
+    albumArtHorizontalAlign: Float = 0f,
+    albumArtVerticalAlign: Float = 0f
 ) {
     val reducedMotion = rememberReducedMotion()
     val context = LocalContext.current
@@ -194,13 +196,25 @@ internal fun ExpressivePlusNowPlayingContent(
             .background(if (useCustomBgInPlayer) Color.Black.copy(alpha = 0.24f) else Color.Black)
     ) {
         val availableHeight = maxHeight
+        val availableWidth = maxWidth
         val compactHeight = availableHeight < 520.dp
+        val safeHAlign = albumArtHorizontalAlign.coerceIn(-1f, 1f)
+        val safeVAlign = albumArtVerticalAlign.coerceIn(-1f, 1f)
         val maxUpperArtHeight = (availableHeight * if (compactHeight) 0.44f else 0.56f).coerceAtLeast(150.dp)
+        val desiredArtHeight = (maxUpperArtHeight * (0.45f + 0.55f * normalizedScale)).coerceAtLeast(110.dp)
+        val clampedArtHeight = desiredArtHeight.coerceAtMost(availableHeight * 0.78f)
+        val targetOverflowZoom = if (normalizedScale > 1.0f) {
+            maxOf(desiredArtHeight / clampedArtHeight, 1f + (normalizedScale - 1.0f) * 0.55f).coerceIn(1f, 1.55f)
+        } else 1f
         val artHeight by animateDpAsState(
-            targetValue = (maxUpperArtHeight * (0.45f + 0.55f * normalizedScale))
-                .coerceIn(110.dp, availableHeight * 0.70f),
+            targetValue = clampedArtHeight,
             animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
             label = "expPlusArtHeight"
+        )
+        val artOverflowZoom by animateFloatAsState(
+            targetValue = targetOverflowZoom,
+            animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
+            label = "expPlusArtOverflowZoom"
         )
         val artHorizontalPad by animateDpAsState(
             targetValue = ((1f - normalizedScale).coerceAtLeast(0f) * 96f).dp,
@@ -221,6 +235,8 @@ internal fun ExpressivePlusNowPlayingContent(
             animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
             label = "expPlusArtTopPad"
         )
+        val maxShiftX = maxOf(artHorizontalPad, availableWidth * 0.16f)
+        val maxShiftY = (availableHeight * 0.06f).coerceIn(24.dp, 48.dp)
 
         // Upper edge-to-edge album artwork fading into deep pure black below
         val artSwipeState = rememberHorizontalSwipeSkipState()
@@ -230,6 +246,10 @@ internal fun ExpressivePlusNowPlayingContent(
                 .fillMaxWidth()
                 .padding(top = artTopPad, start = artHorizontalPad, end = artHorizontalPad)
                 .height(artHeight)
+                .graphicsLayer {
+                    translationX = maxShiftX.toPx() * safeHAlign
+                    translationY = maxShiftY.toPx() * safeVAlign
+                }
                 .then(artworkSharedModifier)
                 .then(
                     if (showArtShadow && artCorner > 0.dp) {
@@ -261,8 +281,8 @@ internal fun ExpressivePlusNowPlayingContent(
                         val progress = artSwipeState.progress
                         translationX = swipePx * 0.55f
                         rotationZ = (swipePx / artSwipeState.maxOffsetPx).coerceIn(-1f, 1f) * 2.5f
-                        scaleX = 1f - progress * 0.03f
-                        scaleY = 1f - progress * 0.03f
+                        scaleX = artOverflowZoom * (1f - progress * 0.03f)
+                        scaleY = artOverflowZoom * (1f - progress * 0.03f)
                         alpha = 1f - progress * 0.26f
                     },
                 contentAlignment = Alignment.Center

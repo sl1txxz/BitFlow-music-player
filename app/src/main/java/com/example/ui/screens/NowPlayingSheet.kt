@@ -481,6 +481,10 @@ fun NowPlayingOverlay(
     onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
     albumArtScale: Float = 1.0f,
     onAlbumArtScaleChange: (Float) -> Unit = {},
+    albumArtHorizontalAlign: Float = 0f,
+    onAlbumArtHorizontalAlignChange: (Float) -> Unit = {},
+    albumArtVerticalAlign: Float = 0f,
+    onAlbumArtVerticalAlignChange: (Float) -> Unit = {},
     controlsPlacement: NowPlayingControlsPlacement = NowPlayingControlsPlacement.BELOW_SEEK_BAR,
     onControlsPlacementChange: (NowPlayingControlsPlacement) -> Unit = {},
     controlsAlignment: NowPlayingControlsAlignment = NowPlayingControlsAlignment.CENTER,
@@ -894,6 +898,8 @@ fun NowPlayingOverlay(
                 liveArtScale = scale
                 onAlbumArtScaleChange(scale)
             },
+            albumArtHorizontalAlign = albumArtHorizontalAlign,
+            albumArtVerticalAlign = albumArtVerticalAlign,
             showArtShadow = showArtShadow,
             titleScale = titleScale,
             showArtistName = showArtistName,
@@ -1121,6 +1127,8 @@ fun NowPlayingOverlay(
                                 val modified = playbackState.playbackSpeed != 1.0f ||
                                     playbackState.playbackPitch != 1.0f ||
                                     albumArtScale != 1.0f ||
+                                    albumArtHorizontalAlign != 0f ||
+                                    albumArtVerticalAlign != 0f ||
                                     controlsPlacement != NowPlayingControlsPlacement.BELOW_SEEK_BAR ||
                                     controlsAlignment != NowPlayingControlsAlignment.CENTER ||
                                     buttonOrder != NowPlayingButtonOrder.PREV_PLAY_NEXT ||
@@ -1413,7 +1421,9 @@ fun NowPlayingOverlay(
                         showFavoriteButton = showFavoriteButton,
                         showSecondaryControls = showSecondaryControls,
                         lyricsTextScale = lyricsTextScale,
-                        playPauseArtZoom = playPauseArtZoom
+                        playPauseArtZoom = playPauseArtZoom,
+                        albumArtHorizontalAlign = albumArtHorizontalAlign,
+                        albumArtVerticalAlign = albumArtVerticalAlign
                     )
                 } else if (isExpressivePlusLook) {
                     ExpressivePlusNowPlayingContent(
@@ -1465,7 +1475,9 @@ fun NowPlayingOverlay(
                         showArtistName = showArtistName,
                         showFavoriteButton = showFavoriteButton,
                         showSecondaryControls = showSecondaryControls,
-                        lyricsTextScale = lyricsTextScale
+                        lyricsTextScale = lyricsTextScale,
+                        albumArtHorizontalAlign = albumArtHorizontalAlign,
+                        albumArtVerticalAlign = albumArtVerticalAlign
                     )
                 } else {
                     Box(
@@ -1648,17 +1660,27 @@ fun NowPlayingOverlay(
 
                 if (isExpressiveLook) {
                     val buttonSize = (if (compactHeight) 48.dp else 62.dp) * safeControlScale
-                    val maxArtAllowed = minOf(maxWidth * 0.98f, (maxHeight - 150.dp).coerceAtLeast(130.dp))
+                    val safeHAlign = albumArtHorizontalAlign.coerceIn(-1f, 1f)
+                    val safeVAlign = albumArtVerticalAlign.coerceIn(-1f, 1f)
+                    val maxArtAllowed = minOf(maxWidth, (maxHeight - 130.dp).coerceAtLeast(130.dp))
                     val minArtAllowed = (if (compactHeight) 64.dp else 110.dp).coerceAtMost(maxArtAllowed)
                     val baseSquareSize = if (compactHeight) {
                         minOf(maxWidth * 0.72f, (maxHeight - 244.dp).coerceIn(72.dp, 180.dp))
                     } else {
                         minOf(maxWidth * 0.78f, (maxHeight - 290.dp).coerceIn(190.dp, 316.dp))
                     }
+                    val desiredSquareSize = (baseSquareSize * liveArtScale).coerceAtLeast(minArtAllowed)
+                    val targetSquareLayoutSize = desiredSquareSize.coerceAtMost(maxArtAllowed)
+                    val targetSquareOverflowZoom = (desiredSquareSize / targetSquareLayoutSize).coerceIn(1f, 1.60f)
                     val squareSize by animateDpAsState(
-                        targetValue = (baseSquareSize * liveArtScale).coerceIn(minArtAllowed, maxArtAllowed),
+                        targetValue = targetSquareLayoutSize,
                         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "expressiveResizedSquare"
+                    )
+                    val squareOverflowZoom by animateFloatAsState(
+                        targetValue = targetSquareOverflowZoom,
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
+                        label = "expressiveOverflowZoom"
                     )
                     val targetSquareCorner = if (playbackState.isPlaying) {
                         artCornerRadiusDp.coerceIn(0f, 48f)
@@ -1675,6 +1697,8 @@ fun NowPlayingOverlay(
                         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "expressiveArtScale"
                     )
+                    val expressiveMaxShiftX = maxOf(((maxWidth - squareSize) / 2f).coerceAtLeast(0.dp), maxWidth * 0.18f)
+                    val expressiveMaxShiftY = 44.dp
 
                     val expressiveSeekBlock: @Composable () -> Unit = {
                         NowPlayingSeekSection(
@@ -1770,10 +1794,11 @@ fun NowPlayingOverlay(
                                             val swipePx = expressiveArtSwipe.offsetX.value
                                             val swipeProgress = expressiveArtSwipe.progress
                                             val tilt = (swipePx / expressiveArtSwipe.maxOffsetPx).coerceIn(-1f, 1f) * 3.5f
-                                            translationX = swipePx * 0.92f
+                                            translationX = (expressiveMaxShiftX.toPx() * safeHAlign) + swipePx * 0.92f
+                                            translationY = expressiveMaxShiftY.toPx() * safeVAlign
                                             rotationZ = tilt
-                                            scaleX = squarePlayScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
-                                            scaleY = squarePlayScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
+                                            scaleX = squarePlayScale * squareOverflowZoom * artworkSongPop.value * (1f - swipeProgress * 0.04f)
+                                            scaleY = squarePlayScale * squareOverflowZoom * artworkSongPop.value * (1f - swipeProgress * 0.04f)
                                         }
                                 ) {
                                     AlbumArtwork(
@@ -1889,18 +1914,30 @@ fun NowPlayingOverlay(
                         songId = song.id
                     ) || lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
                     val reservedVertical = (if (compactHeight) 182.dp else 224.dp) + if (showDefaultLyricPreview) 54.dp else 0.dp
-                    val maxArtAllowed = minOf(maxWidth * 0.98f, (maxHeight - 150.dp).coerceAtLeast(130.dp))
+                    val safeHAlign = albumArtHorizontalAlign.coerceIn(-1f, 1f)
+                    val safeVAlign = albumArtVerticalAlign.coerceIn(-1f, 1f)
+                    val maxArtAllowed = minOf(maxWidth, (maxHeight - 130.dp).coerceAtLeast(130.dp))
                     val minArtAllowed = (if (compactHeight) 64.dp else 110.dp).coerceAtMost(maxArtAllowed)
                     val baseArtSize = if (compactHeight) {
                         minOf(maxWidth * 0.80f, (maxHeight - reservedVertical).coerceIn(72.dp, 220.dp))
                     } else {
                         minOf(maxWidth * 0.78f, (maxHeight - reservedVertical).coerceIn(190.dp, 324.dp))
                     }
+                    val desiredArtSize = (baseArtSize * liveArtScale).coerceAtLeast(minArtAllowed)
+                    val targetArtLayoutSize = desiredArtSize.coerceAtMost(maxArtAllowed)
+                    val targetArtOverflowZoom = (desiredArtSize / targetArtLayoutSize).coerceIn(1f, 1.60f)
                     val artSize by animateDpAsState(
-                        targetValue = (baseArtSize * liveArtScale).coerceIn(minArtAllowed, maxArtAllowed),
+                        targetValue = targetArtLayoutSize,
                         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
                         label = "defaultResizedArt"
                     )
+                    val artOverflowZoom by animateFloatAsState(
+                        targetValue = targetArtOverflowZoom,
+                        animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
+                        label = "defaultOverflowZoom"
+                    )
+                    val defaultMaxShiftX = maxOf(((maxWidth - artSize) / 2f).coerceAtLeast(0.dp), maxWidth * 0.18f)
+                    val defaultMaxShiftY = 44.dp
                     val afterArtGap = if (compactHeight) 6.dp else 14.dp
                     val beforeTransportGap = if (compactHeight) 6.dp else 12.dp
                     val afterTransportGap = if (compactHeight) 4.dp else 10.dp
@@ -2009,10 +2046,11 @@ fun NowPlayingOverlay(
                                             val swipePx = defaultArtSwipe.offsetX.value
                                             val swipeProgress = defaultArtSwipe.progress
                                             val tilt = (swipePx / defaultArtSwipe.maxOffsetPx).coerceIn(-1f, 1f) * 3.5f
-                                            translationX = swipePx * 0.92f
+                                            translationX = (defaultMaxShiftX.toPx() * safeHAlign) + swipePx * 0.92f
+                                            translationY = defaultMaxShiftY.toPx() * safeVAlign
                                             rotationZ = tilt
-                                            scaleX = artScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
-                                            scaleY = artScale * artworkSongPop.value * (1f - swipeProgress * 0.04f)
+                                            scaleX = artScale * artOverflowZoom * artworkSongPop.value * (1f - swipeProgress * 0.04f)
+                                            scaleY = artScale * artOverflowZoom * artworkSongPop.value * (1f - swipeProgress * 0.04f)
                                         }
                                 ) {
                                     AlbumArtwork(
@@ -2407,6 +2445,78 @@ fun NowPlayingOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("now_playing_art_size_slider")
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Album Art Horizontal Alignment",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = formatArtAlignLabel(albumArtHorizontalAlign, "Left", "Right"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = albumArtHorizontalAlign.coerceIn(-1f, 1f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                            onAlbumArtHorizontalAlignChange(stepped)
+                        },
+                        valueRange = -1f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_art_h_align_slider")
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Album Art Vertical Alignment",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = menuTextColor
+                        )
+                        Text(
+                            text = formatArtAlignLabel(albumArtVerticalAlign, "Top", "Bottom"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = menuAccentColor
+                        )
+                    }
+                    Slider(
+                        value = albumArtVerticalAlign.coerceIn(-1f, 1f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                            onAlbumArtVerticalAlignChange(stepped)
+                        },
+                        valueRange = -1f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = menuAccentColor,
+                            activeTrackColor = menuAccentColor,
+                            inactiveTrackColor = menuUnselectedBg
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_art_v_align_slider")
                     )
                 }
 
@@ -4373,5 +4483,14 @@ internal fun hasMatchingLyricsForSong(
         )
     if (!titleMatches) return false
     return content.syncedLines.any { it.text.isNotBlank() } || content.plainLyrics.isNotBlank()
+}
+
+internal fun formatArtAlignLabel(value: Float, negLabel: String, posLabel: String): String {
+    val pct = (value.coerceIn(-1f, 1f) * 100f).roundToInt()
+    return when {
+        pct == 0 -> "Center"
+        pct < 0 -> "$negLabel ${-pct}%"
+        else -> "$posLabel $pct%"
+    }
 }
 
