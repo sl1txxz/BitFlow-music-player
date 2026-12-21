@@ -4141,6 +4141,19 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("extera_cover_artwork").assertIsDisplayed()
     }
+
+    @Test
+    fun `mainActivity launches and resumes cleanly without forcing invalid 120hz on 60hz display`() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        assertFalse(activity.isFinishing)
+        assertTrue(
+            "Single-mode 60Hz display should not force preferredRefreshRate=120f",
+            activity.window.attributes.preferredRefreshRate < 119f
+        )
+        controller.pause().stop().destroy()
+    }
 }
 
 

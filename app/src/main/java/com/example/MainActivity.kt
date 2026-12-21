@@ -21,9 +21,13 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(darkBarColor),
             navigationBarStyle = SystemBarStyle.dark(darkBarColor)
         )
-        configureHighRefreshRate()
         setContent {
             SonoraApp(viewModel = musicViewModel)
+        }
+        window.decorView.post {
+            if (!isDestroyed && !isFinishing) {
+                configureHighRefreshRate()
+            }
         }
     }
 
@@ -39,28 +43,30 @@ class MainActivity : ComponentActivity() {
             } else {
                 @Suppress("DEPRECATION")
                 windowManager?.defaultDisplay
-            }
-            val currentMode = activeDisplay?.mode
-            val supportedModes = activeDisplay?.supportedModes
-            val highestMode = if (currentMode != null && supportedModes != null) {
-                supportedModes
-                    .filter {
-                        it.physicalWidth == currentMode.physicalWidth &&
-                            it.physicalHeight == currentMode.physicalHeight
-                    }
-                    .maxByOrNull { it.refreshRate }
-                    ?: supportedModes.maxByOrNull { it.refreshRate }
-            } else {
-                null
+            } ?: return
+            val currentMode = activeDisplay.mode ?: return
+            val supportedModes = activeDisplay.supportedModes ?: return
+            if (supportedModes.size <= 1) return
+
+            val highestMode = supportedModes
+                .filter {
+                    it.physicalWidth == currentMode.physicalWidth &&
+                        it.physicalHeight == currentMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+                ?: return
+
+            if (highestMode.modeId == currentMode.modeId ||
+                highestMode.refreshRate <= currentMode.refreshRate + 1f
+            ) {
+                return
             }
 
-            window.attributes = window.attributes.apply {
-                if (highestMode != null) {
-                    preferredDisplayModeId = highestMode.modeId
-                    preferredRefreshRate = highestMode.refreshRate.coerceAtLeast(120f)
-                } else {
-                    preferredRefreshRate = 120f
-                }
+            val attrs = window.attributes
+            if (attrs.preferredDisplayModeId != highestMode.modeId) {
+                attrs.preferredDisplayModeId = highestMode.modeId
+                attrs.preferredRefreshRate = highestMode.refreshRate
+                window.attributes = attrs
             }
         }
     }

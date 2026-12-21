@@ -92,6 +92,8 @@ import com.example.ui.theme.rememberReducedMotion
 import com.example.widget.EchoXControlsWidgetProvider
 import com.example.widget.EchoXLyricsWidgetProvider
 import com.example.widget.EchoXWidgetProvider
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -243,6 +245,13 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var songsPendingDelete by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
     var songToEditMetadata by remember { mutableStateOf<SongEntity?>(null) }
     val songSelectionState = remember { SongSelectionState() }
+    var startupUiSettled by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        delay(220L)
+        startupUiSettled = true
+    }
 
     val openSongWithMotion: (SongEntity, List<SongEntity>) -> Unit = remember(viewModel) {
         { song, queue ->
@@ -1639,7 +1648,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 )
             }
 
-            if (uiState.preferencesLoaded &&
+            if (startupUiSettled &&
+                uiState.preferencesLoaded &&
+                uiState.backgroundStatusLoaded &&
                 !uiState.backgroundUsagePromptDismissed &&
                 (!uiState.isIgnoringBatteryOptimizations || !uiState.hasNotificationPermission)
             ) {

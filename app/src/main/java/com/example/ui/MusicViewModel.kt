@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -118,6 +119,7 @@ data class MusicLibraryUiState(
     val miuixUiEnabled: Boolean = false,
     val preferencesLoaded: Boolean = false,
     val backgroundUsagePromptDismissed: Boolean = false,
+    val backgroundStatusLoaded: Boolean = false,
     val isIgnoringBatteryOptimizations: Boolean = false,
     val hasNotificationPermission: Boolean = true,
     val showRemainingTime: Boolean = false,
@@ -161,7 +163,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchQuery = MutableStateFlow("")
     private val _isSyncing = MutableStateFlow(false)
     private val _hasPermission = MutableStateFlow(repository.hasAudioPermission())
-    private val _backgroundStatus = MutableStateFlow(readBackgroundStatus())
+    private val _backgroundStatus = MutableStateFlow(
+        BackgroundStatusSnapshot(
+            isIgnoringBatteryOptimizations = false,
+            hasNotificationPermission = BackgroundPlaybackHelper.hasNotificationPermission(app),
+            backgroundStatusLoaded = false
+        )
+    )
     private val _lastSyncResult = MutableStateFlow<SyncResult?>(null)
 
     private val _lyricsState = MutableStateFlow(LyricsUiState())
@@ -193,6 +201,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 mostPlayedSongs = songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount }
             )
         }
+        .flowOn(Dispatchers.Default)
 
     private val baseLibraryFlow = combine(
         libraryGroupsFlow,
@@ -273,6 +282,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             miuixUiEnabled = inter.prefs.miuixUiEnabled,
             preferencesLoaded = true,
             backgroundUsagePromptDismissed = inter.prefs.backgroundUsagePromptDismissed,
+            backgroundStatusLoaded = bgStatus.backgroundStatusLoaded,
             isIgnoringBatteryOptimizations = bgStatus.isIgnoringBatteryOptimizations,
             hasNotificationPermission = bgStatus.hasNotificationPermission,
             showRemainingTime = inter.prefs.showRemainingTime,
@@ -294,18 +304,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             lyricsOffsetsMs = inter.prefs.lyricsOffsetsMs,
             lyricsRomanizationEnabled = inter.prefs.lyricsRomanizationEnabled
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MusicLibraryUiState(
-            hasAudioPermission = repository.hasAudioPermission(),
-            isIgnoringBatteryOptimizations = BackgroundPlaybackHelper.isIgnoringBatteryOptimizations(app),
-            hasNotificationPermission = BackgroundPlaybackHelper.hasNotificationPermission(app)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = MusicLibraryUiState(
+                hasAudioPermission = repository.hasAudioPermission(),
+                hasNotificationPermission = BackgroundPlaybackHelper.hasNotificationPermission(app)
+            )
         )
-    )
 
     init {
-        playbackController.connect()
+        refreshBackgroundStatusAsync()
+        viewModelScope.launch {
+            delay(150L)
+            playbackController.connect()
+        }
         viewModelScope.launch(Dispatchers.IO) {
             app.database.musicDao().deleteSongById(-1001L)
         }
@@ -374,16 +388,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     // Device Library Sync & Permissions
     fun refreshPermissionState() {
-        _backgroundStatus.value = readBackgroundStatus()
+        refreshBackgroundStatusAsync()
         val granted = repository.hasAudioPermission()
-        _hasPermission.value = granted
+        if (_hasPermission.value != granted) {
+            _hasPermission.value = granted
+        }
         if (granted) {
             syncDeviceMusic(runMediaScanner = false, silentIfNoChanges = true)
         }
     }
 
     fun onNotificationPermissionResult(granted: Boolean) {
-        _backgroundStatus.value = readBackgroundStatus()
+        refreshBackgroundStatusAsync()
         if (!granted) {
             viewModelScope.launch {
                 _events.emit("Notifications blocked. Enable them in Settings to keep media controls visible.")
@@ -395,10 +411,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setBackgroundUsagePromptDismissed(dismissed) }
     }
 
+    private fun refreshBackgroundStatusAsync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val latest = readBackgroundStatus()
+            if (latest != _backgroundStatus.value) {
+                _backgroundStatus.value = latest
+            }
+        }
+    }
+
     private fun readBackgroundStatus(): BackgroundStatusSnapshot {
         return BackgroundStatusSnapshot(
             isIgnoringBatteryOptimizations = BackgroundPlaybackHelper.isIgnoringBatteryOptimizations(app),
-            hasNotificationPermission = BackgroundPlaybackHelper.hasNotificationPermission(app)
+            hasNotificationPermission = BackgroundPlaybackHelper.hasNotificationPermission(app),
+            backgroundStatusLoaded = true
         )
     }
 
@@ -1320,7 +1346,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private data class BackgroundStatusSnapshot(
         val isIgnoringBatteryOptimizations: Boolean,
-        val hasNotificationPermission: Boolean
+        val hasNotificationPermission: Boolean,
+        val backgroundStatusLoaded: Boolean = false
     )
 
     private data class LibraryIntermediate(

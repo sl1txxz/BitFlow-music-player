@@ -283,6 +283,7 @@ fun HomeScreen(
                             val gifRequest = remember(context, gifModel) {
                                 ImageRequest.Builder(context)
                                     .data(gifModel)
+                                    .size(192, 144)
                                     .crossfade(false)
                                     .apply {
                                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
