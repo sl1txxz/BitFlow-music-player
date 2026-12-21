@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -1653,8 +1654,11 @@ class ExampleRobolectricTest {
 
         // Tap 1: like
         composeRule.onNodeWithTag("now_playing_favorite").performClick()
-        composeRule.waitUntil(timeoutMillis = 3_000L) {
-            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == true }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == true } &&
+                composeRule.onAllNodesWithContentDescription("Remove favorite")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Remove favorite").assertIsDisplayed()
@@ -1664,8 +1668,11 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Remove favorite").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_favorite").performClick()
-        composeRule.waitUntil(timeoutMillis = 3_000L) {
-            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == false }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runBlocking { dao.getSongById(staleInitialSong.id)?.isFavorite == false } &&
+                composeRule.onAllNodesWithContentDescription("Favorite")
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Favorite").assertIsDisplayed()
