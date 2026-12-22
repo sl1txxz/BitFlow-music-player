@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -382,6 +383,7 @@ internal fun ExpressiveLookSelectorGrid(
                         NowPlayingLook.CARD_STYLE -> Icons.Rounded.ViewAgenda
                         NowPlayingLook.ACCORD -> Icons.Rounded.GraphicEq
                         NowPlayingLook.EXTERA -> Icons.Rounded.Waves
+                        NowPlayingLook.EDITORIAL -> Icons.Rounded.AutoStories
                     }
                     Surface(
                         shape = RoundedCornerShape(corner),

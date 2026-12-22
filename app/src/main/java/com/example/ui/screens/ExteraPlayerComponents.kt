@@ -38,7 +38,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +79,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +99,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -876,6 +884,8 @@ internal fun ExteraControlsRow(
         onTap: () -> Unit
     ) {
         val interactionSource = remember { MutableInteractionSource() }
+        val currentOnTap by rememberUpdatedState(onTap)
+        val currentOnHoldDirection by rememberUpdatedState(onHoldDirection)
         Surface(
             shape = RoundedCornerShape(cornerRadius),
             color = tonalColor,
@@ -883,9 +893,24 @@ internal fun ExteraControlsRow(
                 .width(width)
                 .height(skipBase)
                 .clip(RoundedCornerShape(cornerRadius))
+                .indication(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple()
+                )
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    this.contentDescription = contentDescription
+                    onClick(label = contentDescription) {
+                        currentOnTap()
+                        true
+                    }
+                }
                 .pointerInput(buttonId, direction) {
                     awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val press = PressInteraction.Press(down.position)
+                        val pressJob = scope.launch { interactionSource.emit(press) }
                         pressedButton = buttonId
                         var isHolding = false
                         var stage = 1
@@ -894,24 +919,25 @@ internal fun ExteraControlsRow(
                             isHolding = true
                             echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
                             val m1 = if (direction < 0) 3f else 4f
-                            onHoldDirection(direction, true, m1)
+                            currentOnHoldDirection(direction, true, m1)
                             delay(2000L)
                             if (isHolding) {
                                 stage = 2
                                 val m2 = if (direction < 0) 6f else 7f
-                                onHoldDirection(direction, true, m2)
+                                currentOnHoldDirection(direction, true, m2)
                                 delay(2000L)
                                 if (isHolding) {
                                     stage = 3
                                     val m3 = if (direction < 0) 12f else 13f
-                                    onHoldDirection(direction, true, m3)
+                                    currentOnHoldDirection(direction, true, m3)
                                 }
                             }
                         }
                         var canceled = false
                         while (true) {
                             val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
                             if (change == null || !change.pressed) break
                             val x = change.position.x
                             val y = change.position.y
@@ -921,6 +947,14 @@ internal fun ExteraControlsRow(
                             }
                         }
                         holdJob.cancel()
+                        val wasCanceled = canceled
+                        scope.launch {
+                            pressJob.join()
+                            interactionSource.emit(
+                                if (wasCanceled) PressInteraction.Cancel(press)
+                                else PressInteraction.Release(press)
+                            )
+                        }
                         if (pressedButton == buttonId) pressedButton = -1
                         if (isHolding) {
                             val mult = when {
@@ -931,17 +965,13 @@ internal fun ExteraControlsRow(
                                 stage == 2 -> 7f
                                 else -> 13f
                             }
-                            onHoldDirection(direction, false, mult)
-                        } else if (!canceled) {
-                            onTap()
+                            currentOnHoldDirection(direction, false, mult)
+                        } else if (!wasCanceled) {
+                            echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
+                            currentOnTap()
                         }
                     }
                 }
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = androidx.compose.material3.ripple(),
-                    onClick = onTap
-                )
                 .testTag(tag)
         ) {
             Box(contentAlignment = Alignment.Center) {

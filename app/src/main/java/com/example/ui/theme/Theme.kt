@@ -467,7 +467,8 @@ enum class NowPlayingLook(val label: String) {
     EXPRESSIVE_PLUS("Expressive+"),
     CARD_STYLE("Card Style"),
     ACCORD("Accord"),
-    EXTERA("Extera")
+    EXTERA("Extera"),
+    EDITORIAL("Editorial")
 }
 
 enum class MiniPlayerStyle(val label: String) {

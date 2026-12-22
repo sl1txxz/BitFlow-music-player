@@ -940,8 +940,9 @@ fun NowPlayingOverlay(
     val isCardStyleLook = liveDraft.nowPlayingLook == NowPlayingLook.CARD_STYLE
     val isAccordLook = liveDraft.nowPlayingLook == NowPlayingLook.ACCORD
     val isExteraLook = liveDraft.nowPlayingLook == NowPlayingLook.EXTERA
+    val isEditorialLook = liveDraft.nowPlayingLook == NowPlayingLook.EDITORIAL
     val isLightCardStyle = isCardStyleLook && !isDarkTheme
-    val useLightMenuChrome = isLightCardStyle || (isExteraLook && !isDarkTheme)
+    val useLightMenuChrome = isLightCardStyle || ((isExteraLook || isEditorialLook) && !isDarkTheme)
     val hasRichPaletteLook = isExpressiveLook || isExpressivePlusLook
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInNowPlaying = customBg.isActive && customBg.applyToNowPlaying
@@ -984,6 +985,12 @@ fun NowPlayingOverlay(
                         (if (isDarkTheme) Color(0xFF0E0E0D) else Color(0xFFECEAE7)).copy(alpha = 0.62f)
                     )
                 )
+                NowPlayingLook.EDITORIAL -> Brush.verticalGradient(
+                    colors = listOf(
+                        (if (isDarkTheme) Color(0xFF1A1416) else Color(0xFFF4EFEA)).copy(alpha = 0.45f),
+                        (if (isDarkTheme) Color(0xFF140F11) else Color(0xFFEDE6DF)).copy(alpha = 0.62f)
+                    )
+                )
                 NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(
                     colors = listOf(
                         animatedBaseBg.copy(alpha = 0.52f),
@@ -1002,6 +1009,10 @@ fun NowPlayingOverlay(
                     val c = if (isDarkTheme) Color(0xFF171615) else Color(0xFFF8F7F5)
                     Brush.verticalGradient(colors = listOf(c, c))
                 }
+                NowPlayingLook.EDITORIAL -> {
+                    val c = if (isDarkTheme) Color(0xFF1A1416) else Color(0xFFF4EFEA)
+                    Brush.verticalGradient(colors = listOf(c, c))
+                }
                 NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
             }
         }
@@ -1010,18 +1021,18 @@ fun NowPlayingOverlay(
         NowPlayingLook.EXPRESSIVE -> Color.Black.copy(alpha = 0.30f)
         NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.46f)
         NowPlayingLook.CARD_STYLE -> rawCardStylePalette.cardSurface
-        NowPlayingLook.EXTERA -> Color.Transparent
+        NowPlayingLook.EXTERA, NowPlayingLook.EDITORIAL -> Color.Transparent
         NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> NowPlayingControlSurface
     }
     val menuAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) lerp(rawCardStylePalette.playCard, Color.Black, 0.52f) else rawCardStylePalette.onActiveChipCard
-        isExteraLook -> expPillAccent
+        isExteraLook || isEditorialLook -> expPillAccent
         hasRichPaletteLook -> expPillAccent
         else -> NowPlayingPlaySurface
     }
     val menuOnAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) Color.White else Color(0xFF062024)
-        isExteraLook -> expOnPillAccent
+        isExteraLook || isEditorialLook -> expOnPillAccent
         hasRichPaletteLook -> expOnPillAccent
         else -> NowPlayingPlayIcon
     }
@@ -1032,7 +1043,7 @@ fun NowPlayingOverlay(
     val menuBorderColor = if (useLightMenuChrome) Color.Black.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.10f)
     val menuContainerColor = when {
         isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
-        isExteraLook -> if (isDarkTheme) Color(0xFF1E1D1C) else Color(0xFFF5F4F2)
+        isExteraLook || isEditorialLook -> if (isDarkTheme) Color(0xFF1E1D1C) else Color(0xFFF5F4F2)
         isExpressivePlusLook -> Color(0xFF18181C)
         isExpressiveLook -> expMenuBg.copy(alpha = 1f)
         else -> NowPlayingDockBackground
@@ -1205,7 +1216,7 @@ fun NowPlayingOverlay(
             )
         }
         // Ambient artwork glow bloom on sheet rise
-        if (!isExpressivePlusLook && !isCardStyleLook && !isExteraLook && liveDraft.showAmbientGlow && !isPureBlackBackdrop) {
+        if (!isExpressivePlusLook && !isCardStyleLook && !isExteraLook && !isEditorialLook && liveDraft.showAmbientGlow && !isPureBlackBackdrop) {
             val glowColor = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface
             Box(
                 modifier = Modifier
@@ -1632,7 +1643,45 @@ fun NowPlayingOverlay(
                     }
                 }
 
-                if (isExteraLook) {
+                if (isEditorialLook) {
+                    EditorialNowPlayingContent(
+                        song = song,
+                        playbackState = playbackState,
+                        favoriteSong = favoriteSong,
+                        lyricsState = lyricsState,
+                        albumArtPalette = albumArtPalette,
+                        isDarkTheme = isDarkTheme,
+                        backdropStyle = liveDraft.backdropStyle,
+                        playPauseArtZoom = liveDraft.playPauseArtZoom,
+                        showArtistName = liveDraft.showArtistName,
+                        showFavoriteButton = liveDraft.showFavoriteButton,
+                        showSeekTimes = liveDraft.showSeekTimes,
+                        showRemainingTime = liveDraft.showRemainingTime,
+                        lyricsTextScale = liveDraft.lyricsTextScale,
+                        accentMode = liveDraft.nowPlayingAccentMode,
+                        lyricsOffsetMs = lyricsOffsetMs,
+                        lyricsRomanizationEnabled = lyricsRomanizationEnabled,
+                        liveArtScale = liveArtScale,
+                        onLiveArtScaleChange = { liveArtScale = it },
+                        onAlbumArtScaleCommit = handleArtScaleCommit,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        onCollapse = onCollapse,
+                        onPrepareLyrics = onPrepareLyrics,
+                        onOpenFullLyricsEditor = { showLyricsPanel = true },
+                        onOpenMoreMenu = { audioMenuExpanded = true },
+                        moreDropdownContent = playerMoreMenu,
+                        onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSeekTo = onSeekTo,
+                        onToggleFavorite = { onToggleFavorite(song) },
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onSkipPrevious = rawSkipPrevious,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = rawSkipNext,
+                        onSelectQueueIndex = onSelectQueueIndex
+                    )
+                } else if (isExteraLook) {
                     ExteraNowPlayingContent(
                         song = song,
                         playbackState = playbackState,
