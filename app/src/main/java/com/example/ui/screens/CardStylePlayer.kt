@@ -323,9 +323,8 @@ internal fun TrackMetaBadgeChip(
 }
 
 /**
- * 2x2 Material 3 Expressive look selector grid so all 4 player styles
- * (`Default`, `Expressive`, `Expressive+`, `Card Style`) display cleanly
- * without label truncation in narrow menus or compact phone screens.
+ * Material 3 Expressive look selector grid so all player styles display in a
+ * compact, symmetrical layout without excessive vertical height in menus.
  */
 @Composable
 internal fun ExpressiveLookSelectorGrid(
@@ -333,6 +332,7 @@ internal fun ExpressiveLookSelectorGrid(
     onSelect: (NowPlayingLook) -> Unit,
     testTagProvider: (NowPlayingLook) -> String,
     enabled: Boolean = true,
+    columns: Int = if (NowPlayingLook.entries.size >= 7) 3 else 2,
     selectedContainerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     selectedContentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     unselectedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
@@ -341,7 +341,7 @@ internal fun ExpressiveLookSelectorGrid(
 ) {
     val reducedMotion = rememberReducedMotion()
     val echoXHaptics = LocalEchoXHaptics.current
-    val rows = remember { NowPlayingLook.entries.chunked(2) }
+    val rows = remember(columns) { NowPlayingLook.entries.chunked(columns.coerceAtLeast(1)) }
 
     Column(
         modifier = modifier

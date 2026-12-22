@@ -119,13 +119,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -1376,63 +1374,80 @@ fun NowPlayingOverlay(
                                     )
                                 }
 
-                                val modified = playbackState.playbackSpeed != 1.0f ||
-                                    playbackState.playbackPitch != 1.0f ||
-                                    liveDraft.albumArtScale != 1.0f ||
-                                    liveDraft.albumArtHorizontalAlign != 0f ||
-                                    liveDraft.albumArtVerticalAlign != 0f ||
-                                    liveDraft.controlsPlacement != NowPlayingControlsPlacement.BELOW_SEEK_BAR ||
-                                    liveDraft.controlsAlignment != NowPlayingControlsAlignment.CENTER ||
-                                    liveDraft.buttonOrder != NowPlayingButtonOrder.PREV_PLAY_NEXT ||
-                                    liveDraft.controlsAlpha != 1.0f ||
-                                    liveDraft.lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR ||
-                                    liveDraft.lyricsAlignment != NowPlayingControlsAlignment.LEFT ||
-                                    liveDraft.artCornerRadiusDp != 28f ||
-                                    !liveDraft.showArtShadow ||
-                                    liveDraft.titleAlignment != NowPlayingControlsAlignment.CENTER ||
-                                    !liveDraft.showLyricsPreview ||
-                                    !liveDraft.showBottomDock ||
-                                    !liveDraft.showSeekTimes ||
-                                    !liveDraft.showAmbientGlow ||
-                                    liveDraft.seekBarStyle != NowPlayingSeekBarStyle.WAVY ||
-                                    liveDraft.controlScale != 1.0f ||
-                                    liveDraft.cardCornerRadiusDp != 22f ||
-                                    liveDraft.elementSpacingDp != 10f ||
-                                    liveDraft.titleScale != 1.0f ||
-                                    liveDraft.showAlbumName ||
-                                    liveDraft.showTrackBadge ||
-                                    !liveDraft.showHeaderThemeToggle ||
-                                    liveDraft.nowPlayingAccentMode != NowPlayingAccentMode.ALBUM_ART ||
-                                    !liveDraft.cardStyleFullWidthSeekBar ||
-                                    liveDraft.showRemainingTime ||
-                                    liveDraft.playButtonShape != NowPlayingPlayButtonShape.ROUNDED ||
-                                    liveDraft.backdropStyle != NowPlayingBackdropStyle.GRADIENT ||
-                                    !liveDraft.showArtistName ||
-                                    !liveDraft.showFavoriteButton ||
-                                    !liveDraft.showSecondaryControls ||
-                                    !liveDraft.showVolumeSlider ||
-                                    liveDraft.lyricsTextScale != 1.0f ||
-                                    !liveDraft.playPauseArtZoom
-                                TextButton(
-                                    onClick = {
-                                        onResetAudioParams()
-                                        onResetLayoutCustomization()
-                                    },
-                                    enabled = modified,
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                    modifier = Modifier.testTag("reset_speed_pitch_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = null,
-                                        tint = if (modified) menuAccentColor else menuTextColor.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "Reset",
-                                        color = if (modified) menuAccentColor else menuTextColor.copy(alpha = 0.35f)
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            audioMenuExpanded = false
+                                            showLayoutPickerDialog = true
+                                        },
+                                        modifier = Modifier.testTag("np_menu_open_layout_picker")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ViewCarousel,
+                                            contentDescription = "Preview all ${NowPlayingLook.entries.size} looks",
+                                            tint = menuAccentColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    val modified = playbackState.playbackSpeed != 1.0f ||
+                                        playbackState.playbackPitch != 1.0f ||
+                                        liveDraft.albumArtScale != 1.0f ||
+                                        liveDraft.albumArtHorizontalAlign != 0f ||
+                                        liveDraft.albumArtVerticalAlign != 0f ||
+                                        liveDraft.controlsPlacement != NowPlayingControlsPlacement.BELOW_SEEK_BAR ||
+                                        liveDraft.controlsAlignment != NowPlayingControlsAlignment.CENTER ||
+                                        liveDraft.buttonOrder != NowPlayingButtonOrder.PREV_PLAY_NEXT ||
+                                        liveDraft.controlsAlpha != 1.0f ||
+                                        liveDraft.lyricsPlacement != NowPlayingLyricsPlacement.BELOW_SEEK_BAR ||
+                                        liveDraft.lyricsAlignment != NowPlayingControlsAlignment.LEFT ||
+                                        liveDraft.artCornerRadiusDp != 28f ||
+                                        !liveDraft.showArtShadow ||
+                                        liveDraft.titleAlignment != NowPlayingControlsAlignment.CENTER ||
+                                        !liveDraft.showLyricsPreview ||
+                                        !liveDraft.showBottomDock ||
+                                        !liveDraft.showSeekTimes ||
+                                        !liveDraft.showAmbientGlow ||
+                                        liveDraft.seekBarStyle != NowPlayingSeekBarStyle.WAVY ||
+                                        liveDraft.controlScale != 1.0f ||
+                                        liveDraft.cardCornerRadiusDp != 22f ||
+                                        liveDraft.elementSpacingDp != 10f ||
+                                        liveDraft.titleScale != 1.0f ||
+                                        liveDraft.showAlbumName ||
+                                        liveDraft.showTrackBadge ||
+                                        !liveDraft.showHeaderThemeToggle ||
+                                        liveDraft.nowPlayingAccentMode != NowPlayingAccentMode.ALBUM_ART ||
+                                        !liveDraft.cardStyleFullWidthSeekBar ||
+                                        liveDraft.showRemainingTime ||
+                                        liveDraft.playButtonShape != NowPlayingPlayButtonShape.ROUNDED ||
+                                        liveDraft.backdropStyle != NowPlayingBackdropStyle.GRADIENT ||
+                                        !liveDraft.showArtistName ||
+                                        !liveDraft.showFavoriteButton ||
+                                        !liveDraft.showSecondaryControls ||
+                                        !liveDraft.showVolumeSlider ||
+                                        liveDraft.lyricsTextScale != 1.0f ||
+                                        !liveDraft.playPauseArtZoom
+                                    TextButton(
+                                        onClick = {
+                                            onResetAudioParams()
+                                            onResetLayoutCustomization()
+                                        },
+                                        enabled = modified,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                        modifier = Modifier.testTag("reset_speed_pitch_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            tint = if (modified) menuAccentColor else menuTextColor.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "Reset",
+                                            color = if (modified) menuAccentColor else menuTextColor.copy(alpha = 0.35f)
+                                        )
+                                    }
                                 }
                             }
 
@@ -1451,41 +1466,6 @@ fun NowPlayingOverlay(
                                 unselectedContainerColor = menuUnselectedBg,
                                 unselectedContentColor = menuTextColor
                             )
-
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = menuUnselectedBg,
-                                onClick = {
-                                    audioMenuExpanded = false
-                                    showLayoutPickerDialog = true
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("np_menu_open_layout_picker")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ViewCarousel,
-                                        contentDescription = null,
-                                        tint = menuAccentColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = "Preview all ${NowPlayingLook.entries.size} looks",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = menuTextColor,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -5066,18 +5046,12 @@ internal fun LiveLyricPreviewBox(
         }
         val activeLine = syncedLines.getOrNull(activeIdx)
         val nextTimeMs = syncedLines.getOrNull(activeIdx + 1)?.timeMs
-        var smoothPosMs by remember(songId) { mutableLongStateOf(liveProgress.positionMs) }
-        LaunchedEffect(liveProgress.positionMs, playbackState.isPlaying, reducedMotion) {
-            smoothPosMs = liveProgress.positionMs
-            if (!playbackState.isPlaying || reducedMotion) return@LaunchedEffect
-            val basePos = liveProgress.positionMs
-            val startNs = withFrameNanos { it }
-            while (true) {
-                withFrameNanos { now ->
-                    smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
-                }
-            }
-        }
+        val smoothPosMs = rememberSmoothLyricPositionMs(
+            key = songId,
+            positionMs = liveProgress.positionMs,
+            isPlaying = playbackState.isPlaying,
+            enabled = true
+        )
         val boxAlign = when (alignment) {
             NowPlayingControlsAlignment.LEFT -> Alignment.CenterStart
             NowPlayingControlsAlignment.CENTER -> Alignment.Center

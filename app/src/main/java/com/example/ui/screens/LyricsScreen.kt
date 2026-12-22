@@ -87,12 +87,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -272,22 +270,12 @@ fun LyricsScreen(
     }
 
     val adjustedPosMs = (currentPosMs + lyricsOffsetMs).coerceAtLeast(0L)
-    var smoothPosMs by remember(activeSong?.id, lyricsContent?.trackKey) {
-        mutableLongStateOf(adjustedPosMs)
-    }
-    LaunchedEffect(adjustedPosMs, playbackState.isPlaying, reducedMotion, lyricsContent?.isSynced) {
-        smoothPosMs = adjustedPosMs
-        if (!playbackState.isPlaying || reducedMotion || lyricsContent?.isSynced != true) {
-            return@LaunchedEffect
-        }
-        val basePos = adjustedPosMs
-        val startNs = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
-            }
-        }
-    }
+    val smoothPosMs = rememberSmoothLyricPositionMs(
+        key = activeSong?.id to lyricsContent?.trackKey,
+        positionMs = adjustedPosMs,
+        isPlaying = playbackState.isPlaying,
+        enabled = lyricsContent?.isSynced == true
+    )
 
     val listState = rememberLazyListState()
     var isAutoScrollPaused by remember { mutableStateOf(false) }
@@ -963,6 +951,8 @@ fun LyricsScreen(
                                                 Text(
                                                     text = line.text,
                                                     style = lineStyle.copy(
+                                                        fontFamily = GoogleSansRoundedThinFontFamily,
+                                                        fontWeight = FontWeight.Thin,
                                                         textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
                                                         textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr
                                                     ),

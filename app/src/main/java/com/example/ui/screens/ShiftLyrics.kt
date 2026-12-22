@@ -104,6 +104,7 @@ import com.example.data.lyrics.SyncedLyricLine
 import com.example.ui.LyricsUiState
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.LocalEchoXHaptics
+import com.example.ui.theme.LocalPlaybackProgress
 import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 import kotlin.math.PI
@@ -117,6 +118,30 @@ internal const val UNSUNG_ALPHA_STRIP = 0.54f
 private val WIPE_FEATHER = 28.dp
 internal val LINE_FALLOFF_ALPHA_PHONE = floatArrayOf(1f, 0.72f, 0.56f, 0.44f, 0.36f, 0.28f)
 internal val LINE_FALLOFF_BLUR = arrayOf(0.dp, 0.9.dp, 1.3.dp, 2.0.dp, 2.8.dp)
+
+@Composable
+internal fun rememberSmoothLyricPositionMs(
+    key: Any?,
+    positionMs: Long,
+    isPlaying: Boolean,
+    enabled: Boolean = true
+): Long {
+    val reducedMotion = rememberReducedMotion()
+    val hasLiveClock = LocalPlaybackProgress.current != null
+    var smoothPosMs by remember(key) { mutableLongStateOf(positionMs) }
+    LaunchedEffect(positionMs, isPlaying, reducedMotion, enabled, hasLiveClock) {
+        smoothPosMs = positionMs
+        if (!hasLiveClock || !isPlaying || reducedMotion || !enabled) return@LaunchedEffect
+        val basePos = positionMs
+        val startNs = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
+            }
+        }
+    }
+    return smoothPosMs
+}
 
 private val SKELETON_BLOCKS = listOf(
     floatArrayOf(0.95f, 0.52f),
@@ -340,18 +365,12 @@ internal fun ShiftCurrentLyricStrip(
         findActiveSyncedLineIndex(syncedLines, adjustedPos, lookaheadMs = 120L)
     }
 
-    var smoothPosMs by remember(song.id) { mutableLongStateOf(adjustedPos) }
-    LaunchedEffect(adjustedPos, isPlaying, reducedMotion) {
-        smoothPosMs = adjustedPos
-        if (!isPlaying || reducedMotion || syncedLines.isEmpty()) return@LaunchedEffect
-        val basePos = adjustedPos
-        val startNs = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
-            }
-        }
-    }
+    val smoothPosMs = rememberSmoothLyricPositionMs(
+        key = song.id,
+        positionMs = adjustedPos,
+        isPlaying = isPlaying,
+        enabled = syncedLines.isNotEmpty()
+    )
 
     val currentLine = syncedLines.getOrNull(activeIdx)
     val nextTimeMs = syncedLines.getOrNull(activeIdx + 1)?.timeMs
@@ -477,18 +496,12 @@ internal fun PosterLyricsPreview(
     }
 
     val adjustedPos = (positionMs - lyricsOffsetMs).coerceAtLeast(0L)
-    var smoothPosMs by remember(song.id) { mutableLongStateOf(adjustedPos) }
-    LaunchedEffect(adjustedPos, isPlaying, reducedMotion) {
-        smoothPosMs = adjustedPos
-        if (!isPlaying || reducedMotion || nonGapSynced.isEmpty()) return@LaunchedEffect
-        val basePos = adjustedPos
-        val startNs = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
-            }
-        }
-    }
+    val smoothPosMs = rememberSmoothLyricPositionMs(
+        key = song.id,
+        positionMs = adjustedPos,
+        isPlaying = isPlaying,
+        enabled = nonGapSynced.isNotEmpty()
+    )
 
     BoxWithConstraints(
         modifier = modifier
@@ -649,18 +662,12 @@ internal fun ShiftFullLyricsPanel(
     }
 
     val adjustedPos = (positionMs - lyricsOffsetMs).coerceAtLeast(0L)
-    var smoothPosMs by remember(song.id) { mutableLongStateOf(adjustedPos) }
-    LaunchedEffect(adjustedPos, isPlaying, reducedMotion) {
-        smoothPosMs = adjustedPos
-        if (!isPlaying || reducedMotion || !isSynced) return@LaunchedEffect
-        val basePos = adjustedPos
-        val startNs = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
-            }
-        }
-    }
+    val smoothPosMs = rememberSmoothLyricPositionMs(
+        key = song.id,
+        positionMs = adjustedPos,
+        isPlaying = isPlaying,
+        enabled = isSynced
+    )
 
     val activeIdx = remember(allLines, isSynced, adjustedPos) {
         if (isSynced) findActiveSyncedLineIndex(allLines, adjustedPos, lookaheadMs = 150L) else -1
