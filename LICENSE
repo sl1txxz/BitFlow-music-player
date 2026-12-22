@@ -1,0 +1,40 @@
+GNU GENERAL PUBLIC LICENSE
+Version 3, 29 June 2007 (or any later version)
+
+Copyright (C) 2026 EchoX contributors
+Telegram: https://t.me/undyingterminal
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program. If not, see:
+https://www.gnu.org/licenses/gpl-3.0.txt
+
+---
+
+Third-Party Attributions:
+
+1. exteraGram (https://github.com/exteraSquad/exteraGram)
+   Copyright (C) 2022-2026 @exteraGram
+   License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+   Adapted in ExteraPlayer.kt, ExteraPlayerComponents.kt, and ExteraMiniPlayer.kt.
+
+2. Koda (com.ivor.ivormusic) by Ivor
+   Editorial two-tone player look, morphing die-cut polygon artwork, italic serif
+   headline, and asymmetric PLAY/PAUSE word-pill layout inspired by and adapted in
+   EditorialPlayer.kt.
+
+3. Open-source libraries (Apache License 2.0):
+   - AndroidX (Compose, Material 3, Media3, Room, Navigation, DataStore, Lifecycle)
+   - Miuix (top.yukonga.miuix)
+   - Coil (io.coil-kt)
+   - Haze (dev.chrisbanes.haze)
+   - OkHttp (com.squareup.okhttp3)

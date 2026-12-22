@@ -1,17 +1,21 @@
 # EchoX — Material 3 Expressive Android Music Player
 
-**EchoX** (`com.echoexpressive.music.app`) is a native Android music player built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, and **Media3 ExoPlayer**. It pairs local device audio playback with dynamic album art theming, six customizable Now Playing layouts, synced/word-by-word lyrics, custom photo backgrounds, and home screen widgets.
+**EchoX** (`com.echoexpressive.music.app`) is a native Android music player built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, and **Media3 ExoPlayer**. It pairs local device audio playback with dynamic album art theming, seven customizable Now Playing layouts, synced/word-by-word lyrics, custom photo backgrounds, and home screen widgets.
+
+[![Telegram](https://img.shields.io/badge/Telegram-%40undyingterminal-26A5E4?logo=telegram&logoColor=white)](https://t.me/undyingterminal)
+[![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 
 ## Features
 
-### 6 Now Playing Player Looks
-Switch anytime from the 3×2 look selector grid in the player menu or Settings:
+### 7 Now Playing Player Looks
+Switch anytime from the look selector grid in the player menu or Settings:
 - **Default**: Album-tinted vertical gradient, resizable square artwork, squiggly/wavy seek bar, integrated lyric preview, and speed/pitch controls.
 - **Expressive**: Rich album-art palette gradients paired with *Playfair Display* & *Google Sans Rounded* typography.
 - **Expressive+**: Full-bleed edge-to-edge album artwork fading into a deep black canvas with a compact 5-button transport row.
 - **Card Style**: Modular rounded cards with a Light/Dark theme toggle in the header, `NOW PLAYING` pill, optional album subtitle and audio codec/year/size badge, chunky full-width progress bar card, and a 5-button quick dock with Queue access.
 - **Accord**: Adaptive Miuix UI layout with sliding expandable Lyrics and Up Next queue tabs.
 - **Extera**: 1-to-1 recreation of the **exteraGram** player look featuring CIELAB album cover palette extraction, animated radial rhythm glow & dust particles, morphing compact cover-to-lyrics/queue header, wavy scrub bar with floating time tooltip, expressive squircle transport controls with hold-to-accelerate seek (`3x/6x/12x` & `4x/7x/13x`), and a floating speed/pitch popup (`0.5x – 2x` + **Change Pitch**).
+- **Editorial**: Pure-flat two-tone magazine layout inspired by **Koda (Ivor)** featuring dynamic album-art palette extraction (with Accent Mode support), morphing die-cut `MaterialShapes` polygon artwork, italic *Playfair Display* headline, asymmetric bento controls with a `PLAY`/`PAUSE` word pill, wavy-to-flat scrubber with an animated pill thumb, Favorite/Shuffle/Repeat/Lyrics chips, inline synced lyrics, and a matching two-tone Up Next queue.
 
 ### Live Edit & Deep Now Playing Customization
 Customize every player look with live preview (`Apply` / `Cancel` / `Peek` 1:1) from **Customize Art & Buttons** or **Settings**:
@@ -65,7 +69,16 @@ The workflow at `.github/workflows/build.yml` runs on every push, tag (`v*`), pu
 3. Build Debug APK, Release APK, and Release AAB, package versioned artifacts with `SHA256SUMS.txt`, and publish a GitHub Step Summary.
 4. Automatically publish a GitHub Release on `v*` tags or when triggered manually with `publish_release=true`.
 
+## Community
+- **Telegram**: [t.me/undyingterminal](https://t.me/undyingterminal) — updates, feedback, and discussion.
+
 ## Open Source Attribution & Credits
-- **exteraGram (`exteraSquad/exteraGram`)** — Copyright © 2022-2026 `@exteraGram`, licensed under **GNU GPL v3 or later**. The **Extera** Now Playing look (`ExteraPlayer.kt`, `ExteraPlayerComponents.kt`) is adapted and rewritten idiomatically in Kotlin + Jetpack Compose with attribution from exteraGram's player architecture (`MusicPlayerSheet`, `WavySeekBar`, `PlayerControlsView`, `RhythmBackground`, `LyricsView`, `SpeedPitchMenuItem`, `CoverColorExtractor`).
+- **exteraGram (`exteraSquad/exteraGram`)** — Copyright © 2022–2026 `@exteraGram`, licensed under **GNU GPL v3 or later**. The **Extera** Now Playing look (`ExteraPlayer.kt`, `ExteraPlayerComponents.kt`) is adapted and rewritten idiomatically in Kotlin + Jetpack Compose with attribution from exteraGram's player architecture (`MusicPlayerSheet`, `WavySeekBar`, `PlayerControlsView`, `RhythmBackground`, `LyricsView`, `SpeedPitchMenuItem`, `CoverColorExtractor`).
+- **Koda (Ivor — `com.ivor.ivormusic`)** — The **Editorial** two-tone magazine Now Playing look (`EditorialPlayer.kt`), including morphing die-cut polygon artwork, italic serif headline, and asymmetric `PLAY`/`PAUSE` word-pill layout, is inspired by and adapted from Koda by Ivor.
 - **AndroidX / Jetpack Compose / Material 3 / Media3 / Room** (Apache-2.0)
 - **Miuix** (`top.yukonga.miuix`), **Coil**, **Haze** (`dev.chrisbanes.haze`), **OkHttp** (Apache-2.0)
+
+## License
+EchoX is licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)** — see the [LICENSE](LICENSE) file for details. Third-party libraries remain licensed under their respective terms (primarily Apache-2.0).
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but **without any warranty**.
