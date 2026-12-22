@@ -77,6 +77,7 @@ import androidx.compose.ui.zIndex
 import com.example.player.PlaybackUiState
 import com.example.ui.SonoraRoutes
 import com.example.ui.TopLevelDestination
+import com.example.data.local.effectiveArtUri
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.LocalCustomBackgroundConfig
 import com.example.ui.isTopLevelSelected
@@ -312,9 +313,10 @@ internal fun MiuixMiniPlayerBar(
     val isDark = miuixColors.background.luminance() < 0.5f
     val customBg = LocalCustomBackgroundConfig.current
 
+    val artUri = song.effectiveArtUri()
     var artTint by remember(song.id) { mutableStateOf<Color?>(null) }
-    LaunchedEffect(song.artUri) {
-        artTint = extractDarkTintFromArt(context, song.artUri)
+    LaunchedEffect(artUri) {
+        artTint = extractDarkTintFromArt(context, artUri)
     }
 
     val baseGlass = if (isDark) Color(0xFF1A1B1E) else Color(0xFFF6F7FA)
@@ -463,10 +465,11 @@ internal fun MiuixMiniPlayerBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AlbumArtwork(
-                        artUri = song.artUri,
+                        artUri = artUri,
                         contentDescription = song.title,
                         shape = RoundedCornerShape(10.dp),
                         iconSize = 20.dp,
+                        allowAnimation = true,
                         modifier = Modifier
                             .size(44.dp)
                             .then(artworkSharedModifier)

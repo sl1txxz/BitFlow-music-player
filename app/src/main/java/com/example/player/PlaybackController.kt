@@ -417,20 +417,59 @@ class PlaybackController(
         mediaController?.playbackParameters = PlaybackParameters(1.0f, 1.0f)
     }
 
-    fun updateCurrentSongMetadata(songId: Long, title: String, artist: String, album: String) {
+    fun updateCurrentSongMetadata(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String = "",
+        genre: String = ""
+    ) {
         _state.update { current ->
             val updatedQueue = current.queue.map { item ->
                 if (item.id == songId) {
-                    item.copy(title = title, artist = artist, album = album)
+                    item.copy(
+                        title = title,
+                        artist = artist,
+                        album = album,
+                        albumArtist = albumArtist,
+                        genre = genre,
+                        metadataEdited = true
+                    )
                 } else item
             }
             val updatedCurrent = if (current.currentSong?.id == songId) {
-                current.currentSong.copy(title = title, artist = artist, album = album)
+                current.currentSong.copy(
+                    title = title,
+                    artist = artist,
+                    album = album,
+                    albumArtist = albumArtist,
+                    genre = genre,
+                    metadataEdited = true
+                )
             } else current.currentSong
             current.copy(currentSong = updatedCurrent, queue = updatedQueue)
         }
         val after = _state.value
         EchoXWidgetProvider.updateAllWidgets(context, after.currentSong, after.isPlaying)
+    }
+
+    fun updateSongCustomArt(songId: Long, customArtUri: String?) {
+        _state.update { current ->
+            val updatedQueue = current.queue.map { item ->
+                if (item.id == songId) item.copy(customArtUri = customArtUri) else item
+            }
+            val updatedCurrent = if (current.currentSong?.id == songId) {
+                current.currentSong.copy(customArtUri = customArtUri)
+            } else {
+                current.currentSong
+            }
+            current.copy(currentSong = updatedCurrent, queue = updatedQueue)
+        }
+        val after = _state.value
+        if (after.currentSong?.id == songId) {
+            EchoXWidgetProvider.updateAllWidgets(context, after.currentSong, after.isPlaying)
+        }
     }
 
     fun updateSongFavorite(songId: Long, favorite: Boolean) {
@@ -597,9 +636,11 @@ class PlaybackController(
             .setAlbumTitle(album)
             .setAlbumArtist(albumArtist.ifBlank { artist })
             .setComposer(composer.ifBlank { null })
+            .setGenre(genre.ifBlank { null })
 
-        if (!artUri.isNullOrBlank()) {
-            metadataBuilder.setArtworkUri(artUri.toUri())
+        val displayArt = customArtUri?.takeIf { it.isNotBlank() } ?: artUri
+        if (!displayArt.isNullOrBlank()) {
+            metadataBuilder.setArtworkUri(displayArt.toUri())
         }
 
         return MediaItem.Builder()

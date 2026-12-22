@@ -17,6 +17,8 @@ import com.example.data.model.RepeatMode
 import com.example.data.model.SortOrder
 import com.example.data.model.SyncResult
 import com.example.data.model.sortSongs
+import com.example.data.local.effectiveArtUri
+import com.example.data.preferences.HomeSectionId
 import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
@@ -29,10 +31,12 @@ import com.example.ui.components.clearPersistedCustomBackground
 import com.example.ui.components.clearPersistedCustomHeaderGif
 import com.example.ui.components.clearPersistedHomeCustomBanner
 import com.example.ui.components.clearPersistedHomeUserAvatar
+import com.example.ui.components.clearSongCustomCover
 import com.example.ui.components.persistCustomBackgroundImage
 import com.example.ui.components.persistCustomHeaderGif
 import com.example.ui.components.persistHomeCustomBanner
 import com.example.ui.components.persistHomeUserAvatar
+import com.example.ui.components.persistSongCustomCover
 import com.example.data.preferences.UserPreferences
 import com.example.player.BackgroundPlaybackHelper
 import com.example.player.EqualizerSpec
@@ -156,7 +160,11 @@ data class MusicLibraryUiState(
     val eqPreset: String = "Flat",
     val eqPreampDb: Float = 0f,
     val lyricsOffsetsMs: Map<Long, Long> = emptyMap(),
-    val lyricsRomanizationEnabled: Boolean = false
+    val lyricsRomanizationEnabled: Boolean = false,
+    val homeSectionOrder: List<HomeSectionId> = HomeSectionId.entries,
+    val hiddenHomeSections: Set<HomeSectionId> = emptySet(),
+    val shakeToShuffleEnabled: Boolean = false,
+    val shakeToShuffleSensitivity: Float = 0.5f
 )
 
 data class LyricsUiState(
@@ -330,7 +338,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             eqPreset = inter.prefs.eqPreset,
             eqPreampDb = inter.prefs.eqPreampDb,
             lyricsOffsetsMs = inter.prefs.lyricsOffsetsMs,
-            lyricsRomanizationEnabled = inter.prefs.lyricsRomanizationEnabled
+            lyricsRomanizationEnabled = inter.prefs.lyricsRomanizationEnabled,
+            homeSectionOrder = inter.prefs.homeSectionOrder,
+            hiddenHomeSections = inter.prefs.hiddenHomeSections,
+            shakeToShuffleEnabled = inter.prefs.shakeToShuffleEnabled,
+            shakeToShuffleSensitivity = inter.prefs.shakeToShuffleSensitivity
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -530,16 +542,34 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         title: String,
         artist: String,
         album: String,
+        albumArtist: String = "",
+        genre: String = "",
         refetchLyrics: Boolean = true
     ) {
         val cleanTitle = title.trim()
         val cleanArtist = artist.trim().ifBlank { "Unknown Artist" }
         val cleanAlbum = album.trim().ifBlank { "Unknown Album" }
+        val cleanAlbumArtist = albumArtist.trim()
+        val cleanGenre = genre.trim()
         if (cleanTitle.isBlank()) return
 
         viewModelScope.launch {
-            repository.updateTrackMetadata(songId, cleanTitle, cleanArtist, cleanAlbum)
-            playbackController.updateCurrentSongMetadata(songId, cleanTitle, cleanArtist, cleanAlbum)
+            repository.updateTrackMetadata(
+                songId = songId,
+                title = cleanTitle,
+                artist = cleanArtist,
+                album = cleanAlbum,
+                albumArtist = cleanAlbumArtist,
+                genre = cleanGenre
+            )
+            playbackController.updateCurrentSongMetadata(
+                songId = songId,
+                title = cleanTitle,
+                artist = cleanArtist,
+                album = cleanAlbum,
+                albumArtist = cleanAlbumArtist,
+                genre = cleanGenre
+            )
             _lyricsState.update {
                 it.copy(
                     songId = songId,
@@ -553,6 +583,28 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 fetchLyrics()
             }
             _events.emit("Updated track info: \"$cleanTitle\"")
+        }
+    }
+
+    fun setSongCustomCover(songId: Long, sourceUri: Uri) {
+        viewModelScope.launch {
+            val savedUri = persistSongCustomCover(app, songId, sourceUri)
+            if (savedUri != null) {
+                repository.updateCustomArtUri(songId, savedUri)
+                playbackController.updateSongCustomArt(songId, savedUri)
+                _events.emit("Custom song cover applied")
+            } else {
+                _events.emit("Unable to load selected cover")
+            }
+        }
+    }
+
+    fun clearSongCustomCover(songId: Long) {
+        viewModelScope.launch {
+            clearSongCustomCover(app, songId)
+            repository.updateCustomArtUri(songId, null)
+            playbackController.updateSongCustomArt(songId, null)
+            _events.emit("Restored original album art")
         }
     }
 
@@ -1243,6 +1295,62 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setHomeBannerDim(dim) }
     }
 
+    fun moveHomeSection(section: HomeSectionId, delta: Int) {
+        viewModelScope.launch {
+            val current = SettingsBackupCodec.normalizeHomeSectionOrder(uiState.value.homeSectionOrder).toMutableList()
+            val idx = current.indexOf(section)
+            if (idx < 0) return@launch
+            val targetIdx = (idx + delta).coerceIn(0, current.lastIndex)
+            if (targetIdx == idx) return@launch
+            val item = current.removeAt(idx)
+            current.add(targetIdx, item)
+            prefsRepository.setHomeSectionOrder(current)
+        }
+    }
+
+    fun setHomeSectionOrder(order: List<HomeSectionId>) {
+        viewModelScope.launch { prefsRepository.setHomeSectionOrder(order) }
+    }
+
+    fun toggleHomeSectionVisibility(section: HomeSectionId, visible: Boolean) {
+        viewModelScope.launch {
+            val updated = uiState.value.hiddenHomeSections.toMutableSet()
+            if (visible) {
+                updated.remove(section)
+            } else {
+                updated.add(section)
+            }
+            prefsRepository.setHiddenHomeSections(updated)
+        }
+    }
+
+    fun resetHomeLayout() {
+        viewModelScope.launch {
+            prefsRepository.setHomeSectionOrder(HomeSectionId.entries)
+            prefsRepository.setHiddenHomeSections(emptySet())
+            _events.emit("Home layout restored")
+        }
+    }
+
+    fun setShakeToShuffleEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setShakeToShuffleEnabled(enabled) }
+    }
+
+    fun setShakeToShuffleSensitivity(sensitivity: Float) {
+        viewModelScope.launch { prefsRepository.setShakeToShuffleSensitivity(sensitivity) }
+    }
+
+    fun triggerShakeShuffle() {
+        val pool = uiState.value.allSongs.ifEmpty { uiState.value.songs }
+        if (pool.isEmpty()) return
+        val shuffled = pool.shuffled()
+        playbackController.playQueue(shuffled, 0, shuffle = true)
+        viewModelScope.launch {
+            prefsRepository.setShuffleEnabled(true)
+            _events.emit("Shuffled ${shuffled.size} tracks")
+        }
+    }
+
     fun setEqEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setEqEnabled(enabled) }
     }
@@ -1395,7 +1503,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         return songs.filter { song ->
             song.title.contains(trimmed, ignoreCase = true) ||
                 song.artist.contains(trimmed, ignoreCase = true) ||
+                song.albumArtist.contains(trimmed, ignoreCase = true) ||
                 song.album.contains(trimmed, ignoreCase = true) ||
+                song.genre.contains(trimmed, ignoreCase = true) ||
                 song.composer.contains(trimmed, ignoreCase = true) ||
                 song.folderName.contains(trimmed, ignoreCase = true)
         }
@@ -1411,7 +1521,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     title = rep.album.ifBlank { "Unknown Album" },
                     artist = rep.albumArtist.ifBlank { rep.artist },
                     year = list.maxOfOrNull { it.year } ?: 0,
-                    artUri = list.firstNotNullOfOrNull { it.artUri },
+                    artUri = list.firstNotNullOfOrNull { it.effectiveArtUri() },
                     songCount = list.size,
                     totalDurationMs = list.sumOf { it.durationMs }
                 )
@@ -1426,7 +1536,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     artistName = artistName,
                     songCount = list.size,
                     albumCount = list.map { albumGroupKey(it) }.distinct().size,
-                    artUri = list.firstNotNullOfOrNull { it.artUri }
+                    artUri = list.firstNotNullOfOrNull { it.effectiveArtUri() }
                 )
             }
             .sortedBy { it.artistName.lowercase() }

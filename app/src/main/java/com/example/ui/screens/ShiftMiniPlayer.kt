@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.player.PlaybackUiState
+import com.example.data.local.effectiveArtUri
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.EchoXHapticAction
@@ -330,9 +331,10 @@ fun ShiftMiniPlayerBar(
     val isDark = colorScheme.surface.luminance() < 0.5f
     val scope = rememberCoroutineScope()
 
-    var artPalette by remember(song.artUri) { mutableStateOf<AlbumArtPalette?>(null) }
-    LaunchedEffect(song.artUri) {
-        artPalette = extractAlbumArtPalette(context, song.artUri)
+    val effectiveArtUri = song.effectiveArtUri()
+    var artPalette by remember(effectiveArtUri) { mutableStateOf<AlbumArtPalette?>(null) }
+    LaunchedEffect(effectiveArtUri) {
+        artPalette = extractAlbumArtPalette(context, effectiveArtUri)
     }
 
     val tintSeed = artPalette?.vibrant ?: colorScheme.primary
@@ -487,7 +489,7 @@ fun ShiftMiniPlayerBar(
                             .clip(RoundedCornerShape(ShiftMiniCoverRadius))
                     ) {
                         AnimatedContent(
-                            targetState = song.id to song.artUri,
+                            targetState = song.id to effectiveArtUri,
                             transitionSpec = {
                                 if (reducedMotion) {
                                     fadeIn(snap()) togetherWith fadeOut(snap())
@@ -507,6 +509,7 @@ fun ShiftMiniPlayerBar(
                                 shape = RoundedCornerShape(ShiftMiniCoverRadius),
                                 iconSize = 20.dp,
                                 decodeSizePx = 180,
+                                allowAnimation = true,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

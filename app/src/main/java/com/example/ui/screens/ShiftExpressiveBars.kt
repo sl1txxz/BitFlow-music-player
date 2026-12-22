@@ -123,6 +123,7 @@ import com.example.data.local.SongEntity
 import com.example.player.PlaybackUiState
 import com.example.ui.SonoraRoutes
 import com.example.ui.TopLevelDestination
+import com.example.data.local.effectiveArtUri
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.isTopLevelSelected
 import com.example.ui.theme.AlbumArtPalette
@@ -301,7 +302,8 @@ fun ShiftExpressiveMiniPlayerBar(
     val song = playbackState.currentSong ?: return
     val reducedMotion = rememberReducedMotion()
     val echoXHaptics = LocalEchoXHaptics.current
-    val colors = rememberShiftBarColors(artUri = song.artUri, deep = true)
+    val effectiveArtUri = song.effectiveArtUri()
+    val colors = rememberShiftBarColors(artUri = effectiveArtUri, deep = true)
     val liveProgress = rememberLivePlaybackProgress(playbackState)
 
     var dragPreviewX by remember { mutableFloatStateOf(0f) }
@@ -396,7 +398,7 @@ fun ShiftExpressiveMiniPlayerBar(
                             .background(colors.pill)
                     ) {
                         AnimatedContent(
-                            targetState = song.id to song.artUri,
+                            targetState = song.id to effectiveArtUri,
                             transitionSpec = {
                                 if (reducedMotion) {
                                     fadeIn(snap()) togetherWith fadeOut(snap())
@@ -416,6 +418,7 @@ fun ShiftExpressiveMiniPlayerBar(
                                 shape = RoundedCornerShape(MINI_ART_CORNER),
                                 iconSize = 20.dp,
                                 decodeSizePx = 180,
+                                allowAnimation = true,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -742,11 +745,12 @@ fun ShiftExpressiveQueueSheet(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 AlbumArtwork(
-                                    artUri = song.artUri,
+                                    artUri = song.effectiveArtUri(),
                                     contentDescription = song.title,
                                     shape = RoundedCornerShape(10.dp),
                                     iconSize = 18.dp,
                                     decodeSizePx = 140,
+                                    allowAnimation = false,
                                     modifier = Modifier.size(44.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {

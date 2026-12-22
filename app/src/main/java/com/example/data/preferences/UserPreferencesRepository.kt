@@ -83,6 +83,17 @@ enum class NowPlayingBackdropStyle(val label: String) {
     PURE_BLACK("AMOLED")
 }
 
+enum class HomeSectionId(val label: String, val description: String) {
+    WELCOME_BANNER("Welcome Banner", "Profile banner, greeting, and avatar"),
+    ACTION_BAR("Action Bar & Search", "Sync, import, and home search bar"),
+    QUICK_PILLS("Quick Pills", "History, Most Played, Shuffle All, Favorites"),
+    SUGGESTIONS("Suggestions Collage", "Smart mix 3×2 artwork grid"),
+    RECENTLY_PLAYED("Recently Played", "Horizontal row of recent listening history"),
+    TOP_ALBUMS("Top Albums", "Album cards carousel"),
+    TOP_ARTISTS("Top Artists", "Circular artist avatars carousel"),
+    ALL_SONGS("All Songs", "Playable home library tracks list")
+}
+
 data class UserPreferences(
     val sortOrder: SortOrder = SortOrder.DATE_MODIFIED,
     val shuffleEnabled: Boolean = false,
@@ -157,7 +168,11 @@ data class UserPreferences(
     val eqPreset: String = "Flat",
     val eqPreampDb: Float = 0f,
     val lyricsOffsetsMs: Map<Long, Long> = emptyMap(),
-    val lyricsRomanizationEnabled: Boolean = false
+    val lyricsRomanizationEnabled: Boolean = false,
+    val homeSectionOrder: List<HomeSectionId> = HomeSectionId.entries,
+    val hiddenHomeSections: Set<HomeSectionId> = emptySet(),
+    val shakeToShuffleEnabled: Boolean = false,
+    val shakeToShuffleSensitivity: Float = 0.5f
 )
 
 object SettingsBackupCodec {
@@ -243,6 +258,10 @@ object SettingsBackupCodec {
             if (prefs.lyricsOffsetsMs.isNotEmpty()) {
                 put("lyricsOffsets", encodeLyricsOffsets(prefs.lyricsOffsetsMs))
             }
+            put("homeSectionOrder", encodeHomeSectionOrder(prefs.homeSectionOrder))
+            put("hiddenHomeSections", encodeHiddenHomeSections(prefs.hiddenHomeSections))
+            put("shakeToShuffleEnabled", prefs.shakeToShuffleEnabled)
+            put("shakeToShuffleSensitivity", prefs.shakeToShuffleSensitivity.toDouble())
         }.toString(2)
     }
 
@@ -342,8 +361,42 @@ object SettingsBackupCodec {
             eqPreset = obj.optString("eqPreset", "Flat").ifBlank { "Flat" },
             eqPreampDb = obj.optDouble("eqPreampDb", 0.0).toFloat().coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB),
             lyricsOffsetsMs = decodeLyricsOffsets(obj.optString("lyricsOffsets")),
-            lyricsRomanizationEnabled = obj.optBoolean("lyricsRomanizationEnabled", false)
+            lyricsRomanizationEnabled = obj.optBoolean("lyricsRomanizationEnabled", false),
+            homeSectionOrder = decodeHomeSectionOrder(obj.optString("homeSectionOrder")),
+            hiddenHomeSections = decodeHiddenHomeSections(obj.optString("hiddenHomeSections")),
+            shakeToShuffleEnabled = obj.optBoolean("shakeToShuffleEnabled", false),
+            shakeToShuffleSensitivity = obj.optDouble("shakeToShuffleSensitivity", 0.5).toFloat().coerceIn(0f, 1f)
         )
+    }
+
+    internal fun encodeHomeSectionOrder(order: List<HomeSectionId>): String {
+        return normalizeHomeSectionOrder(order).joinToString(",") { it.name }
+    }
+
+    internal fun decodeHomeSectionOrder(raw: String?): List<HomeSectionId> {
+        if (raw.isNullOrBlank()) return HomeSectionId.entries
+        val parsed = raw.split(',').mapNotNull { token ->
+            HomeSectionId.entries.firstOrNull { it.name.equals(token.trim(), ignoreCase = true) }
+        }
+        return normalizeHomeSectionOrder(parsed)
+    }
+
+    internal fun normalizeHomeSectionOrder(order: List<HomeSectionId>): List<HomeSectionId> {
+        val seen = LinkedHashSet<HomeSectionId>()
+        order.forEach { seen.add(it) }
+        HomeSectionId.entries.forEach { seen.add(it) }
+        return seen.toList()
+    }
+
+    internal fun encodeHiddenHomeSections(hidden: Set<HomeSectionId>): String {
+        return HomeSectionId.entries.filter { it in hidden }.joinToString(",") { it.name }
+    }
+
+    internal fun decodeHiddenHomeSections(raw: String?): Set<HomeSectionId> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return raw.split(',').mapNotNull { token ->
+            HomeSectionId.entries.firstOrNull { it.name.equals(token.trim(), ignoreCase = true) }
+        }.toSet()
     }
 
     internal fun encodeLyricsOffsets(offsets: Map<Long, Long>): String {
@@ -453,6 +506,10 @@ class UserPreferencesRepository(private val context: Context) {
         val EQ_PREAMP_DB = floatPreferencesKey("eq_preamp_db")
         val LYRICS_OFFSETS_JSON = stringPreferencesKey("lyrics_offsets_json")
         val LYRICS_ROMANIZATION_ENABLED = booleanPreferencesKey("lyrics_romanization_enabled")
+        val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
+        val HIDDEN_HOME_SECTIONS = stringPreferencesKey("hidden_home_sections")
+        val SHAKE_TO_SHUFFLE_ENABLED = booleanPreferencesKey("shake_to_shuffle_enabled")
+        val SHAKE_TO_SHUFFLE_SENSITIVITY = floatPreferencesKey("shake_to_shuffle_sensitivity")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -569,6 +626,18 @@ class UserPreferencesRepository(private val context: Context) {
     }
     suspend fun setLyricsRomanizationEnabled(value: Boolean) = edit {
         it[Keys.LYRICS_ROMANIZATION_ENABLED] = value
+    }
+    suspend fun setHomeSectionOrder(order: List<HomeSectionId>) = edit {
+        it[Keys.HOME_SECTION_ORDER] = SettingsBackupCodec.encodeHomeSectionOrder(order)
+    }
+    suspend fun setHiddenHomeSections(hidden: Set<HomeSectionId>) = edit {
+        it[Keys.HIDDEN_HOME_SECTIONS] = SettingsBackupCodec.encodeHiddenHomeSections(hidden)
+    }
+    suspend fun setShakeToShuffleEnabled(enabled: Boolean) = edit {
+        it[Keys.SHAKE_TO_SHUFFLE_ENABLED] = enabled
+    }
+    suspend fun setShakeToShuffleSensitivity(sensitivity: Float) = edit {
+        it[Keys.SHAKE_TO_SHUFFLE_SENSITIVITY] = sensitivity.coerceIn(0f, 1f)
     }
 
     suspend fun applyNowPlayingCustomization(draft: com.example.ui.screens.NowPlayingCustomizationDraft) {
@@ -693,6 +762,10 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.EQ_PREAMP_DB] = snapshot.eqPreampDb.coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB)
             prefs[Keys.LYRICS_OFFSETS_JSON] = SettingsBackupCodec.encodeLyricsOffsets(snapshot.lyricsOffsetsMs)
             prefs[Keys.LYRICS_ROMANIZATION_ENABLED] = snapshot.lyricsRomanizationEnabled
+            prefs[Keys.HOME_SECTION_ORDER] = SettingsBackupCodec.encodeHomeSectionOrder(snapshot.homeSectionOrder)
+            prefs[Keys.HIDDEN_HOME_SECTIONS] = SettingsBackupCodec.encodeHiddenHomeSections(snapshot.hiddenHomeSections)
+            prefs[Keys.SHAKE_TO_SHUFFLE_ENABLED] = snapshot.shakeToShuffleEnabled
+            prefs[Keys.SHAKE_TO_SHUFFLE_SENSITIVITY] = snapshot.shakeToShuffleSensitivity.coerceIn(0f, 1f)
         }
     }
 
@@ -796,7 +869,11 @@ class UserPreferencesRepository(private val context: Context) {
             eqPreset = prefs[Keys.EQ_PRESET]?.ifBlank { "Flat" } ?: "Flat",
             eqPreampDb = (prefs[Keys.EQ_PREAMP_DB] ?: 0f).coerceIn(EqualizerSpec.MIN_DB, EqualizerSpec.MAX_DB),
             lyricsOffsetsMs = SettingsBackupCodec.decodeLyricsOffsets(prefs[Keys.LYRICS_OFFSETS_JSON]),
-            lyricsRomanizationEnabled = prefs[Keys.LYRICS_ROMANIZATION_ENABLED] ?: false
+            lyricsRomanizationEnabled = prefs[Keys.LYRICS_ROMANIZATION_ENABLED] ?: false,
+            homeSectionOrder = SettingsBackupCodec.decodeHomeSectionOrder(prefs[Keys.HOME_SECTION_ORDER]),
+            hiddenHomeSections = SettingsBackupCodec.decodeHiddenHomeSections(prefs[Keys.HIDDEN_HOME_SECTIONS]),
+            shakeToShuffleEnabled = prefs[Keys.SHAKE_TO_SHUFFLE_ENABLED] ?: false,
+            shakeToShuffleSensitivity = (prefs[Keys.SHAKE_TO_SHUFFLE_SENSITIVITY] ?: 0.5f).coerceIn(0f, 1f)
         )
     }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -44,6 +45,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.net.toUri
 import androidx.media3.common.Player
@@ -98,6 +100,7 @@ import com.example.ui.screens.MiuixAccordNowPlayingOverlay
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.NowPlayingSeekSection
 import com.example.ui.screens.PosterLyricsPreview
+import com.example.ui.screens.PosterNowPlayingContent
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.findActiveSyncedLineIndex
 import com.example.ui.screens.formatRemainingDuration
@@ -4760,6 +4763,115 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dialog_home_banner_blur_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("dialog_home_banner_dim_slider").performScrollTo().assertIsDisplayed()
+    }
+
+    @OptIn(ExperimentalSharedTransitionApi::class)
+    @Test
+    fun `Poster player keeps album art bounded without overlapping controls when exiting lyrics`() {
+        val song = sampleSong(id = 815L, title = "Sunset Curve", artist = "Poster Trio", album = "Arc")
+        val synced = listOf(
+            SyncedLyricLine(timeMs = 1_000L, text = "Golden horizon line"),
+            SyncedLyricLine(timeMs = 4_000L, text = "Shadows along the rim")
+        )
+        val lyricsState = LyricsUiState(
+            songId = song.id,
+            queryTitle = song.title,
+            lyricsContent = LyricsContent(
+                trackKey = "poster::sunset",
+                title = song.title,
+                artist = song.artist,
+                plainLyrics = synced.joinToString("\n") { it.text },
+                syncedLines = synced,
+                sourceName = "LRCLIB"
+            )
+        )
+        val playbackState = PlaybackUiState(
+            currentSong = song,
+            queue = listOf(song),
+            currentIndex = 0,
+            isPlaying = false,
+            durationMs = 180_000L,
+            positionMs = 2_000L
+        )
+
+        composeRule.setContent {
+            SonoraTheme {
+                Box(modifier = Modifier.fillMaxWidth().height(840.dp)) {
+                    PosterNowPlayingContent(
+                        song = song,
+                        playbackState = playbackState,
+                        favoriteSong = false,
+                        lyricsState = lyricsState,
+                        albumArtPalette = null,
+                        showArtistName = true,
+                        showFavoriteButton = true,
+                        showSeekTimes = true,
+                        lyricsTextScale = 1.0f,
+                        accentMode = NowPlayingAccentMode.ALBUM_ART,
+                        lyricsOffsetMs = 0L,
+                        lyricsRomanizationEnabled = false,
+                        onCollapse = {},
+                        onPrepareLyrics = {},
+                        onOpenFullLyricsEditor = {},
+                        onOpenMoreMenu = {},
+                        moreDropdownContent = {},
+                        onScrubStateChange = {},
+                        onSeekTo = {},
+                        onToggleFavorite = {},
+                        onToggleShuffle = {},
+                        onCycleRepeat = {},
+                        onSkipPrevious = {},
+                        onTogglePlayPause = {},
+                        onSkipNext = {},
+                        onSelectQueueIndex = {}
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val initialHeroBounds = composeRule.onNodeWithTag("poster_curved_artwork_hero").getBoundsInRoot()
+        val initialMaskBounds = composeRule.onNodeWithTag("poster_artwork_mask").getBoundsInRoot()
+        val initialLyricsBounds = composeRule.onNodeWithTag("poster_lyrics_preview").getBoundsInRoot()
+        assertTrue(initialMaskBounds.bottom <= initialHeroBounds.bottom + 1.dp)
+        assertTrue(initialHeroBounds.bottom <= initialLyricsBounds.top + 2.dp)
+
+        // Open lyrics pane
+        composeRule.onNodeWithTag("poster_lyrics_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shift_subpane_back").assertIsDisplayed()
+
+        // Exit lyrics back to main and verify mid-transition and settled artwork bounds never overshoot hero or overlap controls
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithTag("shift_subpane_back").performClick()
+            composeRule.mainClock.advanceTimeBy(80L)
+            composeRule.mainClock.advanceTimeBy(80L)
+
+            val midHeroNodes = composeRule.onAllNodesWithTag("poster_curved_artwork_hero").fetchSemanticsNodes()
+            val midMaskNodes = composeRule.onAllNodesWithTag("poster_artwork_mask").fetchSemanticsNodes()
+            if (midHeroNodes.isNotEmpty() && midMaskNodes.isNotEmpty()) {
+                val midHero = composeRule.onNodeWithTag("poster_curved_artwork_hero").getBoundsInRoot()
+                val midMask = composeRule.onNodeWithTag("poster_artwork_mask").getBoundsInRoot()
+                assertTrue(midMask.height <= midHero.height + 1.dp)
+                assertTrue(midMask.bottom <= midHero.bottom + 1.dp)
+            }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("poster_curved_artwork_hero").assertIsDisplayed()
+        composeRule.onNodeWithTag("poster_artwork_mask").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_collapse").assertIsDisplayed()
+        composeRule.onNodeWithTag("poster_play_pause_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("poster_lyrics_preview").assertIsDisplayed()
+
+        val settledHeroBounds = composeRule.onNodeWithTag("poster_curved_artwork_hero").getBoundsInRoot()
+        val settledMaskBounds = composeRule.onNodeWithTag("poster_artwork_mask").getBoundsInRoot()
+        val settledLyricsBounds = composeRule.onNodeWithTag("poster_lyrics_preview").getBoundsInRoot()
+        assertTrue(settledMaskBounds.bottom <= settledHeroBounds.bottom + 1.dp)
+        assertTrue(settledHeroBounds.bottom <= settledLyricsBounds.top + 2.dp)
     }
 }
 

@@ -14,6 +14,7 @@ data class SongEntity(
     val album: String,
     val albumId: Long = 0L,
     val albumArtist: String = "",
+    val genre: String = "",
     val composer: String = "",
     val year: Int = 0,
     val trackNumber: Int = 0,
@@ -26,10 +27,25 @@ data class SongEntity(
     val folderName: String = "Device Music",
     val sourceType: String = "MEDIA_STORE",
     val artUri: String? = null,
+    val customArtUri: String? = null,
+    val metadataEdited: Boolean = false,
     val isFavorite: Boolean = false,
     val playCount: Int = 0,
     val lastPlayedAt: Long = 0L
 )
+
+fun SongEntity.effectiveArtUri(): String? =
+    customArtUri?.takeIf { it.isNotBlank() } ?: artUri
+
+fun isAnimatedCoverUri(uri: String?): Boolean {
+    if (uri.isNullOrBlank()) return false
+    val lower = uri.lowercase()
+    return lower.endsWith(".gif") ||
+        lower.contains(".gif?") ||
+        lower.endsWith(".webp") ||
+        lower.contains(".webp?") ||
+        lower.contains("image/gif")
+}
 
 @Entity(tableName = "playlists")
 data class PlaylistEntity(

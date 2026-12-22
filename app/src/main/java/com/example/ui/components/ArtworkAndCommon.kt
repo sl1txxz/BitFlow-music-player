@@ -96,10 +96,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import android.os.Build
 import coil.compose.AsyncImage
+import coil.decode.BitmapFactoryDecoder
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
+import coil.request.repeatCount
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.SongEntity
+import com.example.data.local.effectiveArtUri
+import com.example.data.local.isAnimatedCoverUri
 import com.example.data.model.SortOrder
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
@@ -256,7 +263,8 @@ fun AlbumArtwork(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(10.dp),
     iconSize: Dp = 26.dp,
-    decodeSizePx: Int? = 240
+    decodeSizePx: Int? = 240,
+    allowAnimation: Boolean = false
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f || isSystemInDarkTheme()
     val fallbackBg = if (isDark) MissingArtContainerDark else MissingArtContainerLight
@@ -272,12 +280,24 @@ fun AlbumArtwork(
         } else {
             val context = LocalContext.current
             var imageLoaded by remember(artUri) { mutableStateOf(false) }
-            val imageRequest = remember(context, artUri, decodeSizePx) {
+            val isAnimatedAsset = remember(artUri) { isAnimatedCoverUri(artUri) }
+            val imageRequest = remember(context, artUri, decodeSizePx, allowAnimation, isAnimatedAsset) {
                 ImageRequest.Builder(context)
                     .data(artUri)
                     .apply {
                         if (decodeSizePx != null && decodeSizePx > 0) {
                             size(decodeSizePx)
+                        }
+                        if (!allowAnimation) {
+                            // Keep scrollable lists, queues, and dense grids lightweight by decoding static frame 0
+                            decoderFactory(BitmapFactoryDecoder.Factory())
+                        } else if (isAnimatedAsset) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                decoderFactory(ImageDecoderDecoder.Factory())
+                            } else {
+                                decoderFactory(GifDecoder.Factory())
+                            }
+                            repeatCount(-1)
                         }
                     }
                     .crossfade(140)
@@ -862,12 +882,13 @@ fun SongListItem(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 AlbumArtwork(
-                    artUri = song.artUri,
+                    artUri = song.effectiveArtUri(),
                     contentDescription = "Cover art for ${song.title}",
                     modifier = Modifier.size(44.dp),
                     shape = SongRowArtShape,
                     iconSize = 22.dp,
-                    decodeSizePx = 192
+                    decodeSizePx = 192,
+                    allowAnimation = false
                 )
                 if (effectiveSelected) {
                     Box(
@@ -1069,11 +1090,18 @@ fun SongDetailsDialog(song: SongEntity, onDismiss: () -> Unit) {
                 DetailRow("Artist", song.artist)
                 DetailRow("Album", song.album)
                 if (song.albumArtist.isNotBlank()) DetailRow("Album artist", song.albumArtist)
+                if (song.genre.isNotBlank()) DetailRow("Genre", song.genre)
                 if (song.composer.isNotBlank()) DetailRow("Composer", song.composer)
                 if (song.year > 0) DetailRow("Year", song.year.toString())
                 DetailRow("Duration", formatDuration(song.durationMs))
                 DetailRow("Folder", song.folderName)
                 DetailRow("Format", song.mimeType)
+                if (!song.customArtUri.isNullOrBlank()) {
+                    DetailRow(
+                        "Artwork",
+                        if (isAnimatedCoverUri(song.customArtUri)) "Custom Animated GIF" else "Custom Cover"
+                    )
+                }
                 if (song.sizeBytes > 0L) {
                     val mb = song.sizeBytes / (1024.0 * 1024.0)
                     DetailRow("File size", String.format(Locale.US, "%.2f MB", mb))

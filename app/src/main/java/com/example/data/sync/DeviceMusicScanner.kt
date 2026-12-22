@@ -112,6 +112,7 @@ class DeviceMusicScanner(private val context: Context) {
             add(MediaStore.Audio.Media.DATA)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 add(MediaStore.Audio.Media.ALBUM_ARTIST)
+                add(MediaStore.Audio.Media.GENRE)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
@@ -141,6 +142,9 @@ class DeviceMusicScanner(private val context: Context) {
             val albumArtistIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
             } else -1
+            val genreIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+            } else -1
             val relPathIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
             } else -1
@@ -160,6 +164,8 @@ class DeviceMusicScanner(private val context: Context) {
                 val albumId = if (albumIdIdx >= 0) cursor.getLong(albumIdIdx) else 0L
                 val rawAlbumArtist = if (albumArtistIdx >= 0) cursor.getString(albumArtistIdx).orEmpty() else ""
                 val albumArtist = normalizeTag(rawAlbumArtist, "")
+                val rawGenre = if (genreIdx >= 0) cursor.getString(genreIdx).orEmpty() else ""
+                val genre = normalizeTag(rawGenre, "")
                 val rawComposer = if (composerIdx >= 0) cursor.getString(composerIdx).orEmpty() else ""
                 val composer = normalizeTag(rawComposer, "")
                 val year = if (yearIdx >= 0) cursor.getInt(yearIdx).coerceAtLeast(0) else 0
@@ -194,6 +200,7 @@ class DeviceMusicScanner(private val context: Context) {
                         album = album,
                         albumId = albumId,
                         albumArtist = albumArtist,
+                        genre = genre,
                         composer = composer,
                         year = year,
                         trackNumber = trackNumber,
@@ -300,6 +307,10 @@ class DeviceMusicScanner(private val context: Context) {
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST).orEmpty(),
                 ""
             )
+            val genre = normalizeTag(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE).orEmpty(),
+                ""
+            )
             val composer = normalizeTag(
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER).orEmpty(),
                 ""
@@ -333,6 +344,7 @@ class DeviceMusicScanner(private val context: Context) {
                 album = album,
                 albumId = kotlin.math.abs(album.hashCode().toLong()),
                 albumArtist = albumArtist,
+                genre = genre,
                 composer = composer,
                 year = year,
                 trackNumber = trackNumber,

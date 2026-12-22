@@ -47,7 +47,15 @@ class LyricsRepositoryTest {
         override suspend fun deleteSongById(songId: Long) {}
         override suspend fun setFavorite(songId: Long, favorite: Boolean) {}
         override suspend fun recordPlay(songId: Long, playedAtMs: Long) {}
-        override suspend fun updateTrackMetadata(songId: Long, title: String, artist: String, album: String) {}
+        override suspend fun updateTrackMetadata(
+            songId: Long,
+            title: String,
+            artist: String,
+            album: String,
+            albumArtist: String,
+            genre: String
+        ) {}
+        override suspend fun updateCustomArtUri(songId: Long, customArtUri: String?) {}
         override fun observePlaylistSummaries(): Flow<List<PlaylistSummary>> = emptyFlow()
         override fun observeSongsInPlaylist(playlistId: Long): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun insertPlaylist(playlist: PlaylistEntity): Long = 0L
