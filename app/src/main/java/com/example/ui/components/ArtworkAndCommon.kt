@@ -105,8 +105,6 @@ import coil.request.ImageRequest
 import coil.request.repeatCount
 import com.example.data.local.PlaylistSummary
 import com.example.data.local.SongEntity
-import com.example.data.local.effectiveArtUri
-import com.example.data.local.isAnimatedCoverUri
 import com.example.data.model.SortOrder
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
@@ -279,25 +277,25 @@ fun AlbumArtwork(
             SimpleGrayMusicNote(iconSize = iconSize, contentDescription = contentDescription)
         } else {
             val context = LocalContext.current
-            var imageLoaded by remember(artUri) { mutableStateOf(false) }
-            val isAnimatedAsset = remember(artUri) { isAnimatedCoverUri(artUri) }
-            val imageRequest = remember(context, artUri, decodeSizePx, allowAnimation, isAnimatedAsset) {
+            var imageLoaded by remember(artUri, allowAnimation) { mutableStateOf(false) }
+            val imageRequest = remember(context, artUri, decodeSizePx, allowAnimation) {
                 ImageRequest.Builder(context)
                     .data(artUri)
+                    .memoryCacheKey("${artUri}_${if (allowAnimation) "anim" else "static"}_${decodeSizePx ?: 0}")
                     .apply {
                         if (decodeSizePx != null && decodeSizePx > 0) {
                             size(decodeSizePx)
                         }
-                        if (!allowAnimation) {
-                            // Keep scrollable lists, queues, and dense grids lightweight by decoding static frame 0
-                            decoderFactory(BitmapFactoryDecoder.Factory())
-                        } else if (isAnimatedAsset) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                decoderFactory(ImageDecoderDecoder.Factory())
+                        if (allowAnimation) {
+                            val decoder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                ImageDecoderDecoder.Factory()
                             } else {
-                                decoderFactory(GifDecoder.Factory())
+                                GifDecoder.Factory()
                             }
+                            decoderFactory(decoder)
                             repeatCount(-1)
+                        } else {
+                            decoderFactory(BitmapFactoryDecoder.Factory())
                         }
                     }
                     .crossfade(140)
@@ -882,7 +880,7 @@ fun SongListItem(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 AlbumArtwork(
-                    artUri = song.effectiveArtUri(),
+                    artUri = song.effectiveArtUri,
                     contentDescription = "Cover art for ${song.title}",
                     modifier = Modifier.size(44.dp),
                     shape = SongRowArtShape,
@@ -1090,18 +1088,11 @@ fun SongDetailsDialog(song: SongEntity, onDismiss: () -> Unit) {
                 DetailRow("Artist", song.artist)
                 DetailRow("Album", song.album)
                 if (song.albumArtist.isNotBlank()) DetailRow("Album artist", song.albumArtist)
-                if (song.genre.isNotBlank()) DetailRow("Genre", song.genre)
                 if (song.composer.isNotBlank()) DetailRow("Composer", song.composer)
                 if (song.year > 0) DetailRow("Year", song.year.toString())
                 DetailRow("Duration", formatDuration(song.durationMs))
                 DetailRow("Folder", song.folderName)
                 DetailRow("Format", song.mimeType)
-                if (!song.customArtUri.isNullOrBlank()) {
-                    DetailRow(
-                        "Artwork",
-                        if (isAnimatedCoverUri(song.customArtUri)) "Custom Animated GIF" else "Custom Cover"
-                    )
-                }
                 if (song.sizeBytes > 0L) {
                     val mb = song.sizeBytes / (1024.0 * 1024.0)
                     DetailRow("File size", String.format(Locale.US, "%.2f MB", mb))

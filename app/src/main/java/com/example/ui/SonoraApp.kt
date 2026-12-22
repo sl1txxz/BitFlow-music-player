@@ -106,6 +106,9 @@ import androidx.navigation.navArgument
 import com.example.data.local.SongEntity
 import com.example.data.sync.DeviceMusicScanner
 import com.example.player.BackgroundPlaybackHelper
+import com.example.player.ObserveShakeToShuffle
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -131,6 +134,7 @@ import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CollectionSongsDetailScreen
 import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.ExteraMiniPlayerBar
+import com.example.ui.screens.HomeLayoutCustomizeSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LiveEditPreviewStage
@@ -242,6 +246,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var nowPlayingLaunchOrigin by remember { mutableStateOf<Rect?>(null) }
     var expandFromSongOrigin by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showHomeLayoutSheet by remember { mutableStateOf(false) }
     var showMiuixCustomizeSheet by remember { mutableStateOf(false) }
     var miuixCustomizeDraft by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
     var miuixInitialSnapshot by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
@@ -253,7 +258,19 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var songsPendingDelete by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
     var songToEditMetadata by remember { mutableStateOf<SongEntity?>(null) }
     val songSelectionState = remember { SongSelectionState() }
+    val haptics = LocalHapticFeedback.current
     var startupUiSettled by remember { mutableStateOf(false) }
+
+    ObserveShakeToShuffle(
+        enabled = uiState.shakeToShuffleEnabled && uiState.allSongsCount > 0,
+        sensitivity = uiState.shakeToShuffleSensitivity,
+        onShake = {
+            if (uiState.hapticsEnabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+            viewModel.triggerShakeToShuffle()
+        }
+    )
 
     LaunchedEffect(Unit) {
         withFrameNanos { }
@@ -850,6 +867,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onImportFilesClick = launchFilesPicker,
                                     onImportFolderClick = launchFolderPicker,
                                     onOpenSettings = { showSettingsSheet = true },
+                                    onOpenCustomizeLayout = { showHomeLayoutSheet = true },
                                     onShuffleAll = { viewModel.shuffleAll(uiState.allSongs) },
                                     onOpenSmartCollection = { type ->
                                         navController.navigate(SonoraRoutes.smartCollection(type))
@@ -961,7 +979,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 AlbumDetailScreen(
                                     albumTitle = album?.title ?: "Album",
                                     albumArtist = album?.artist ?: "Unknown Artist",
-                                    artUri = album?.artUri ?: albumSongs.firstNotNullOfOrNull { it.artUri },
+                                    artUri = album?.artUri ?: albumSongs.firstNotNullOfOrNull { it.effectiveArtUri },
                                     songs = albumSongs,
                                     playbackState = playbackState,
                                     bottomContentPadding = contentBottomPadding,
@@ -1159,7 +1177,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     visible = isBottomNavVisible,
                                     applyNavigationBarsPadding = false,
                                     navigationStyle = uiState.navigationStyle,
-                                    activeArtUri = playbackState.currentSong?.artUri,
+                                    activeArtUri = playbackState.currentSong?.effectiveArtUri,
                                     hazeState = if (uiState.miuixUiEnabled) miuixHazeState else null
                                 )
                             }
@@ -1744,6 +1762,12 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onBackupSettings = { backupSettingsLauncher.launch("echox_settings_backup.json") },
                     onRestoreSettings = { restoreSettingsLauncher.launch(arrayOf("application/json", "*/*")) },
                     onOpenEqualizer = { showEqualizerSheet = true },
+                    onOpenHomeLayout = {
+                        showSettingsSheet = false
+                        showHomeLayoutSheet = true
+                    },
+                    onShakeToShuffleEnabledChange = viewModel::setShakeToShuffleEnabled,
+                    onShakeToShuffleSensitivityChange = viewModel::setShakeToShuffleSensitivity,
                     onPinHomeWidget = {
                         val launched = EchoXWidgetProvider.requestPinWidget(context)
                         EchoXWidgetProvider.updateAllWidgets(
@@ -1880,11 +1904,32 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 )
             }
 
+            if (showHomeLayoutSheet) {
+                HomeLayoutCustomizeSheet(
+                    sectionOrder = uiState.homeSectionOrder,
+                    hiddenSections = uiState.hiddenHomeSections,
+                    onMoveSection = viewModel::moveHomeSection,
+                    onToggleSection = viewModel::setHomeSectionVisible,
+                    onResetLayout = viewModel::resetHomeLayout,
+                    onDismiss = { showHomeLayoutSheet = false }
+                )
+            }
+
             songToEditMetadata?.let { targetSong ->
                 EditTrackMetadataDialog(
                     song = targetSong,
-                    onSave = { title, artist, album, refetchLyrics ->
-                        viewModel.editTrackMetadata(targetSong.id, title, artist, album, refetchLyrics)
+                    onSave = { title, artist, album, albumArtist, genre, newCoverUri, resetCustomCover, refetchLyrics ->
+                        viewModel.editTrackMetadata(
+                            songId = targetSong.id,
+                            title = title,
+                            artist = artist,
+                            album = album,
+                            albumArtist = albumArtist,
+                            genre = genre,
+                            newCoverUri = newCoverUri,
+                            resetCustomCover = resetCustomCover,
+                            refetchLyrics = refetchLyrics
+                        )
                     },
                     onDismiss = { songToEditMetadata = null }
                 )
@@ -1911,7 +1956,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
             themeMode = uiState.themeMode,
             dynamicColor = uiState.dynamicColor,
             albumArtTheme = uiState.albumArtTheme,
-            activeArtUri = playbackState.currentSong?.artUri,
+            activeArtUri = playbackState.currentSong?.effectiveArtUri,
             customBackgroundActive = customBgConfig.isActive,
             customBackgroundCardOpacity = customBgConfig.cardOpacity,
             animationIntensity = uiState.animationIntensity,

@@ -654,11 +654,11 @@ class EchoXControlsWidgetProvider : AppWidgetProvider() {
 
                 val rawArt = EchoXWidgetRenderer.decodeSampledAlbumArt(
                     context = context,
-                    artUri = song?.artUri,
+                    artUri = song?.effectiveArtUri,
                     targetSizePx = targetDecodePx
                 )
                 val palette = if (rawArt != null) {
-                    extractAlbumArtPalette(context, song?.artUri)
+                    extractAlbumArtPalette(context, song?.effectiveArtUri)
                 } else {
                     null
                 }

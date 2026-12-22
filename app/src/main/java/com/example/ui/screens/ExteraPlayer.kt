@@ -186,9 +186,9 @@ internal fun ExteraNowPlayingContent(
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInNowPlaying = customBg.isActive && customBg.applyToNowPlaying
 
-    var extractedSeedGlow by remember(song.artUri) { mutableStateOf<Pair<Int, List<Int>>?>(null) }
-    LaunchedEffect(song.artUri) {
-        extractedSeedGlow = extractExteraSeedAndGlow(context, song.artUri)
+    var extractedSeedGlow by remember(song.effectiveArtUri) { mutableStateOf<Pair<Int, List<Int>>?>(null) }
+    LaunchedEffect(song.effectiveArtUri) {
+        extractedSeedGlow = extractExteraSeedAndGlow(context, song.effectiveArtUri)
     }
 
     val rawPalette = remember(extractedSeedGlow, albumArtPalette, fallbackScheme, isDarkTheme, accentMode, backdropStyle) {
@@ -586,7 +586,7 @@ internal fun ExteraNowPlayingContent(
                             .testTag(if (compactMode) "extera_compact_cover" else "extera_cover_artwork")
                     ) {
                         AlbumArtwork(
-                            artUri = song.artUri,
+                            artUri = song.effectiveArtUri,
                             contentDescription = if (compactMode) {
                                 "Return to cover art for ${song.title}"
                             } else {
@@ -595,6 +595,7 @@ internal fun ExteraNowPlayingContent(
                             shape = currentShape,
                             iconSize = exteraLerp(72f, 24f, m).dp,
                             decodeSizePx = 1024,
+                            allowAnimation = true,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -1336,11 +1337,12 @@ private fun ExteraQueueStage(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AlbumArtwork(
-                        artUri = item.artUri,
+                        artUri = item.effectiveArtUri,
                         contentDescription = null,
                         shape = RoundedCornerShape(10.dp),
                         iconSize = 20.dp,
                         decodeSizePx = 160,
+                        allowAnimation = false,
                         modifier = Modifier.size(44.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {

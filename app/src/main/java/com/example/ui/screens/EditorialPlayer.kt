@@ -265,9 +265,9 @@ internal fun EditorialNowPlayingContent(
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInNowPlaying = customBg.isActive && customBg.applyToNowPlaying
 
-    var extractedSeedGlow by remember(song.artUri) { mutableStateOf<Pair<Int, List<Int>>?>(null) }
-    LaunchedEffect(song.artUri) {
-        extractedSeedGlow = extractExteraSeedAndGlow(context, song.artUri)
+    var extractedSeedGlow by remember(song.effectiveArtUri) { mutableStateOf<Pair<Int, List<Int>>?>(null) }
+    LaunchedEffect(song.effectiveArtUri) {
+        extractedSeedGlow = extractExteraSeedAndGlow(context, song.effectiveArtUri)
     }
 
     val rawPalette = remember(extractedSeedGlow, albumArtPalette, fallbackScheme, isDarkTheme, accentMode, backdropStyle) {
@@ -969,13 +969,14 @@ private fun EditorialDieCutArt(
                 .testTag("editorial_die_cut_artwork"),
             contentAlignment = Alignment.Center
         ) {
-            if (!song.artUri.isNullOrBlank()) {
+            if (!song.effectiveArtUri.isNullOrBlank()) {
                 AlbumArtwork(
-                    artUri = song.artUri,
+                    artUri = song.effectiveArtUri,
                     contentDescription = "Album cover for ${song.title}",
                     shape = dieCutShape,
                     iconSize = artSize * 0.28f,
                     decodeSizePx = 1024,
+                    allowAnimation = true,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -1550,11 +1551,12 @@ private fun EditorialQueueView(
                                 contentAlignment = Alignment.Center
                             ) {
                                 AlbumArtwork(
-                                    artUri = item.artUri,
+                                    artUri = item.effectiveArtUri,
                                     contentDescription = null,
                                     shape = RoundedCornerShape(12.dp),
                                     iconSize = 20.dp,
                                     decodeSizePx = 160,
+                                    allowAnimation = false,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }

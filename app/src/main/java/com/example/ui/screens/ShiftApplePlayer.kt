@@ -352,11 +352,12 @@ internal fun ShiftAppleNowPlayingContent(
                                         .then(artSharedModifier)
                                 ) {
                                     AlbumArtwork(
-                                        artUri = song.artUri,
+                                        artUri = song.effectiveArtUri,
                                         contentDescription = song.title,
                                         shape = RoundedCornerShape(14.dp),
                                         iconSize = 64.dp,
                                         decodeSizePx = 800,
+                                        allowAnimation = true,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {

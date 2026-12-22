@@ -16,10 +16,14 @@ on:
         description: 'Tag name when manually publishing a release (optional)'
         type: string
         default: ''
+      use_release_keystore:
+        description: 'Re-sign release outputs with RELEASE_KEYSTORE_* secrets (only if existing installs use that key)'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -35,6 +39,7 @@ jobs:
     outputs:
       version_name: ${{ steps.app_meta.outputs.version_name }}
       version_code: ${{ steps.app_meta.outputs.version_code }}
+      signing_mode: ${{ steps.sign_release.outputs.signing_mode }}
 
     steps:
       - name: Checkout repository
@@ -54,6 +59,7 @@ jobs:
 
       - name: Install Android API 37 SDK (compileSdk 37)
         run: |
+          set -euo pipefail
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -z "$SDK_DIR" ]; then
             echo "ERROR: ANDROID_HOME / ANDROID_SDK_ROOT is not set."
@@ -76,10 +82,13 @@ jobs:
       - name: Extract App Version Metadata
         id: app_meta
         run: |
-          VERSION_NAME=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
-          VERSION_CODE=$(grep -m1 'versionCode' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
-          echo "version_name=${VERSION_NAME:-1.0.0}" >> "$GITHUB_OUTPUT"
-          echo "version_code=${VERSION_CODE:-1}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          VERSION_NAME=$(grep -m1 -E 'versionName[[:space:]]*=' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -m1 -E 'versionCode[[:space:]]*=' app/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+          VERSION_NAME="${VERSION_NAME:-1.0.0}"
+          VERSION_CODE="${VERSION_CODE:-1}"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "Detected EchoX v${VERSION_NAME} (code ${VERSION_CODE})"
 
       - name: Grant execute permission for gradlew
@@ -87,19 +96,27 @@ jobs:
 
       - name: Set up Gradle Cache
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
 
       - name: Restore debug keystore
         run: |
+          set -euo pipefail
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             echo "Restoring debug.keystore from debug.keystore.base64..."
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            echo "Generating fallback debug keystore..."
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
           fi
+          if [ ! -f debug.keystore ]; then
+            echo "ERROR: Neither debug.keystore nor debug.keystore.base64 is present."
+            echo "Refusing to generate a random keystore because that breaks in-place Android updates."
+            exit 1
+          fi
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA256|SHA1' || true
 
       - name: Run Robolectric and Unit Tests
+        id: unit_tests
         run: |
+          set -euo pipefail
           export JAVA_TOOL_OPTIONS="-Drobolectric.dependency.repo.url=https://maven-central.storage-download.googleapis.com/maven2"
           ./gradlew :app:testDebugUnitTest --console=plain --no-daemon --stacktrace
 
@@ -127,52 +144,106 @@ jobs:
           retention-days: 14
 
       - name: Build Debug APK, Release APK & Release AAB
+        id: gradle_build
         run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --console=plain --no-daemon --stacktrace
 
-      - name: Re-sign Release Artifacts with Production Keystore (if configured)
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
+      - name: Sign & Verify Release Artifacts (uses production keystore only when explicitly enabled)
+        id: sign_release
         env:
-          HAS_RELEASE_KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' && secrets.RELEASE_KEYSTORE_PASSWORD != '' && secrets.RELEASE_KEY_ALIAS != '' && secrets.RELEASE_KEY_PASSWORD != '' }}
+          USE_RELEASE_KEYSTORE: ${{ inputs.use_release_keystore == true || vars.USE_RELEASE_KEYSTORE == 'true' }}
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
-          APKSIGNER=$(find "$SDK_DIR/build-tools" -name "apksigner" | sort -V | tail -n 1)
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > release.keystore
-          trap 'rm -f release.keystore' EXIT
-          if [ -n "$APKSIGNER" ]; then
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERROR: apksigner not found in $SDK_DIR/build-tools"
+            exit 1
+          fi
+
+          if [ "${USE_RELEASE_KEYSTORE:-false}" = "true" ]; then
+            if [ -z "${RELEASE_KEYSTORE_BASE64:-}" ] || \
+               [ -z "${RELEASE_KEYSTORE_PASSWORD:-}" ] || \
+               [ -z "${RELEASE_KEY_ALIAS:-}" ] || \
+               [ -z "${RELEASE_KEY_PASSWORD:-}" ]; then
+              echo "ERROR: USE_RELEASE_KEYSTORE is enabled, but one or more RELEASE_KEYSTORE_* secrets are missing."
+              exit 1
+            fi
+
+            KEYSTORE_FILE="$(mktemp)"
+            trap 'rm -f "$KEYSTORE_FILE"' EXIT
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_FILE"
+
             "$APKSIGNER" sign \
-              --ks release.keystore \
+              --ks "$KEYSTORE_FILE" \
               --ks-pass env:RELEASE_KEYSTORE_PASSWORD \
               --ks-key-alias "$RELEASE_KEY_ALIAS" \
               --key-pass env:RELEASE_KEY_PASSWORD \
               app/build/outputs/apk/release/app-release.apk
+
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass:env RELEASE_KEYSTORE_PASSWORD \
+              -keypass:env RELEASE_KEY_PASSWORD \
+              app/build/outputs/bundle/release/app-release.aab "$RELEASE_KEY_ALIAS"
+            jarsigner -verify app/build/outputs/bundle/release/app-release.aab
+
+            SIGNING_MODE="production"
+          else
+            echo "Keeping release outputs signed with repository debug.keystore to preserve in-place updates."
+            SIGNING_MODE="debug-keystore"
           fi
-          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
-            -keystore release.keystore \
-            -storepass "$RELEASE_KEYSTORE_PASSWORD" \
-            -keypass "$RELEASE_KEY_PASSWORD" \
-            app/build/outputs/bundle/release/app-release.aab "$RELEASE_KEY_ALIAS"
+
+          DEBUG_CERT=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -m1 'SHA-256 digest:' | awk '{print $NF}' || true)
+          RELEASE_CERT=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -m1 'SHA-256 digest:' | awk '{print $NF}' || true)
+          echo "Debug APK SHA-256:   ${DEBUG_CERT:-unknown}"
+          echo "Release APK SHA-256: ${RELEASE_CERT:-unknown}"
+          echo "signing_mode=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
+          echo "release_cert_sha256=${RELEASE_CERT:-unknown}" >> "$GITHUB_OUTPUT"
 
       - name: Package Versioned Artifacts & Checksums
+        env:
+          VERSION_NAME: ${{ steps.app_meta.outputs.version_name }}
         run: |
+          set -euo pipefail
+          rm -rf dist-artifacts
           mkdir -p dist-artifacts
-          VER="${{ steps.app_meta.outputs.version_name }}"
-          cp app/build/outputs/apk/debug/app-debug.apk "dist-artifacts/EchoX-v${VER}-debug.apk"
-          cp app/build/outputs/apk/release/app-release.apk "dist-artifacts/EchoX-v${VER}-release.apk"
-          cp app/build/outputs/bundle/release/app-release.aab "dist-artifacts/EchoX-v${VER}-release.aab"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist-artifacts/EchoX-v${VERSION_NAME}-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist-artifacts/EchoX-v${VERSION_NAME}-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "dist-artifacts/EchoX-v${VERSION_NAME}-release.aab"
           (cd dist-artifacts && sha256sum EchoX-* > SHA256SUMS.txt)
+          ls -lh dist-artifacts/
           cat dist-artifacts/SHA256SUMS.txt
 
       - name: Write Build Summary
         if: always()
+        env:
+          VERSION_NAME: ${{ steps.app_meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.app_meta.outputs.version_code }}
+          SIGNING_MODE: ${{ steps.sign_release.outputs.signing_mode }}
+          RELEASE_CERT_SHA256: ${{ steps.sign_release.outputs.release_cert_sha256 }}
+          TEST_OUTCOME: ${{ steps.unit_tests.outcome }}
+          LINT_OUTCOME: ${{ steps.android_lint.outcome }}
+          BUILD_OUTCOME: ${{ steps.gradle_build.outcome }}
         run: |
           {
             echo "## EchoX Android CI Build"
-            echo "- **Version**: \`${{ steps.app_meta.outputs.version_name }}\` (code \`${{ steps.app_meta.outputs.version_code }}\`)"
-            echo "- **Android Lint**: \`${{ steps.android_lint.outcome }}\`"
+            echo "- **Version**: \`${VERSION_NAME}\` (code \`${VERSION_CODE}\`)"
+            echo "- **Unit Tests**: \`${TEST_OUTCOME}\`"
+            echo "- **Android Lint**: \`${LINT_OUTCOME}\`"
+            echo "- **Build**: \`${BUILD_OUTCOME}\`"
+            echo "- **Release Signing**: \`${SIGNING_MODE:-unknown}\`"
+            echo "- **Release Cert SHA-256**: \`${RELEASE_CERT_SHA256:-unknown}\`"
+            if [ -d dist-artifacts ]; then
+              echo ""
+              echo "### Artifact Sizes"
+              echo '```'
+              ls -lh dist-artifacts/EchoX-* 2>/dev/null || true
+              echo '```'
+            fi
             if [ -f dist-artifacts/SHA256SUMS.txt ]; then
               echo ""
               echo "### SHA-256 Checksums"
@@ -231,14 +302,20 @@ jobs:
 
       - name: Resolve Release Tag
         id: tag_info
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          REF_NAME: ${{ github.ref }}
+          VERSION_NAME: ${{ needs.build-and-test.outputs.version_name }}
         run: |
-          if [ -n "${{ inputs.release_tag }}" ]; then
-            echo "tag=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ -n "$INPUT_RELEASE_TAG" ]; then
+            TAG="$INPUT_RELEASE_TAG"
+          elif [[ "$REF_NAME" == refs/tags/* ]]; then
+            TAG="${REF_NAME#refs/tags/}"
           else
-            echo "tag=v${{ needs.build-and-test.outputs.version_name }}" >> "$GITHUB_OUTPUT"
+            TAG="v${VERSION_NAME}"
           fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -246,5 +323,6 @@ jobs:
           tag_name: ${{ steps.tag_info.outputs.tag }}
           name: EchoX ${{ steps.tag_info.outputs.tag }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             release-artifacts/*

@@ -160,41 +160,73 @@ suspend fun clearPersistedHomeCustomBanner(context: Context) = withContext(Dispa
     }
 }
 
-suspend fun persistSongCustomCover(context: Context, songId: Long, sourceUri: Uri): String? =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val targetDir = File(context.filesDir, "custom_covers").apply { mkdirs() }
-            val safeId = kotlin.math.abs(songId)
-            val prefix = "song_cover_${songId}_"
-            targetDir.listFiles()?.filter { it.name.startsWith(prefix) || it.name.startsWith("song_cover_${safeId}_") }
-                ?.forEach { it.delete() }
-
-            val mime = context.contentResolver.getType(sourceUri).orEmpty().lowercase()
-            val ext = when {
-                mime.contains("gif") -> "gif"
-                mime.contains("webp") -> "webp"
-                mime.contains("png") -> "png"
-                else -> "jpg"
-            }
-            val stamp = System.currentTimeMillis()
-            val outFile = File(targetDir, "${prefix}$stamp.$ext")
-            context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    input.copyTo(output, bufferSize = 16 * 1024)
-                    output.flush()
-                }
-            } ?: return@withContext null
-            if (!outFile.exists() || outFile.length() == 0L) return@withContext null
-            Uri.fromFile(outFile).toString()
-        }.getOrNull()
-    }
-
-suspend fun clearSongCustomCover(context: Context, songId: Long) = withContext(Dispatchers.IO) {
+suspend fun persistCustomSongCover(
+    context: Context,
+    songId: Long,
+    sourceUri: Uri
+): String? = withContext(Dispatchers.IO) {
     runCatching {
-        val targetDir = File(context.filesDir, "custom_covers")
-        val prefix = "song_cover_${songId}_"
-        targetDir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+        val targetDir = File(context.filesDir, "song_covers").apply { mkdirs() }
+        val prefix = "cover_${songId}_"
+        targetDir.listFiles()
+            ?.filter { it.name.startsWith(prefix) }
+            ?.forEach { it.delete() }
+        val mime = context.contentResolver.getType(sourceUri).orEmpty().lowercase()
+        val ext = when {
+            mime.contains("gif") || sourceUri.toString().lowercase().endsWith(".gif") -> "gif"
+            mime.contains("webp") -> "webp"
+            mime.contains("png") -> "png"
+            else -> "jpg"
+        }
+        val stamp = System.currentTimeMillis()
+        val outFile = File(targetDir, "${prefix}$stamp.$ext")
+        context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            FileOutputStream(outFile).use { output ->
+                input.copyTo(output, bufferSize = 16 * 1024)
+                output.flush()
+            }
+        } ?: return@withContext null
+        Uri.fromFile(outFile).toString()
+    }.getOrNull()
+}
+
+suspend fun clearPersistedCustomSongCover(
+    context: Context,
+    songId: Long,
+    uri: String? = null
+) = withContext(Dispatchers.IO) {
+    runCatching {
+        val targetDir = File(context.filesDir, "song_covers")
+        if (targetDir.exists()) {
+            val prefix = "cover_${songId}_"
+            targetDir.listFiles()
+                ?.filter { it.name.startsWith(prefix) }
+                ?.forEach { it.delete() }
+        }
+        if (!uri.isNullOrBlank()) {
+            val parsed = Uri.parse(uri)
+            if (parsed.scheme == "file" && parsed.path != null) {
+                File(parsed.path!!).takeIf {
+                    it.exists() && it.parentFile?.name == "song_covers"
+                }?.delete()
+            }
+        }
     }
+}
+
+fun isAnimatedCoverUri(uri: String?, context: Context? = null): Boolean {
+    if (uri.isNullOrBlank()) return false
+    val lower = uri.lowercase()
+    if (lower.endsWith(".gif") || lower.contains(".gif?") || lower.contains("image/gif")) {
+        return true
+    }
+    if (context != null && (lower.startsWith("content://") || lower.startsWith("file://"))) {
+        val mime = runCatching {
+            context.contentResolver.getType(Uri.parse(uri)).orEmpty().lowercase()
+        }.getOrDefault("")
+        if (mime.contains("gif")) return true
+    }
+    return false
 }
 
 /**

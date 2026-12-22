@@ -204,7 +204,17 @@ fun MiuixAccordNowPlayingOverlay(
     onPitchChange: (Float) -> Unit,
     onResetAudioParams: () -> Unit,
     onSelectQueueIndex: (Int) -> Unit,
-    onEditTrackMetadata: (songId: Long, title: String, artist: String, album: String, refetchLyrics: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onEditTrackMetadata: (
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String,
+        genre: String,
+        newCoverUri: android.net.Uri?,
+        resetCustomCover: Boolean,
+        refetchLyrics: Boolean
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     showPlayerLookSwitcher: Boolean = false,
     onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
     onOpenCustomize: (() -> Unit)? = null,
@@ -279,8 +289,8 @@ fun MiuixAccordNowPlayingOverlay(
     }
 
     var artPalette by remember(song.id) { mutableStateOf<AlbumArtPalette?>(null) }
-    LaunchedEffect(song.artUri) {
-        artPalette = extractAlbumArtPalette(context, song.artUri)
+    LaunchedEffect(song.effectiveArtUri) {
+        artPalette = extractAlbumArtPalette(context, song.effectiveArtUri)
     }
 
     val targetTopBg = remember(artPalette) {
@@ -362,7 +372,7 @@ fun MiuixAccordNowPlayingOverlay(
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBg = customBg.isActive && customBg.applyToNowPlaying
     val isPureBlackBackdrop = backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBg
-    val useArtBlurBackdrop = backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBg && !song.artUri.isNullOrBlank()
+    val useArtBlurBackdrop = backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBg && !song.effectiveArtUri.isNullOrBlank()
     val verticalBackdropBrush = remember(animTopBg, animBloomBg, animBottomBg, useCustomBg, backdropStyle) {
         when {
             useCustomBg -> Brush.verticalGradient(
@@ -457,9 +467,9 @@ fun MiuixAccordNowPlayingOverlay(
                 Modifier.blur(radius = 34.dp, edgeTreatment = BlurredEdgeTreatment.Rectangle)
             } else Modifier
             AsyncImage(
-                model = remember(context, song.artUri) {
+                model = remember(context, song.effectiveArtUri) {
                     ImageRequest.Builder(context)
-                        .data(song.artUri)
+                        .data(song.effectiveArtUri)
                         .size(256)
                         .crossfade(280)
                         .build()
@@ -639,11 +649,12 @@ fun MiuixAccordNowPlayingOverlay(
                                 .testTag("miuix_player_artwork")
                         ) {
                             AlbumArtwork(
-                                artUri = song.artUri,
+                                artUri = song.effectiveArtUri,
                                 contentDescription = "Album artwork for ${song.title}",
                                 shape = RoundedCornerShape(artCorner),
                                 iconSize = lerpDp(64.dp, 22.dp, safeTabProgress).coerceAtLeast(1.dp),
                                 decodeSizePx = 720,
+                                allowAnimation = true,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -1174,8 +1185,18 @@ fun MiuixAccordNowPlayingOverlay(
     if (showEditTrackInfoDialog) {
         EditTrackMetadataDialog(
             song = song,
-            onSave = { title, artist, album, refetchLyrics ->
-                onEditTrackMetadata(song.id, title, artist, album, refetchLyrics)
+            onSave = { title, artist, album, albumArtist, genre, newCoverUri, resetCustomCover, refetchLyrics ->
+                onEditTrackMetadata(
+                    song.id,
+                    title,
+                    artist,
+                    album,
+                    albumArtist,
+                    genre,
+                    newCoverUri,
+                    resetCustomCover,
+                    refetchLyrics
+                )
             },
             onDismiss = { showEditTrackInfoDialog = false }
         )
@@ -1739,10 +1760,11 @@ private fun AccordQueuePanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AlbumArtwork(
-                        artUri = item.artUri,
+                        artUri = item.effectiveArtUri,
                         contentDescription = item.title,
                         shape = RoundedCornerShape(8.dp),
                         iconSize = 18.dp,
+                        allowAnimation = false,
                         modifier = Modifier.size(42.dp)
                     )
                     Spacer(Modifier.width(12.dp))

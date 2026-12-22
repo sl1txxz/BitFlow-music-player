@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -899,7 +900,10 @@ fun EchoXSettingsSheet(
     onPinControlsWidget: () -> Unit = {},
     onPinLyricsWidget: () -> Unit = {},
     onMiuixUiEnabledChange: (Boolean) -> Unit = {},
-    onOpenEqualizer: () -> Unit = {}
+    onOpenEqualizer: () -> Unit = {},
+    onOpenHomeLayout: () -> Unit = {},
+    onShakeToShuffleEnabledChange: (Boolean) -> Unit = {},
+    onShakeToShuffleSensitivityChange: (Float) -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
@@ -1147,6 +1151,46 @@ fun EchoXSettingsSheet(
                     unselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
 
+                Surface(
+                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        width = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    ),
+                    onClick = onOpenHomeLayout,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_home_layout_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DashboardCustomize,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Home Layout & Sections",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Reorder, show, or hide sections on Home",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
                 // Quick action: 12-Band Equalizer
                 Surface(
                     shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
@@ -1360,6 +1404,145 @@ fun EchoXSettingsSheet(
                     }
                 }
 
+                // Separate setting 1: Blur the chosen photo
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Blur background photo", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Softly blur the chosen photo for calmer readability",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.customBackgroundBlur,
+                        onCheckedChange = { enabled -> onCustomBackgroundBlurChange(enabled) },
+                        modifier = Modifier.testTag("settings_bg_blur_switch")
+                    )
+                }
+
+                // Separate setting 2: Keep the chosen photo as it is (sharp / original)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Keep photo as it is (sharp)", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Display the selected photo unblurred with full crispness",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = !uiState.customBackgroundBlur,
+                        onCheckedChange = { keepOriginal -> onCustomBackgroundBlurChange(!keepOriginal) },
+                        modifier = Modifier.testTag("settings_bg_original_switch")
+                    )
+                }
+
+                if (uiState.customBackgroundBlur) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Blur Strength", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = "${uiState.customBackgroundBlurRadius.roundToInt()} dp",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Slider(
+                            value = uiState.customBackgroundBlurRadius.coerceIn(4f, 32f),
+                            onValueChange = { raw ->
+                                val snapped = (raw / 2f).roundToInt() * 2f
+                                onCustomBackgroundBlurRadiusChange(snapped.coerceIn(4f, 32f))
+                            },
+                            valueRange = 4f..32f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_bg_blur_radius_slider")
+                        )
+                    }
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Background Dim", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.customBackgroundDim.coerceIn(0f, 0.85f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.customBackgroundDim.coerceIn(0f, 0.85f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0f, 0.85f)
+                            onCustomBackgroundDimChange(stepped)
+                        },
+                        valueRange = 0f..0.85f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_bg_dim_slider")
+                    )
+                }
+
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Glass Card Opacity", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = "${(uiState.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Slider(
+                        value = uiState.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.15f, 0.95f)
+                            onCustomBackgroundCardOpacityChange(stepped)
+                        },
+                        valueRange = 0.15f..0.95f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_bg_card_opacity_slider")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Apply to Now Playing", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Show the custom background behind the player screen too",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.customBackgroundApplyToNowPlaying,
+                        onCheckedChange = onCustomBackgroundApplyToNowPlayingChange,
+                        modifier = Modifier.testTag("settings_bg_apply_np_switch")
+                    )
+                }
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 val hasCustomHeaderGif = !uiState.customHeaderGifUri.isNullOrBlank()
@@ -1503,145 +1686,6 @@ fun EchoXSettingsSheet(
                         Spacer(Modifier.width(8.dp))
                         Text("Edit Display Name & Avatar")
                     }
-                }
-
-                // Separate setting 1: Blur the chosen photo
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Blur background photo", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Softly blur the chosen photo for calmer readability",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = uiState.customBackgroundBlur,
-                        onCheckedChange = { enabled -> onCustomBackgroundBlurChange(enabled) },
-                        modifier = Modifier.testTag("settings_bg_blur_switch")
-                    )
-                }
-
-                // Separate setting 2: Keep the chosen photo as it is (sharp / original)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Keep photo as it is (sharp)", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Display the selected photo unblurred with full crispness",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = !uiState.customBackgroundBlur,
-                        onCheckedChange = { keepOriginal -> onCustomBackgroundBlurChange(!keepOriginal) },
-                        modifier = Modifier.testTag("settings_bg_original_switch")
-                    )
-                }
-
-                if (uiState.customBackgroundBlur) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Blur Strength", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "${uiState.customBackgroundBlurRadius.roundToInt()} dp",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = uiState.customBackgroundBlurRadius.coerceIn(4f, 32f),
-                            onValueChange = { raw ->
-                                val snapped = (raw / 2f).roundToInt() * 2f
-                                onCustomBackgroundBlurRadiusChange(snapped.coerceIn(4f, 32f))
-                            },
-                            valueRange = 4f..32f,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_bg_blur_radius_slider")
-                        )
-                    }
-                }
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Background Dim", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "${(uiState.customBackgroundDim.coerceIn(0f, 0.85f) * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = uiState.customBackgroundDim.coerceIn(0f, 0.85f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0f, 0.85f)
-                            onCustomBackgroundDimChange(stepped)
-                        },
-                        valueRange = 0f..0.85f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_bg_dim_slider")
-                    )
-                }
-
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Glass Card Opacity", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "${(uiState.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f) * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = uiState.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f),
-                        onValueChange = { raw ->
-                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.15f, 0.95f)
-                            onCustomBackgroundCardOpacityChange(stepped)
-                        },
-                        valueRange = 0.15f..0.95f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_bg_card_opacity_slider")
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Apply to Now Playing", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Show the custom background behind the player screen too",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = uiState.customBackgroundApplyToNowPlaying,
-                        onCheckedChange = onCustomBackgroundApplyToNowPlayingChange,
-                        modifier = Modifier.testTag("settings_bg_apply_np_switch")
-                    )
                 }
             }
 
@@ -2382,6 +2426,104 @@ fun EchoXSettingsSheet(
                         )
                     }
                 }
+
+                Surface(
+                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shuffle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = "Shake to Shuffle",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Shake your device while EchoX is open to shuffle",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = uiState.shakeToShuffleEnabled,
+                                onCheckedChange = onShakeToShuffleEnabledChange,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_shake_to_shuffle_switch")
+                            )
+                        }
+                        if (uiState.shakeToShuffleEnabled) {
+                            val sensPct = (uiState.shakeToShuffleSensitivity * 100f).roundToInt()
+                            val sensLabel = when {
+                                uiState.shakeToShuffleSensitivity >= 0.72f -> "Gentle"
+                                uiState.shakeToShuffleSensitivity <= 0.28f -> "Firm"
+                                else -> "Balanced"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Sensitivity",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "$sensLabel ($sensPct%)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Slider(
+                                value = uiState.shakeToShuffleSensitivity.coerceIn(0f, 1f),
+                                onValueChange = onShakeToShuffleSensitivityChange,
+                                valueRange = 0f..1f,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_shake_sensitivity_slider")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Firm",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Gentle",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -2720,6 +2862,48 @@ fun EchoXSettingsSheet(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
+                }
+                Surface(
+                    onClick = {
+                        runCatching {
+                            uriHandler.openUri("https://github.com/RetroMusicPlayer/RetroMusicPlayer")
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("credits_retro_music_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Retro Music Player",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "GPL-3.0",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Text(
+                            text = "Default Home screen layout, quick action pills, welcome banner, and Suggestions collage inspired by and adapted from Retro Music Player (github.com/RetroMusicPlayer/RetroMusicPlayer).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 Surface(
                     onClick = {

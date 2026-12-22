@@ -58,17 +58,17 @@ class MusicRepository(
                     toUpsert.add(fresh)
                 } else {
                     val merged = fresh.copy(
+                        title = if (existing.metadataEdited) existing.title else fresh.title,
+                        artist = if (existing.metadataEdited) existing.artist else fresh.artist,
+                        album = if (existing.metadataEdited) existing.album else fresh.album,
+                        albumArtist = if (existing.metadataEdited) existing.albumArtist else fresh.albumArtist,
+                        genre = if (existing.metadataEdited) existing.genre else fresh.genre,
                         isFavorite = existing.isFavorite,
                         playCount = existing.playCount,
                         lastPlayedAt = existing.lastPlayedAt,
                         artUri = fresh.artUri ?: existing.artUri,
                         customArtUri = existing.customArtUri,
-                        metadataEdited = existing.metadataEdited,
-                        title = if (existing.metadataEdited) existing.title else fresh.title,
-                        artist = if (existing.metadataEdited) existing.artist else fresh.artist,
-                        album = if (existing.metadataEdited) existing.album else fresh.album,
-                        albumArtist = if (existing.metadataEdited) existing.albumArtist else fresh.albumArtist,
-                        genre = if (existing.metadataEdited) existing.genre else fresh.genre
+                        metadataEdited = existing.metadataEdited
                     )
                     if (merged != existing) {
                         updatedCount++
@@ -118,17 +118,17 @@ class MusicRepository(
             } else {
                 updated++
                 fresh.copy(
+                    title = if (existing.metadataEdited) existing.title else fresh.title,
+                    artist = if (existing.metadataEdited) existing.artist else fresh.artist,
+                    album = if (existing.metadataEdited) existing.album else fresh.album,
+                    albumArtist = if (existing.metadataEdited) existing.albumArtist else fresh.albumArtist,
+                    genre = if (existing.metadataEdited) existing.genre else fresh.genre,
                     isFavorite = existing.isFavorite,
                     playCount = existing.playCount,
                     lastPlayedAt = existing.lastPlayedAt,
                     artUri = fresh.artUri ?: existing.artUri,
                     customArtUri = existing.customArtUri,
-                    metadataEdited = existing.metadataEdited,
-                    title = if (existing.metadataEdited) existing.title else fresh.title,
-                    artist = if (existing.metadataEdited) existing.artist else fresh.artist,
-                    album = if (existing.metadataEdited) existing.album else fresh.album,
-                    albumArtist = if (existing.metadataEdited) existing.albumArtist else fresh.albumArtist,
-                    genre = if (existing.metadataEdited) existing.genre else fresh.genre
+                    metadataEdited = existing.metadataEdited
                 )
             }
         }
@@ -160,14 +160,11 @@ class MusicRepository(
         title: String,
         artist: String,
         album: String,
-        albumArtist: String = "",
-        genre: String = ""
+        albumArtist: String,
+        genre: String,
+        customArtUri: String?
     ) = withContext(Dispatchers.IO) {
-        dao.updateTrackMetadata(songId, title, artist, album, albumArtist, genre)
-    }
-
-    suspend fun updateCustomArtUri(songId: Long, customArtUri: String?) = withContext(Dispatchers.IO) {
-        dao.updateCustomArtUri(songId, customArtUri)
+        dao.updateTrackMetadata(songId, title, artist, album, albumArtist, genre, customArtUri)
     }
 
     suspend fun createPlaylist(name: String): Long = withContext(Dispatchers.IO) {

@@ -70,6 +70,7 @@ class PlaybackController(
     private var mediaController: MediaController? = null
     private var progressJob: Job? = null
     private var lastRecordedSongId: Long = -1L
+    private var codecRecoveryMediaId: String? = null
     private var pendingSeekTargetMs: Long? = null
     private var pendingSeekUntilMs: Long = 0L
 
@@ -91,6 +92,7 @@ class PlaybackController(
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            codecRecoveryMediaId = null
             pendingSeekTargetMs = null
             pendingSeekUntilMs = 0L
             val controller = mediaController ?: return
@@ -157,6 +159,14 @@ class PlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val currentMediaId = mediaController?.currentMediaItem?.mediaId
+            if (currentMediaId != null &&
+                codecRecoveryMediaId != currentMediaId &&
+                PlaybackService.isRecoverableCodecError(error)
+            ) {
+                codecRecoveryMediaId = currentMediaId
+                return
+            }
             scope.launch {
                 _playbackErrors.emit(
                     "Unable to play track: ${error.localizedMessage ?: "Unsupported or missing file"}"
@@ -422,8 +432,9 @@ class PlaybackController(
         title: String,
         artist: String,
         album: String,
-        albumArtist: String = "",
-        genre: String = ""
+        albumArtist: String,
+        genre: String,
+        customArtUri: String?
     ) {
         _state.update { current ->
             val updatedQueue = current.queue.map { item ->
@@ -434,6 +445,7 @@ class PlaybackController(
                         album = album,
                         albumArtist = albumArtist,
                         genre = genre,
+                        customArtUri = customArtUri,
                         metadataEdited = true
                     )
                 } else item
@@ -445,6 +457,7 @@ class PlaybackController(
                     album = album,
                     albumArtist = albumArtist,
                     genre = genre,
+                    customArtUri = customArtUri,
                     metadataEdited = true
                 )
             } else current.currentSong
@@ -452,24 +465,6 @@ class PlaybackController(
         }
         val after = _state.value
         EchoXWidgetProvider.updateAllWidgets(context, after.currentSong, after.isPlaying)
-    }
-
-    fun updateSongCustomArt(songId: Long, customArtUri: String?) {
-        _state.update { current ->
-            val updatedQueue = current.queue.map { item ->
-                if (item.id == songId) item.copy(customArtUri = customArtUri) else item
-            }
-            val updatedCurrent = if (current.currentSong?.id == songId) {
-                current.currentSong.copy(customArtUri = customArtUri)
-            } else {
-                current.currentSong
-            }
-            current.copy(currentSong = updatedCurrent, queue = updatedQueue)
-        }
-        val after = _state.value
-        if (after.currentSong?.id == songId) {
-            EchoXWidgetProvider.updateAllWidgets(context, after.currentSong, after.isPlaying)
-        }
     }
 
     fun updateSongFavorite(songId: Long, favorite: Boolean) {
@@ -636,11 +631,9 @@ class PlaybackController(
             .setAlbumTitle(album)
             .setAlbumArtist(albumArtist.ifBlank { artist })
             .setComposer(composer.ifBlank { null })
-            .setGenre(genre.ifBlank { null })
 
-        val displayArt = customArtUri?.takeIf { it.isNotBlank() } ?: artUri
-        if (!displayArt.isNullOrBlank()) {
-            metadataBuilder.setArtworkUri(displayArt.toUri())
+        if (!artUri.isNullOrBlank()) {
+            metadataBuilder.setArtworkUri(artUri.toUri())
         }
 
         return MediaItem.Builder()

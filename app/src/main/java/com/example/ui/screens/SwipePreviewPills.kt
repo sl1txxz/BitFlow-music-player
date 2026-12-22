@@ -81,7 +81,7 @@ internal fun resolveSwipePreviewTarget(
                 isPrevious = false,
                 label = "RESTART",
                 title = if (forNowPlaying) "Restart track" else "Restart",
-                artUri = current?.artUri
+                artUri = current?.effectiveArtUri
             )
         } else {
             SwipePreviewTarget(
@@ -89,7 +89,7 @@ internal fun resolveSwipePreviewTarget(
                 isPrevious = true,
                 label = "PREVIOUS",
                 title = prevSong.title,
-                artUri = prevSong.artUri
+                artUri = prevSong.effectiveArtUri
             )
         }
     }
@@ -106,7 +106,7 @@ internal fun resolveSwipePreviewTarget(
             isPrevious = false,
             label = "NEXT",
             title = nextSong?.title ?: current?.title ?: "Next track",
-            artUri = nextSong?.artUri
+            artUri = nextSong?.effectiveArtUri
         )
     }
 

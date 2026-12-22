@@ -751,11 +751,12 @@ internal fun CardStyleNowPlayingContent(
                                 )
                         ) {
                             AlbumArtwork(
-                                artUri = song.artUri,
+                                artUri = song.effectiveArtUri,
                                 contentDescription = "Album cover for ${song.title}",
                                 shape = artShape,
                                 iconSize = 68.dp,
                                 decodeSizePx = 960,
+                                allowAnimation = true,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

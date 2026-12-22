@@ -20,9 +20,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
@@ -52,6 +54,7 @@ class PlaybackService : MediaSessionService() {
     private var eqObserverJob: Job? = null
     @Volatile
     private var favoriteSongIds: Set<Long> = emptySet()
+    private var codecRecoveryAttemptedMediaId: String? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -62,7 +65,10 @@ class PlaybackService : MediaSessionService() {
             .setUsage(C.USAGE_MEDIA)
             .build()
 
-        val player = ExoPlayer.Builder(this)
+        val renderersFactory = DefaultRenderersFactory(this)
+            .setEnableDecoderFallback(true)
+
+        val player = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
@@ -155,6 +161,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(
             object : Player.Listener {
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    codecRecoveryAttemptedMediaId = null
                     refreshQuickSettingsButtons()
                 }
 
@@ -168,6 +175,24 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onAudioSessionIdChanged(audioSessionId: Int) {
                     equalizerController.attachToAudioSession(audioSessionId)
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    if (!isRecoverableCodecError(error)) return
+                    val currentMediaId = player.currentMediaItem?.mediaId ?: return
+                    if (codecRecoveryAttemptedMediaId == currentMediaId) return
+                    codecRecoveryAttemptedMediaId = currentMediaId
+                    val resumePositionMs = player.currentPosition.coerceAtLeast(0L)
+                    val shouldResume = player.playWhenReady
+                    serviceScope.launch {
+                        val activePlayer = exoPlayer ?: return@launch
+                        if (activePlayer.currentMediaItem?.mediaId != currentMediaId) return@launch
+                        activePlayer.prepare()
+                        if (resumePositionMs > 0L) {
+                            activePlayer.seekTo(resumePositionMs)
+                        }
+                        activePlayer.playWhenReady = shouldResume
+                    }
                 }
             }
         )
@@ -228,7 +253,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
-        if (player == null || player.mediaItemCount == 0 || (!player.playWhenReady && player.playbackState == Player.STATE_ENDED)) {
+        if (player == null || player.mediaItemCount == 0 || !player.playWhenReady || player.playbackState == Player.STATE_ENDED) {
             stopSelf()
         }
     }
@@ -238,10 +263,13 @@ class PlaybackService : MediaSessionService() {
         eqObserverJob?.cancel()
         equalizerController.release()
         serviceScope.cancel()
-        mediaSession?.run {
-            player.release()
-            release()
+        val session = mediaSession
+        if (session != null) {
+            session.player.release()
+            session.release()
             mediaSession = null
+        } else {
+            exoPlayer?.release()
         }
         exoPlayer = null
         super.onDestroy()
@@ -251,6 +279,27 @@ class PlaybackService : MediaSessionService() {
         internal const val ACTION_TOGGLE_FAVORITE = "com.echoexpressive.music.app.action.SESSION_TOGGLE_FAVORITE"
         internal const val ACTION_TOGGLE_SHUFFLE = "com.echoexpressive.music.app.action.SESSION_TOGGLE_SHUFFLE"
         internal const val ACTION_CYCLE_REPEAT = "com.echoexpressive.music.app.action.SESSION_CYCLE_REPEAT"
+
+        internal fun isRecoverableCodecError(error: PlaybackException): Boolean {
+            val code = error.errorCode
+            if (code == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED ||
+                code == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
+            ) {
+                return true
+            }
+            var cause: Throwable? = error
+            while (cause != null) {
+                val msg = cause.message.orEmpty()
+                if (msg.contains("resource manager", ignoreCase = true) ||
+                    msg.contains("codec reclaimed", ignoreCase = true)
+                ) {
+                    return true
+                }
+                cause = cause.cause
+            }
+            return false
+        }
 
         internal fun nextMedia3RepeatMode(currentMode: Int): Int = when (currentMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL

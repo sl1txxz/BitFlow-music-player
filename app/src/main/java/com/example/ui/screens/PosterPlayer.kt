@@ -316,7 +316,6 @@ internal fun PosterNowPlayingContent(
                     1f to bgBottom
                 )
             )
-            .clipToBounds()
     ) {
         AnimatedContent(
             targetState = pane,
@@ -327,24 +326,33 @@ internal fun PosterNowPlayingContent(
                     (slideInVertically(
                         animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
                         initialOffsetY = { it / 12 }
-                    ) + fadeIn(tween(220, delayMillis = 30))) togetherWith (
+                    ) + scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f)
+                    ) + fadeIn(tween(220, delayMillis = 40))) togetherWith (
                         scaleOut(
-                            targetScale = 0.94f,
-                            animationSpec = tween(200, easing = FastOutSlowInEasing)
+                            targetScale = 0.88f,
+                            animationSpec = tween(220, easing = FastOutSlowInEasing)
                         ) + fadeOut(tween(150))
                     )
                 } else if (targetState == PosterPane.MAIN) {
                     (scaleIn(
-                        initialScale = 0.94f,
-                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f)
-                    ) + fadeIn(tween(220, delayMillis = 20))) togetherWith (
+                        initialScale = 0.88f,
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 330f)
+                    ) + fadeIn(tween(240, delayMillis = 30))) togetherWith (
                         slideOutVertically(
                             animationSpec = tween(200, easing = FastOutSlowInEasing),
-                            targetOffsetY = { it / 12 }
-                        ) + fadeOut(tween(150))
+                            targetOffsetY = { it / 14 }
+                        ) + scaleOut(
+                            targetScale = 0.93f,
+                            animationSpec = tween(200, easing = FastOutSlowInEasing)
+                        ) + fadeOut(tween(140))
                     )
                 } else {
-                    fadeIn(tween(180, delayMillis = 20)) togetherWith fadeOut(tween(140))
+                    (scaleIn(initialScale = 0.95f, animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f)) +
+                        fadeIn(tween(180, delayMillis = 30))) togetherWith (
+                        scaleOut(targetScale = 0.96f, animationSpec = tween(130)) + fadeOut(tween(120))
+                    )
                 }
             },
             label = "posterPane",
@@ -353,41 +361,42 @@ internal fun PosterNowPlayingContent(
                 .clipToBounds()
         ) { currentPane ->
             when (currentPane) {
-                PosterPane.MAIN -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .navigationBarsPadding()
-                        ) {
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) {
-                            val density = LocalDensity.current
-                            val fontScale = density.fontScale
-                            val stageHeight = maxHeight
-                            val curveHeight = (stageHeight * 0.57f - POSTER_SEEK_FOOTER).coerceAtLeast(1.dp)
-                            val lyricsRoom = minOf(stageHeight * 0.44f, maxOf(108.dp * fontScale, stageHeight * 0.28f))
-                            val coverHeight = (minOf(stageHeight - lyricsRoom, maxWidth * 1.18f) - POSTER_SEEK_FOOTER).coerceAtLeast(1.dp)
-                            val seekFooter = (9.dp + maxOf(23.dp, 16.dp * fontScale) + 4.dp - coverHeight * 0.05f).coerceAtLeast(12.dp)
+                    PosterPane.MAIN -> {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .navigationBarsPadding()
+                            ) {
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            ) {
+                                val density = LocalDensity.current
+                                val fontScale = density.fontScale
+                                val stageHeight = maxHeight
+                                val curveHeight = (stageHeight * 0.57f - POSTER_SEEK_FOOTER).coerceAtLeast(1.dp)
+                                val lyricsRoom = minOf(stageHeight * 0.44f, maxOf(108.dp * fontScale, stageHeight * 0.28f))
+                                val coverHeight = (minOf(stageHeight - lyricsRoom, maxWidth * 1.18f) - POSTER_SEEK_FOOTER).coerceAtLeast(1.dp)
+                                val seekFooter = (9.dp + maxOf(23.dp, 16.dp * fontScale) + 4.dp - coverHeight * 0.05f).coerceAtLeast(12.dp)
 
-                            var expandValue by remember { mutableFloatStateOf(0f) }
+                                var expandValue by remember { mutableFloatStateOf(0f) }
 
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                // Full-bleed curved rim artwork + curved seek arc
-                                PosterCurvedArtworkHero(
-                                    song = song,
-                                    shownFraction = { shownFraction },
-                                    durationMs = liveProgress.durationMs,
-                                    showSeekTimes = showSeekTimes,
-                                    isPlaying = playbackState.isPlaying,
-                                    reducedMotion = reducedMotion,
-                                    arcInk = arcInk,
-                                    curveHeight = curveHeight,
-                                    seekFooter = seekFooter,
-                                    swipeOffsetX = { swipeState.offsetX.value },
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    // Full-bleed curved rim artwork + curved seek arc
+                                    PosterCurvedArtworkHero(
+                                        song = song,
+                                        shownFraction = { shownFraction },
+                                        durationMs = liveProgress.durationMs,
+                                        showSeekTimes = showSeekTimes,
+                                        isPlaying = playbackState.isPlaying,
+                                        reducedMotion = reducedMotion,
+                                        arcInk = arcInk,
+                                        curveHeight = curveHeight,
+                                        seekFooter = seekFooter,
+                                        artSharedModifier = Modifier,
+                                        swipeOffsetX = { swipeState.offsetX.value },
                                         onSeekExpand = { expandValue = it },
                                         onScrub = { frac ->
                                             isScrubbing = true
@@ -727,6 +736,7 @@ private fun PosterCurvedArtworkHero(
     arcInk: Color,
     curveHeight: Dp,
     seekFooter: Dp,
+    artSharedModifier: Modifier,
     swipeOffsetX: () -> Float,
     onSeekExpand: (Float) -> Unit,
     onScrub: (Float) -> Unit,
@@ -792,19 +802,20 @@ private fun PosterCurvedArtworkHero(
     val currentOnCancel by rememberUpdatedState(onScrubCancel)
     val currentShown by rememberUpdatedState(shownFraction)
 
-    Box(modifier = modifier.clipToBounds().testTag("poster_curved_artwork_hero")) {
+    Box(modifier = modifier.clipToBounds()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(mask)
-                .testTag("poster_artwork_mask")
+                .then(artSharedModifier)
         ) {
             AlbumArtwork(
-                artUri = song.artUri,
+                artUri = song.effectiveArtUri,
                 contentDescription = song.title,
                 shape = RoundedCornerShape(0.dp),
                 iconSize = 64.dp,
                 decodeSizePx = 800,
+                allowAnimation = true,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { translationX = swipeOffsetX() * 0.45f }
@@ -1017,7 +1028,7 @@ internal fun ShiftSecondaryTopBar(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         AlbumArtwork(
-            artUri = song.artUri,
+            artUri = song.effectiveArtUri,
             contentDescription = song.title,
             shape = RoundedCornerShape(10.dp),
             iconSize = 20.dp,
@@ -1117,10 +1128,11 @@ internal fun ShiftQueueList(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AlbumArtwork(
-                        artUri = item.artUri,
+                        artUri = item.effectiveArtUri,
                         contentDescription = item.title,
                         shape = RoundedCornerShape(8.dp),
                         iconSize = 18.dp,
+                        allowAnimation = false,
                         modifier = Modifier.size(44.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {

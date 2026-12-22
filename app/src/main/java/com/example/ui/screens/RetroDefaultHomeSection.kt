@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -147,6 +148,7 @@ fun LazyListScope.retroDefaultHomeItems(
     onImportFilesClick: () -> Unit,
     onImportFolderClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCustomizeLayout: () -> Unit = {},
     onOpenProfileEditor: () -> Unit,
     onShuffleAll: () -> Unit,
     onOpenSmartCollection: (SmartCollectionType) -> Unit,
@@ -160,53 +162,17 @@ fun LazyListScope.retroDefaultHomeItems(
     onAddToPlaylist: (SongEntity) -> Unit,
     onEditTrackInfo: (SongEntity) -> Unit
 ) {
+    val orderedSections = HomeSectionId.normalizeOrder(uiState.homeSectionOrder)
+        .filterNot { it in uiState.hiddenHomeSections }
+    val searchActive = searchExpanded || uiState.searchQuery.isNotBlank()
+
     if (!isSelectionActive) {
         item(key = "retro_home_header") {
             RetroDefaultHomeTopBar(
                 customHeaderGifUri = uiState.customHeaderGifUri,
+                onOpenCustomizeLayout = onOpenCustomizeLayout,
                 onOpenSettings = onOpenSettings
             )
-        }
-
-        item(key = "retro_home_banner") {
-            ScenicWelcomeBannerCard(
-                userName = uiState.homeUserName,
-                userAvatarUri = uiState.homeUserAvatarUri,
-                customBannerUri = uiState.homeCustomBannerUri,
-                bannerBlur = uiState.homeBannerBlur,
-                bannerBlurRadius = uiState.homeBannerBlurRadius,
-                bannerDim = uiState.homeBannerDim,
-                reducedMotion = reducedMotion,
-                onClick = onOpenProfileEditor
-            )
-        }
-
-        item(key = "retro_home_expressive_actions") {
-            ExpressiveHomeActionsBar(
-                uiState = uiState,
-                searchExpanded = searchExpanded || uiState.searchQuery.isNotBlank(),
-                reducedMotion = reducedMotion,
-                onToggleSearch = onToggleSearch,
-                onSyncClick = onSyncClick,
-                onRequestPermissionClick = onRequestPermissionClick,
-                onImportFilesClick = onImportFilesClick,
-                onImportFolderClick = onImportFolderClick
-            )
-        }
-
-        item(key = "retro_home_search_field") {
-            AnimatedVisibility(
-                visible = searchExpanded || uiState.searchQuery.isNotBlank(),
-                enter = expandVertically(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)) +
-                    fadeIn(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)),
-                exit = shrinkVertically(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)) +
-                    fadeOut(ExpressiveMotion.snappyTween(130, reducedMotion = reducedMotion))
-            ) {
-                RetroHomeSearchBar(
-                    query = uiState.searchQuery,
-                    onQueryChange = onSearchQueryChange
-                )
-            }
         }
     }
 
@@ -243,14 +209,13 @@ fun LazyListScope.retroDefaultHomeItems(
         }
     }
 
-    item(key = "retro_home_quick_pills") {
-        QuickActionPillsGrid(
-            reducedMotion = reducedMotion,
-            onHistoryClick = { onOpenSmartCollection(SmartCollectionType.HISTORY) },
-            onLastAddedClick = { onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED) },
-            onMostPlayedClick = { onOpenSmartCollection(SmartCollectionType.MOST_PLAYED) },
-            onShuffleClick = onShuffleAll
-        )
+    if (uiState.searchQuery.isNotBlank() && !isSelectionActive) {
+        item(key = "retro_home_search_field") {
+            RetroHomeSearchBar(
+                query = uiState.searchQuery,
+                onQueryChange = onSearchQueryChange
+            )
+        }
     }
 
     if (uiState.allSongsCount == 0) {
@@ -312,50 +277,149 @@ fun LazyListScope.retroDefaultHomeItems(
             }
         }
     } else {
-        item(key = "retro_home_suggestions") {
-            SuggestionsCollageSection(
-                allSongs = uiState.allSongs,
-                recentSongs = uiState.recentSongs,
-                reducedMotion = reducedMotion,
-                onPlayMix = onPlayQueue,
-                onSongClick = onSongClick
-            )
-        }
-
-        if (uiState.albums.isNotEmpty()) {
-            item(key = "retro_home_recent_albums") {
-                HomeAlbumsRowSection(
-                    title = "Recent Albums",
-                    albums = remember(uiState.albums) { uiState.albums.take(12) },
-                    onAlbumClick = onAlbumClick
-                )
-            }
-        }
-
-        if (uiState.artists.isNotEmpty()) {
-            item(key = "retro_home_top_artists") {
-                HomeArtistsRowSection(
-                    title = "Top Artists",
-                    artists = remember(uiState.artists) { uiState.artists.take(12) },
-                    onArtistClick = onArtistClick
-                )
-            }
-        }
-
-        val highlightTracks = if (uiState.favoriteSongs.isNotEmpty()) {
-            uiState.favoriteSongs
-        } else {
-            uiState.recentSongs
-        }
-        val highlightTitle = if (uiState.favoriteSongs.isNotEmpty()) "Favorites" else "Recently Added"
-        if (highlightTracks.isNotEmpty()) {
-            item(key = "retro_home_favorites_row") {
-                HomeTracksRowSection(
-                    title = highlightTitle,
-                    songs = remember(highlightTracks) { highlightTracks.take(14) },
-                    playbackState = playbackState,
-                    onSongClick = { song -> onSongClick(song, highlightTracks) }
-                )
+        orderedSections.forEach { section ->
+            when (section) {
+                HomeSectionId.BANNER -> if (!isSelectionActive) {
+                    item(key = "retro_home_banner") {
+                        ScenicWelcomeBannerCard(
+                            userName = uiState.homeUserName,
+                            userAvatarUri = uiState.homeUserAvatarUri,
+                            customBannerUri = uiState.homeCustomBannerUri,
+                            bannerBlur = uiState.homeBannerBlur,
+                            bannerBlurRadius = uiState.homeBannerBlurRadius,
+                            bannerDim = uiState.homeBannerDim,
+                            reducedMotion = reducedMotion,
+                            onClick = onOpenProfileEditor
+                        )
+                    }
+                }
+                HomeSectionId.ACTION_BAR -> if (!isSelectionActive) {
+                    item(key = "retro_home_expressive_actions") {
+                        ExpressiveHomeActionsBar(
+                            uiState = uiState,
+                            searchExpanded = searchActive,
+                            reducedMotion = reducedMotion,
+                            onToggleSearch = onToggleSearch,
+                            onSyncClick = onSyncClick,
+                            onRequestPermissionClick = onRequestPermissionClick,
+                            onImportFilesClick = onImportFilesClick,
+                            onImportFolderClick = onImportFolderClick
+                        )
+                    }
+                    item(key = "retro_home_search_field_inline") {
+                        AnimatedVisibility(
+                            visible = searchExpanded && uiState.searchQuery.isBlank(),
+                            enter = expandVertically(ExpressiveMotion.snappyTween(180, reducedMotion = reducedMotion)) +
+                                fadeIn(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)),
+                            exit = shrinkVertically(ExpressiveMotion.snappyTween(150, reducedMotion = reducedMotion)) +
+                                fadeOut(ExpressiveMotion.snappyTween(130, reducedMotion = reducedMotion))
+                        ) {
+                            RetroHomeSearchBar(
+                                query = uiState.searchQuery,
+                                onQueryChange = onSearchQueryChange
+                            )
+                        }
+                    }
+                }
+                HomeSectionId.QUICK_PILLS -> {
+                    item(key = "retro_home_quick_pills") {
+                        QuickActionPillsGrid(
+                            reducedMotion = reducedMotion,
+                            onHistoryClick = { onOpenSmartCollection(SmartCollectionType.HISTORY) },
+                            onLastAddedClick = { onOpenSmartCollection(SmartCollectionType.RECENTLY_ADDED) },
+                            onMostPlayedClick = { onOpenSmartCollection(SmartCollectionType.MOST_PLAYED) },
+                            onShuffleClick = onShuffleAll
+                        )
+                    }
+                }
+                HomeSectionId.SUGGESTIONS -> {
+                    item(key = "retro_home_suggestions") {
+                        SuggestionsCollageSection(
+                            allSongs = uiState.allSongs,
+                            recentSongs = uiState.recentSongs,
+                            reducedMotion = reducedMotion,
+                            onPlayMix = onPlayQueue,
+                            onSongClick = onSongClick
+                        )
+                    }
+                }
+                HomeSectionId.TOP_ALBUMS -> {
+                    if (uiState.albums.isNotEmpty()) {
+                        item(key = "retro_home_recent_albums") {
+                            HomeAlbumsRowSection(
+                                title = "Recent Albums",
+                                albums = remember(uiState.albums) { uiState.albums.take(12) },
+                                onAlbumClick = onAlbumClick
+                            )
+                        }
+                    }
+                }
+                HomeSectionId.TOP_ARTISTS -> {
+                    if (uiState.artists.isNotEmpty()) {
+                        item(key = "retro_home_top_artists") {
+                            HomeArtistsRowSection(
+                                title = "Top Artists",
+                                artists = remember(uiState.artists) { uiState.artists.take(12) },
+                                onArtistClick = onArtistClick
+                            )
+                        }
+                    }
+                }
+                HomeSectionId.RECENTLY_PLAYED -> {
+                    val highlightTracks = when {
+                        uiState.historySongs.isNotEmpty() -> uiState.historySongs
+                        uiState.favoriteSongs.isNotEmpty() -> uiState.favoriteSongs
+                        else -> uiState.recentSongs
+                    }
+                    val highlightTitle = when {
+                        uiState.historySongs.isNotEmpty() -> "Recently Played"
+                        uiState.favoriteSongs.isNotEmpty() -> "Favorites"
+                        else -> "Recently Added"
+                    }
+                    if (highlightTracks.isNotEmpty()) {
+                        item(key = "retro_home_favorites_row") {
+                            HomeTracksRowSection(
+                                title = highlightTitle,
+                                songs = remember(highlightTracks) { highlightTracks.take(14) },
+                                playbackState = playbackState,
+                                onSongClick = { song -> onSongClick(song, highlightTracks) }
+                            )
+                        }
+                    }
+                }
+                HomeSectionId.ALL_SONGS -> {
+                    val allTracksPreview = uiState.songs.take(25)
+                    if (allTracksPreview.isNotEmpty()) {
+                        item(key = "retro_home_all_songs_header") {
+                            Text(
+                                text = "All Songs",
+                                fontFamily = GoogleSansFlexFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        items(
+                            items = allTracksPreview,
+                            key = { "retro_home_song_${it.id}" },
+                            contentType = { "home_song" }
+                        ) { song ->
+                            val isCurrent = playbackState.currentSong?.id == song.id
+                            SongListItem(
+                                song = song,
+                                isPlayingCurrent = isCurrent,
+                                isActivelyPlaying = isCurrent && playbackState.isPlaying,
+                                onClick = { onSongClick(song, allTracksPreview) },
+                                onPlayNext = { onPlayNext(song) },
+                                onAddToQueue = { onAddToQueue(song) },
+                                onToggleFavorite = { onToggleFavorite(song) },
+                                onAddToPlaylist = { onAddToPlaylist(song) },
+                                onEditTrackInfo = onEditTrackInfo
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -364,6 +428,7 @@ fun LazyListScope.retroDefaultHomeItems(
 @Composable
 private fun RetroDefaultHomeTopBar(
     customHeaderGifUri: String?,
+    onOpenCustomizeLayout: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
@@ -392,6 +457,26 @@ private fun RetroDefaultHomeTopBar(
             .heightIn(min = 52.dp)
             .testTag("retro_home_header")
     ) {
+        Surface(
+            shape = CircleShape,
+            color = extendedColors.settingsButtonBg,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenCustomizeLayout)
+                .testTag("home_customize_layout_button")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.DashboardCustomize,
+                    contentDescription = "Customize Home Layout",
+                    tint = extendedColors.settingsButtonIcon,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+
         val brandTitle = buildAnnotatedString {
             withStyle(
                 SpanStyle(
@@ -1260,11 +1345,12 @@ private fun SuggestionCoverTile(
             )
     ) {
         AlbumArtwork(
-            artUri = song.artUri,
+            artUri = song.effectiveArtUri,
             contentDescription = song.title,
             shape = shape,
             iconSize = (size * 0.4f).coerceIn(18.dp, 42.dp),
             decodeSizePx = 360,
+            allowAnimation = true,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -1311,6 +1397,7 @@ private fun HomeAlbumsRowSection(
                         shape = RoundedCornerShape(18.dp),
                         iconSize = 36.dp,
                         decodeSizePx = 360,
+                        allowAnimation = true,
                         modifier = Modifier.size(134.dp)
                     )
                     Text(
@@ -1378,6 +1465,7 @@ private fun HomeArtistsRowSection(
                         shape = CircleShape,
                         iconSize = 32.dp,
                         decodeSizePx = 300,
+                        allowAnimation = false,
                         modifier = Modifier.size(92.dp)
                     )
                     Text(
@@ -1444,11 +1532,12 @@ private fun HomeTracksRowSection(
                 ) {
                     Box(modifier = Modifier.size(126.dp)) {
                         AlbumArtwork(
-                            artUri = song.artUri,
+                            artUri = song.effectiveArtUri,
                             contentDescription = song.title,
                             shape = RoundedCornerShape(16.dp),
                             iconSize = 34.dp,
                             decodeSizePx = 340,
+                            allowAnimation = true,
                             modifier = Modifier.fillMaxSize()
                         )
                         if (isCurrent) {

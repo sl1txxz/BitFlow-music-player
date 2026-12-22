@@ -53,9 +53,9 @@ class LyricsRepositoryTest {
             artist: String,
             album: String,
             albumArtist: String,
-            genre: String
+            genre: String,
+            customArtUri: String?
         ) {}
-        override suspend fun updateCustomArtUri(songId: Long, customArtUri: String?) {}
         override fun observePlaylistSummaries(): Flow<List<PlaylistSummary>> = emptyFlow()
         override fun observeSongsInPlaylist(playlistId: Long): Flow<List<SongEntity>> = emptyFlow()
         override suspend fun insertPlaylist(playlist: PlaylistEntity): Long = 0L

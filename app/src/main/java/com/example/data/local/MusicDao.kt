@@ -54,29 +54,28 @@ interface MusicDao {
 
     @Query(
         "UPDATE songs SET title = :title, artist = :artist, album = :album, " +
-            "albumArtist = :albumArtist, genre = :genre, metadataEdited = 1 WHERE id = :songId"
+            "albumArtist = :albumArtist, genre = :genre, customArtUri = :customArtUri, " +
+            "metadataEdited = 1 WHERE id = :songId"
     )
     suspend fun updateTrackMetadata(
         songId: Long,
         title: String,
         artist: String,
         album: String,
-        albumArtist: String = "",
-        genre: String = ""
+        albumArtist: String,
+        genre: String,
+        customArtUri: String?
     )
-
-    @Query("UPDATE songs SET customArtUri = :customArtUri WHERE id = :songId")
-    suspend fun updateCustomArtUri(songId: Long, customArtUri: String?)
 
     @Query(
         """
         SELECT p.id, p.name, p.createdAtMs,
                COUNT(ps.songId) AS songCount,
-               (SELECT COALESCE(NULLIF(s.customArtUri, ''), NULLIF(s.artUri, ''))
-                FROM playlist_songs ps2
+               (SELECT COALESCE(NULLIF(s.customArtUri, ''), s.artUri) FROM playlist_songs ps2
                 INNER JOIN songs s ON s.id = ps2.songId
                 WHERE ps2.playlistId = p.id
-                  AND COALESCE(NULLIF(s.customArtUri, ''), NULLIF(s.artUri, '')) IS NOT NULL
+                  AND COALESCE(NULLIF(s.customArtUri, ''), s.artUri) IS NOT NULL
+                  AND COALESCE(NULLIF(s.customArtUri, ''), s.artUri) != ''
                 ORDER BY ps2.addedAtMs ASC LIMIT 1) AS artUri
         FROM playlists p
         LEFT JOIN playlist_songs ps ON ps.playlistId = p.id

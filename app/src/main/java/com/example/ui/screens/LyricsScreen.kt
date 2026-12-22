@@ -190,8 +190,8 @@ fun LyricsScreen(
     val activeSong = playbackState.currentSong
     val revealKey = lyricsEntered to (activeSong?.id ?: -1L)
     var extractedTint by remember(activeSong?.id) { mutableStateOf(NowPlayingBerryBase) }
-    LaunchedEffect(activeSong?.artUri) {
-        extractedTint = extractDarkTintFromArt(context, activeSong?.artUri) ?: NowPlayingBerryBase
+    LaunchedEffect(activeSong?.effectiveArtUri) {
+        extractedTint = extractDarkTintFromArt(context, activeSong?.effectiveArtUri) ?: NowPlayingBerryBase
     }
     val animatedBaseBg by animateColorAsState(
         targetValue = extractedTint,

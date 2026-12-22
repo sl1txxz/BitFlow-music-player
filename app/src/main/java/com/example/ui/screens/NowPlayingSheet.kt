@@ -232,8 +232,8 @@ fun MiniPlayerBar(
     val miniSwipeState = rememberHorizontalSwipeSkipState(thresholdDp = 56.dp, maxDragDp = 96.dp)
 
     var targetTint by remember(song.id) { mutableStateOf(MiniPlayerDefaultBerry) }
-    LaunchedEffect(song.artUri) {
-        targetTint = extractDarkTintFromArt(context, song.artUri) ?: MiniPlayerDefaultBerry
+    LaunchedEffect(song.effectiveArtUri) {
+        targetTint = extractDarkTintFromArt(context, song.effectiveArtUri) ?: MiniPlayerDefaultBerry
     }
     val miniBarColor by animateColorAsState(
         targetValue = targetTint,
@@ -317,10 +317,11 @@ fun MiniPlayerBar(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                 AlbumArtwork(
-                    artUri = song.artUri,
+                    artUri = song.effectiveArtUri,
                     contentDescription = song.title,
                     shape = RoundedCornerShape(10.dp),
                     iconSize = 22.dp,
+                    allowAnimation = true,
                     modifier = Modifier
                         .size(44.dp)
                         .then(artworkSharedModifier)
@@ -578,7 +579,17 @@ fun NowPlayingOverlay(
     onPitchChange: (Float) -> Unit,
     onResetAudioParams: () -> Unit,
     onSelectQueueIndex: (Int) -> Unit,
-    onEditTrackMetadata: (songId: Long, title: String, artist: String, album: String, refetchLyrics: Boolean) -> Unit = { _, _, _, _, _ -> },
+    onEditTrackMetadata: (
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String,
+        genre: String,
+        newCoverUri: android.net.Uri?,
+        resetCustomCover: Boolean,
+        refetchLyrics: Boolean
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     lyricsOffsetMs: Long = 0L,
     onAdjustLyricsOffset: (Long) -> Unit = {},
     onResetLyricsOffset: () -> Unit = {},
@@ -891,9 +902,9 @@ fun NowPlayingOverlay(
 
     var extractedTint by remember(song.id) { mutableStateOf(NowPlayingBerryBase) }
     var albumArtPalette by remember(song.id) { mutableStateOf<AlbumArtPalette?>(null) }
-    LaunchedEffect(song.artUri) {
-        extractedTint = extractDarkTintFromArt(context, song.artUri) ?: NowPlayingBerryBase
-        albumArtPalette = extractAlbumArtPalette(context, song.artUri)
+    LaunchedEffect(song.effectiveArtUri) {
+        extractedTint = extractDarkTintFromArt(context, song.effectiveArtUri) ?: NowPlayingBerryBase
+        albumArtPalette = extractAlbumArtPalette(context, song.effectiveArtUri)
     }
 
     val animatedBaseBg by animateColorAsState(
@@ -957,7 +968,7 @@ fun NowPlayingOverlay(
     val customBg = LocalCustomBackgroundConfig.current
     val useCustomBgInNowPlaying = customBg.isActive && customBg.applyToNowPlaying
     val isPureBlackBackdrop = liveDraft.backdropStyle == NowPlayingBackdropStyle.PURE_BLACK && !useCustomBgInNowPlaying
-    val useArtBlurBackdrop = liveDraft.backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying && !song.artUri.isNullOrBlank()
+    val useArtBlurBackdrop = liveDraft.backdropStyle == NowPlayingBackdropStyle.ART_BLUR && !useCustomBgInNowPlaying && !song.effectiveArtUri.isNullOrBlank()
     val bgBrush = remember(
         liveDraft.nowPlayingLook,
         expBgTop,
@@ -1218,9 +1229,9 @@ fun NowPlayingOverlay(
             } else Modifier
             val blurContext = LocalContext.current
             AsyncImage(
-                model = remember(blurContext, song.artUri) {
+                model = remember(blurContext, song.effectiveArtUri) {
                     ImageRequest.Builder(blurContext)
-                        .data(song.artUri)
+                        .data(song.effectiveArtUri)
                         .size(256)
                         .crossfade(280)
                         .build()
@@ -2268,11 +2279,12 @@ fun NowPlayingOverlay(
                                         }
                                 ) {
                                     AlbumArtwork(
-                                        artUri = song.artUri,
+                                        artUri = song.effectiveArtUri,
                                         contentDescription = "Album cover for ${song.title}",
                                         shape = RoundedCornerShape(squareCorner),
                                         iconSize = (squareSize * 0.34f).coerceIn(36.dp, 120.dp),
                                         decodeSizePx = 800,
+                                        allowAnimation = true,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -2520,11 +2532,12 @@ fun NowPlayingOverlay(
                                         }
                                 ) {
                                     AlbumArtwork(
-                                        artUri = song.artUri,
+                                        artUri = song.effectiveArtUri,
                                         contentDescription = "Album cover for ${song.title}",
                                         shape = RoundedCornerShape(artCorner),
                                         iconSize = (artSize * 0.34f).coerceIn(36.dp, 128.dp),
                                         decodeSizePx = 800,
+                                        allowAnimation = true,
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
@@ -3632,7 +3645,7 @@ fun NowPlayingOverlay(
             selectedLook = liveDraft.nowPlayingLook,
             songTitle = song.title,
             songArtist = song.artist,
-            artUri = song.artUri,
+            artUri = song.effectiveArtUri,
             albumArtPalette = albumArtPalette,
             onApply = { look ->
                 if (showCustomizeSheet) {
@@ -3686,10 +3699,11 @@ fun NowPlayingOverlay(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             AlbumArtwork(
-                                artUri = item.artUri,
+                                artUri = item.effectiveArtUri,
                                 contentDescription = item.title,
                                 shape = RoundedCornerShape(8.dp),
                                 iconSize = 20.dp,
+                                allowAnimation = false,
                                 modifier = Modifier
                                     .size(42.dp)
                                     .graphicsLayer {
@@ -3729,8 +3743,18 @@ fun NowPlayingOverlay(
     if (showEditTrackInfoDialog) {
         EditTrackMetadataDialog(
             song = song,
-            onSave = { newTitle, newArtist, newAlbum, refetchLyrics ->
-                onEditTrackMetadata(song.id, newTitle, newArtist, newAlbum, refetchLyrics)
+            onSave = { newTitle, newArtist, newAlbum, newAlbumArtist, newGenre, newCoverUri, resetCustomCover, refetchLyrics ->
+                onEditTrackMetadata(
+                    song.id,
+                    newTitle,
+                    newArtist,
+                    newAlbum,
+                    newAlbumArtist,
+                    newGenre,
+                    newCoverUri,
+                    resetCustomCover,
+                    refetchLyrics
+                )
             },
             onDismiss = { showEditTrackInfoDialog = false }
         )

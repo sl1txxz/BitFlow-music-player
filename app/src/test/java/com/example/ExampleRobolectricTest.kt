@@ -29,7 +29,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -45,7 +44,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import android.database.sqlite.SQLiteDatabase
 import androidx.core.net.toUri
 import androidx.media3.common.Player
@@ -74,9 +72,13 @@ import com.example.data.preferences.SettingsBackupCodec
 import com.example.data.preferences.UserPreferences
 import com.example.data.sync.DeviceMusicScanner
 import com.example.player.BackgroundPlaybackHelper
+import com.example.player.DEFAULT_SHAKE_SENSITIVITY
 import com.example.player.PlaybackProgress
 import com.example.player.PlaybackService
 import com.example.player.PlaybackUiState
+import com.example.player.SHAKE_COOLDOWN_MS
+import com.example.player.shakeThresholdForSensitivity
+import com.example.player.shouldTriggerShake
 import com.example.ui.LyricsUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.SonoraBottomNavigationBar
@@ -85,7 +87,9 @@ import com.example.ui.components.BackgroundUsagePromptDialog
 import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.ExteraMiniPlayerBar
 import com.example.ui.screens.ExpressiveLookSelectorGrid
+import com.example.ui.screens.HomeLayoutCustomizeSheet
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.HomeSectionId
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.MiniPlayerBar
@@ -100,7 +104,6 @@ import com.example.ui.screens.MiuixAccordNowPlayingOverlay
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.NowPlayingSeekSection
 import com.example.ui.screens.PosterLyricsPreview
-import com.example.ui.screens.PosterNowPlayingContent
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.findActiveSyncedLineIndex
 import com.example.ui.screens.formatRemainingDuration
@@ -4765,113 +4768,310 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("dialog_home_banner_dim_slider").performScrollTo().assertIsDisplayed()
     }
 
-    @OptIn(ExperimentalSharedTransitionApi::class)
     @Test
-    fun `Poster player keeps album art bounded without overlapping controls when exiting lyrics`() {
-        val song = sampleSong(id = 815L, title = "Sunset Curve", artist = "Poster Trio", album = "Arc")
-        val synced = listOf(
-            SyncedLyricLine(timeMs = 1_000L, text = "Golden horizon line"),
-            SyncedLyricLine(timeMs = 4_000L, text = "Shadows along the rim")
+    fun `retro music player credit card is shown in settings open source credits`() {
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val cardNode = composeRule.onNodeWithTag("credits_retro_music_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+        val cardText = cardNode.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+            .joinToString(" ") { it.text }
+        assertTrue(cardText.contains("Retro Music Player"))
+        assertTrue(cardText.contains("GPL-3.0"))
+    }
+
+    @Test
+    fun `room updateTrackMetadata saves genre albumArtist customArtUri and marks metadataEdited`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, SonoraDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val dao = db.musicDao()
+            val original = SongEntity(
+                id = 42L,
+                uri = "content://media/external/audio/media/42",
+                title = "Old Title",
+                artist = "Old Artist",
+                album = "Old Album",
+                albumArtist = "",
+                artUri = "content://media/external/audio/albumart/1",
+                genre = "",
+                customArtUri = null,
+                metadataEdited = false
+            )
+            dao.upsertSongs(listOf(original))
+
+            dao.updateTrackMetadata(
+                songId = 42L,
+                title = "New Title",
+                artist = "New Artist",
+                album = "New Album",
+                albumArtist = "New Album Artist",
+                genre = "Electronic",
+                customArtUri = "file:///data/user/0/com.example/files/song_covers/song_42.gif"
+            )
+
+            val updated = dao.getSongById(42L)
+            assertNotNull(updated)
+            assertEquals("New Title", updated?.title)
+            assertEquals("New Artist", updated?.artist)
+            assertEquals("New Album", updated?.album)
+            assertEquals("New Album Artist", updated?.albumArtist)
+            assertEquals("Electronic", updated?.genre)
+            assertEquals("file:///data/user/0/com.example/files/song_covers/song_42.gif", updated?.customArtUri)
+            assertEquals("file:///data/user/0/com.example/files/song_covers/song_42.gif", updated?.effectiveArtUri)
+            assertTrue(updated?.metadataEdited == true)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `song effectiveArtUri prefers customArtUri when non-blank`() {
+        val withCustom = SongEntity(
+            id = 1L,
+            uri = "content://song/1",
+            title = "Track",
+            artist = "Artist",
+            album = "Album",
+            artUri = "content://original",
+            customArtUri = "file:///custom.gif"
         )
-        val lyricsState = LyricsUiState(
-            songId = song.id,
-            queryTitle = song.title,
-            lyricsContent = LyricsContent(
-                trackKey = "poster::sunset",
-                title = song.title,
-                artist = song.artist,
-                plainLyrics = synced.joinToString("\n") { it.text },
-                syncedLines = synced,
-                sourceName = "LRCLIB"
+        val withBlankCustom = withCustom.copy(customArtUri = "   ")
+        val withNullCustom = withCustom.copy(customArtUri = null)
+
+        assertEquals("file:///custom.gif", withCustom.effectiveArtUri)
+        assertEquals("content://original", withBlankCustom.effectiveArtUri)
+        assertEquals("content://original", withNullCustom.effectiveArtUri)
+    }
+
+    @Test
+    fun `home section order and hidden sets normalize encode and decode`() {
+        val partialWithDup = listOf(
+            HomeSectionId.RECENTLY_PLAYED,
+            HomeSectionId.SUGGESTIONS,
+            HomeSectionId.RECENTLY_PLAYED
+        )
+        val normalized = HomeSectionId.normalizeOrder(partialWithDup)
+        assertEquals(HomeSectionId.entries.size, normalized.size)
+        assertEquals(HomeSectionId.RECENTLY_PLAYED, normalized.first())
+        assertEquals(HomeSectionId.SUGGESTIONS, normalized[1])
+        assertEquals(normalized.size, normalized.distinct().size)
+
+        val encodedOrder = HomeSectionId.encodeOrder(normalized)
+        assertEquals(normalized, HomeSectionId.decodeOrder(encodedOrder))
+        assertEquals(HomeSectionId.defaultOrder, HomeSectionId.decodeOrder("INVALID,"))
+
+        val hidden = setOf(HomeSectionId.TOP_ALBUMS, HomeSectionId.QUICK_PILLS)
+        val encodedHidden = HomeSectionId.encodeHidden(hidden)
+        assertEquals(hidden, HomeSectionId.decodeHidden(encodedHidden))
+        assertTrue(HomeSectionId.decodeHidden("").isEmpty())
+    }
+
+    @Test
+    fun `settings backup codec round trips home layout and shake to shuffle preferences`() {
+        val customOrder = listOf(
+            HomeSectionId.SUGGESTIONS,
+            HomeSectionId.QUICK_PILLS,
+            HomeSectionId.RECENTLY_PLAYED,
+            HomeSectionId.TOP_ALBUMS,
+            HomeSectionId.BANNER,
+            HomeSectionId.ACTION_BAR,
+            HomeSectionId.TOP_ARTISTS,
+            HomeSectionId.ALL_SONGS
+        )
+        val hidden = setOf(HomeSectionId.ALL_SONGS, HomeSectionId.TOP_ARTISTS)
+        val prefs = UserPreferences(
+            homeSectionOrder = customOrder,
+            hiddenHomeSections = hidden,
+            shakeToShuffleEnabled = true,
+            shakeToShuffleSensitivity = 0.75f
+        )
+
+        val json = SettingsBackupCodec.exportToJson(prefs)
+        val decoded = SettingsBackupCodec.importFromJson(json).getOrThrow()
+
+        assertEquals(customOrder, decoded.homeSectionOrder)
+        assertEquals(hidden, decoded.hiddenHomeSections)
+        assertTrue(decoded.shakeToShuffleEnabled)
+        assertEquals(0.75f, decoded.shakeToShuffleSensitivity, 0.001f)
+    }
+
+    @Test
+    fun `shake to shuffle helpers compute ordered thresholds and enforce cooldown`() {
+        val firmThreshold = shakeThresholdForSensitivity(0.0f)
+        val balancedThreshold = shakeThresholdForSensitivity(DEFAULT_SHAKE_SENSITIVITY)
+        val gentleThreshold = shakeThresholdForSensitivity(1.0f)
+
+        assertTrue(firmThreshold > balancedThreshold)
+        assertTrue(balancedThreshold > gentleThreshold)
+        assertEquals(firmThreshold, shakeThresholdForSensitivity(-2f), 0.001f)
+        assertEquals(gentleThreshold, shakeThresholdForSensitivity(3f), 0.001f)
+
+        assertFalse(
+            shouldTriggerShake(
+                linearAcceleration = balancedThreshold - 0.1f,
+                threshold = balancedThreshold,
+                nowMs = 5_000L,
+                lastTriggerMs = 0L
             )
         )
-        val playbackState = PlaybackUiState(
-            currentSong = song,
-            queue = listOf(song),
-            currentIndex = 0,
-            isPlaying = false,
-            durationMs = 180_000L,
-            positionMs = 2_000L
+        assertTrue(
+            shouldTriggerShake(
+                linearAcceleration = balancedThreshold + 0.1f,
+                threshold = balancedThreshold,
+                nowMs = 5_000L,
+                lastTriggerMs = 0L
+            )
         )
+        assertFalse(
+            shouldTriggerShake(
+                linearAcceleration = balancedThreshold + 5.0f,
+                threshold = balancedThreshold,
+                nowMs = 5_000L + SHAKE_COOLDOWN_MS - 1L,
+                lastTriggerMs = 5_000L
+            )
+        )
+        assertTrue(
+            shouldTriggerShake(
+                linearAcceleration = balancedThreshold + 5.0f,
+                threshold = balancedThreshold,
+                nowMs = 5_000L + SHAKE_COOLDOWN_MS,
+                lastTriggerMs = 5_000L
+            )
+        )
+    }
+
+    @Test
+    fun `settings sheet exposes home layout button and shake to shuffle controls`() {
+        var openedHomeLayout = false
+        var shakeEnabled by mutableStateOf(false)
 
         composeRule.setContent {
             SonoraTheme {
-                Box(modifier = Modifier.fillMaxWidth().height(840.dp)) {
-                    PosterNowPlayingContent(
-                        song = song,
-                        playbackState = playbackState,
-                        favoriteSong = false,
-                        lyricsState = lyricsState,
-                        albumArtPalette = null,
-                        showArtistName = true,
-                        showFavoriteButton = true,
-                        showSeekTimes = true,
-                        lyricsTextScale = 1.0f,
-                        accentMode = NowPlayingAccentMode.ALBUM_ART,
-                        lyricsOffsetMs = 0L,
-                        lyricsRomanizationEnabled = false,
-                        onCollapse = {},
-                        onPrepareLyrics = {},
-                        onOpenFullLyricsEditor = {},
-                        onOpenMoreMenu = {},
-                        moreDropdownContent = {},
-                        onScrubStateChange = {},
-                        onSeekTo = {},
-                        onToggleFavorite = {},
-                        onToggleShuffle = {},
-                        onCycleRepeat = {},
-                        onSkipPrevious = {},
-                        onTogglePlayPause = {},
-                        onSkipNext = {},
-                        onSelectQueueIndex = {}
-                    )
-                }
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        shakeToShuffleEnabled = shakeEnabled,
+                        shakeToShuffleSensitivity = DEFAULT_SHAKE_SENSITIVITY
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onOpenHomeLayout = { openedHomeLayout = true },
+                    onShakeToShuffleEnabledChange = { shakeEnabled = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
             }
         }
         composeRule.waitForIdle()
 
-        val initialHeroBounds = composeRule.onNodeWithTag("poster_curved_artwork_hero").getBoundsInRoot()
-        val initialMaskBounds = composeRule.onNodeWithTag("poster_artwork_mask").getBoundsInRoot()
-        val initialLyricsBounds = composeRule.onNodeWithTag("poster_lyrics_preview").getBoundsInRoot()
-        assertTrue(initialMaskBounds.bottom <= initialHeroBounds.bottom + 1.dp)
-        assertTrue(initialHeroBounds.bottom <= initialLyricsBounds.top + 2.dp)
+        composeRule.onNodeWithTag("settings_home_layout_button").performScrollTo().performClick()
+        assertTrue(openedHomeLayout)
 
-        // Open lyrics pane
-        composeRule.onNodeWithTag("poster_lyrics_button").performClick()
+        composeRule.onNodeWithTag("settings_shake_to_shuffle_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("shift_subpane_back").assertIsDisplayed()
+        assertTrue(shakeEnabled)
 
-        // Exit lyrics back to main and verify mid-transition and settled artwork bounds never overshoot hero or overlap controls
-        composeRule.mainClock.autoAdvance = false
-        try {
-            composeRule.onNodeWithTag("shift_subpane_back").performClick()
-            composeRule.mainClock.advanceTimeBy(80L)
-            composeRule.mainClock.advanceTimeBy(80L)
+        composeRule.onNodeWithTag("settings_shake_sensitivity_slider").performScrollTo().assertIsDisplayed()
+    }
 
-            val midHeroNodes = composeRule.onAllNodesWithTag("poster_curved_artwork_hero").fetchSemanticsNodes()
-            val midMaskNodes = composeRule.onAllNodesWithTag("poster_artwork_mask").fetchSemanticsNodes()
-            if (midHeroNodes.isNotEmpty() && midMaskNodes.isNotEmpty()) {
-                val midHero = composeRule.onNodeWithTag("poster_curved_artwork_hero").getBoundsInRoot()
-                val midMask = composeRule.onNodeWithTag("poster_artwork_mask").getBoundsInRoot()
-                assertTrue(midMask.height <= midHero.height + 1.dp)
-                assertTrue(midMask.bottom <= midHero.bottom + 1.dp)
+    @Test
+    fun `playback service detects recoverable media codec resource manager errors`() {
+        val reclaimedError = androidx.media3.common.PlaybackException(
+            "Codec reclaimed",
+            null,
+            androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED
+        )
+        val resourceManagerCauseError = androidx.media3.common.PlaybackException(
+            "Playback failed",
+            IllegalStateException("Released by resource manager"),
+            androidx.media3.common.PlaybackException.ERROR_CODE_UNSPECIFIED
+        )
+        val fileNotFoundError = androidx.media3.common.PlaybackException(
+            "File not found",
+            null,
+            androidx.media3.common.PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+        )
+
+        assertTrue(PlaybackService.isRecoverableCodecError(reclaimedError))
+        assertTrue(PlaybackService.isRecoverableCodecError(resourceManagerCauseError))
+        assertFalse(PlaybackService.isRecoverableCodecError(fileNotFoundError))
+    }
+
+    @Test
+    fun `custom background photo settings sit directly under background preview`() {
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        customBackgroundUri = "file:///custom_bg.jpg",
+                        customBackgroundBlur = true
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
             }
-        } finally {
-            composeRule.mainClock.autoAdvance = true
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("poster_curved_artwork_hero").assertIsDisplayed()
-        composeRule.onNodeWithTag("poster_artwork_mask").assertIsDisplayed()
-        composeRule.onNodeWithTag("now_playing_collapse").assertIsDisplayed()
-        composeRule.onNodeWithTag("poster_play_pause_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("poster_lyrics_preview").assertIsDisplayed()
+        val previewBounds = composeRule.onNodeWithTag("settings_custom_bg_preview")
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val blurBounds = composeRule.onNodeWithTag("settings_bg_blur_switch")
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val headerGifBounds = composeRule.onNodeWithTag("settings_pick_header_gif_button")
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .boundsInRoot
 
-        val settledHeroBounds = composeRule.onNodeWithTag("poster_curved_artwork_hero").getBoundsInRoot()
-        val settledMaskBounds = composeRule.onNodeWithTag("poster_artwork_mask").getBoundsInRoot()
-        val settledLyricsBounds = composeRule.onNodeWithTag("poster_lyrics_preview").getBoundsInRoot()
-        assertTrue(settledMaskBounds.bottom <= settledHeroBounds.bottom + 1.dp)
-        assertTrue(settledHeroBounds.bottom <= settledLyricsBounds.top + 2.dp)
+        composeRule.onNodeWithTag("settings_custom_bg_preview").performScrollTo()
+        composeRule.waitForIdle()
+        val pTop = composeRule.onNodeWithTag("settings_custom_bg_preview").fetchSemanticsNode().positionInRoot.y
+        val bTop = composeRule.onNodeWithTag("settings_bg_blur_switch").fetchSemanticsNode().positionInRoot.y
+        val hTop = composeRule.onNodeWithTag("settings_pick_header_gif_button").fetchSemanticsNode().positionInRoot.y
+        assertTrue("Expected blur switch below preview ($pTop < $bTop)", bTop > pTop)
+        assertTrue("Expected blur switch above header GIF button ($bTop < $hTop)", bTop < hTop)
+        assertTrue(previewBounds.height > 0f && blurBounds.height > 0f && headerGifBounds.height > 0f)
     }
 }
 

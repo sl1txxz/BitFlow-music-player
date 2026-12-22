@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import coil.request.repeatCount
 import com.example.data.local.SongEntity
 import com.example.data.model.RepeatMode
 import com.example.data.preferences.NowPlayingButtonOrder
@@ -285,14 +286,25 @@ internal fun ExpressivePlusNowPlayingContent(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (song.artUri.isNullOrBlank()) {
+                if (song.effectiveArtUri.isNullOrBlank()) {
                     ExpressivePlusFallbackArt(modifier = Modifier.fillMaxSize())
                 } else {
-                    var artLoaded by remember(song.artUri) { mutableStateOf(false) }
-                    val imageRequest = remember(context, song.artUri) {
+                    val activeArt = song.effectiveArtUri
+                    var artLoaded by remember(activeArt) { mutableStateOf(false) }
+                    val imageRequest = remember(context, activeArt) {
                         ImageRequest.Builder(context)
-                            .data(song.artUri)
+                            .data(activeArt)
+                            .memoryCacheKey("${activeArt}_anim_960")
                             .size(960)
+                            .apply {
+                                val decoder = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                                    coil.decode.ImageDecoderDecoder.Factory()
+                                } else {
+                                    coil.decode.GifDecoder.Factory()
+                                }
+                                decoderFactory(decoder)
+                                repeatCount(-1)
+                            }
                             .crossfade(160)
                             .build()
                     }

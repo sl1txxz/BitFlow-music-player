@@ -86,7 +86,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.player.PlaybackUiState
-import com.example.data.local.effectiveArtUri
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
@@ -128,10 +127,9 @@ fun ExteraMiniPlayerBar(
     val isDark = colorScheme.surface.luminance() < 0.5f
     val miniSwipeState = rememberHorizontalSwipeSkipState(thresholdDp = 56.dp, maxDragDp = 96.dp)
 
-    val effectiveArtUri = song.effectiveArtUri()
-    var extractedSeedGlow by remember(effectiveArtUri) { mutableStateOf<Pair<Int, List<Int>>?>(null) }
-    LaunchedEffect(effectiveArtUri) {
-        extractedSeedGlow = extractExteraSeedAndGlow(context, effectiveArtUri)
+    var extractedSeedGlow by remember(song.effectiveArtUri) { mutableStateOf<Pair<Int, List<Int>>?>(null) }
+    LaunchedEffect(song.effectiveArtUri) {
+        extractedSeedGlow = extractExteraSeedAndGlow(context, song.effectiveArtUri)
     }
 
     val rawPalette = remember(extractedSeedGlow, colorScheme, isDark) {
@@ -241,7 +239,7 @@ fun ExteraMiniPlayerBar(
                         .clip(RoundedCornerShape(ExteraMiniCoverRadius))
                 ) {
                     AnimatedContent(
-                        targetState = song.id to effectiveArtUri,
+                        targetState = song.id to song.effectiveArtUri,
                         transitionSpec = {
                             (scaleIn(
                                 initialScale = 0.8f,
@@ -265,8 +263,8 @@ fun ExteraMiniPlayerBar(
                             contentDescription = "Album cover for ${song.title}",
                             shape = RoundedCornerShape(ExteraMiniCoverRadius),
                             iconSize = 20.dp,
-                            decodeSizePx = 192,
                             allowAnimation = true,
+                            decodeSizePx = 192,
                             modifier = Modifier.fillMaxSize()
                         )
                     }

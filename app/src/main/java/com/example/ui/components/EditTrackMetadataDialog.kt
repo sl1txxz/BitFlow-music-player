@@ -1,6 +1,11 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,9 +17,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.GifBox
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -25,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,12 +37,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.SongEntity
-import com.example.data.local.effectiveArtUri
-import com.example.data.local.isAnimatedCoverUri
 
 @Composable
 fun EditTrackMetadataDialog(
@@ -49,21 +52,40 @@ fun EditTrackMetadataDialog(
         album: String,
         albumArtist: String,
         genre: String,
+        newCoverUri: Uri?,
+        resetCustomCover: Boolean,
         refetchLyrics: Boolean
     ) -> Unit,
-    onPickCustomCover: (() -> Unit)? = null,
-    onClearCustomCover: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var title by remember(song.id) { mutableStateOf(song.title) }
     var artist by remember(song.id) { mutableStateOf(song.artist) }
     var album by remember(song.id) { mutableStateOf(song.album) }
     var albumArtist by remember(song.id) { mutableStateOf(song.albumArtist) }
     var genre by remember(song.id) { mutableStateOf(song.genre) }
     var refetchLyrics by remember(song.id) { mutableStateOf(true) }
+    var pendingCoverUri by remember(song.id) { mutableStateOf<Uri?>(null) }
+    var resetCustomCover by remember(song.id) { mutableStateOf(false) }
 
-    val hasCustomCover = !song.customArtUri.isNullOrBlank()
-    val isGifCover = isAnimatedCoverUri(song.customArtUri)
+    val coverPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { pickedUri ->
+        if (pickedUri != null) {
+            pendingCoverUri = pickedUri
+            resetCustomCover = false
+        }
+    }
+
+    val previewArtUri = when {
+        pendingCoverUri != null -> pendingCoverUri.toString()
+        resetCustomCover -> song.artUri
+        else -> song.effectiveArtUri
+    }
+    val hasCustomCover = pendingCoverUri != null || (!resetCustomCover && !song.customArtUri.isNullOrBlank())
+    val showGifBadge = remember(previewArtUri, context) {
+        isAnimatedCoverUri(previewArtUri, context)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -80,89 +102,91 @@ fun EditTrackMetadataDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AlbumArtwork(
-                        artUri = song.effectiveArtUri(),
-                        contentDescription = "Cover art for ${song.title}",
-                        shape = RoundedCornerShape(14.dp),
-                        iconSize = 28.dp,
-                        decodeSizePx = 280,
-                        allowAnimation = true,
-                        modifier = Modifier
-                            .size(68.dp)
-                            .testTag("edit_track_cover_preview")
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (hasCustomCover) {
+                    Box {
+                        AlbumArtwork(
+                            artUri = previewArtUri,
+                            contentDescription = "Preview cover art for $title",
+                            modifier = Modifier
+                                .size(84.dp)
+                                .testTag("edit_track_cover_preview"),
+                            shape = RoundedCornerShape(14.dp),
+                            iconSize = 32.dp,
+                            decodeSizePx = 320,
+                            allowAnimation = true
+                        )
+                        if (showGifBadge) {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                modifier = Modifier.testTag("edit_track_custom_cover_badge")
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(4.dp)
+                                    .testTag("edit_track_gif_badge")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Icon(
-                                        imageVector = if (isGifCover) Icons.Rounded.AutoAwesome else Icons.Rounded.Image,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        modifier = Modifier.size(13.dp)
+                                        imageVector = Icons.Rounded.GifBox,
+                                        contentDescription = "Animated GIF",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(12.dp)
                                     )
                                     Text(
-                                        text = if (isGifCover) "Animated GIF" else "Custom Photo",
+                                        text = "GIF",
                                         style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
-                                }
-                            }
-                        }
-                        if (onPickCustomCover != null) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                FilledTonalButton(
-                                    onClick = onPickCustomCover,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("edit_track_pick_cover_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Image,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = if (hasCustomCover) "Change Photo / GIF" else "Photo / GIF",
-                                        maxLines = 1
-                                    )
-                                }
-                                if (hasCustomCover && onClearCustomCover != null) {
-                                    OutlinedButton(
-                                        onClick = onClearCustomCover,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("edit_track_reset_cover_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Delete,
-                                            contentDescription = "Reset cover",
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
                     }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                coverPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("edit_track_choose_cover_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Choose Photo / GIF", maxLines = 1)
+                        }
+                        if (hasCustomCover) {
+                            OutlinedButton(
+                                onClick = {
+                                    pendingCoverUri = null
+                                    resetCustomCover = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("edit_track_reset_cover_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Reset Cover", maxLines = 1)
+                            }
+                        }
+                    }
                 }
-
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -237,6 +261,8 @@ fun EditTrackMetadataDialog(
                         album.trim().ifBlank { "Unknown Album" },
                         albumArtist.trim(),
                         genre.trim(),
+                        pendingCoverUri,
+                        resetCustomCover,
                         refetchLyrics
                     )
                     onDismiss()

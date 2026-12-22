@@ -435,7 +435,7 @@ class EchoXLyricsWidgetProvider : AppWidgetProvider() {
                 val signature = buildSignature(song?.id, isPlaying, displayState, colors)
                 synchronized(cacheLock) {
                     cachedSongId = song?.id
-                    cachedArtUri = song?.artUri
+                    cachedArtUri = song?.effectiveArtUri
                     cachedLyrics = lyrics
                     cachedColors = colors
                     lastRenderedSignature = signature
@@ -455,17 +455,17 @@ class EchoXLyricsWidgetProvider : AppWidgetProvider() {
             context: Context,
             song: SongEntity?
         ): EchoXLyricsWidgetColors {
-            if (song == null || song.artUri.isNullOrBlank()) {
+            if (song == null || song.effectiveArtUri.isNullOrBlank()) {
                 return EchoXLyricsWidgetRenderer.resolveColors(palette = null, context = context)
             }
             val rawArt = EchoXWidgetRenderer.decodeSampledAlbumArt(
                 context = context,
-                artUri = song.artUri,
+                artUri = song.effectiveArtUri,
                 targetSizePx = 128
             )
             val effectivePalette = if (rawArt != null) {
                 rawArt.recycle()
-                extractAlbumArtPalette(context, song.artUri)
+                extractAlbumArtPalette(context, song.effectiveArtUri)
             } else {
                 null
             }

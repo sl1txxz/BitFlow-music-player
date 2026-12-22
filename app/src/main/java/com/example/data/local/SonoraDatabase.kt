@@ -51,20 +51,19 @@ abstract class SonoraDatabase : RoomDatabase() {
         }
 
         private fun migrateInPlaceToV7(db: SupportSQLiteDatabase) {
-            // 1. Preserve songs table and add any columns introduced across 1.0.x builds
+            // 1. Preserve songs table and add any columns introduced across builds (through v7)
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS `songs` (" +
                     "`id` INTEGER NOT NULL, `uri` TEXT NOT NULL, `title` TEXT NOT NULL, " +
                     "`artist` TEXT NOT NULL, `album` TEXT NOT NULL, `albumId` INTEGER NOT NULL DEFAULT 0, " +
-                    "`albumArtist` TEXT NOT NULL DEFAULT '', `genre` TEXT NOT NULL DEFAULT '', " +
-                    "`composer` TEXT NOT NULL DEFAULT '', " +
+                    "`albumArtist` TEXT NOT NULL DEFAULT '', `composer` TEXT NOT NULL DEFAULT '', " +
                     "`year` INTEGER NOT NULL DEFAULT 0, `trackNumber` INTEGER NOT NULL DEFAULT 0, " +
                     "`durationMs` INTEGER NOT NULL DEFAULT 0, `dateAddedSec` INTEGER NOT NULL DEFAULT 0, " +
                     "`dateModifiedSec` INTEGER NOT NULL DEFAULT 0, `sizeBytes` INTEGER NOT NULL DEFAULT 0, " +
                     "`mimeType` TEXT NOT NULL DEFAULT 'audio/*', `displayName` TEXT NOT NULL DEFAULT '', " +
                     "`folderName` TEXT NOT NULL DEFAULT 'Device Music', `sourceType` TEXT NOT NULL DEFAULT 'MEDIA_STORE', " +
-                    "`artUri` TEXT, `customArtUri` TEXT, `metadataEdited` INTEGER NOT NULL DEFAULT 0, " +
-                    "`isFavorite` INTEGER NOT NULL DEFAULT 0, " +
+                    "`artUri` TEXT, `genre` TEXT NOT NULL DEFAULT '', `customArtUri` TEXT, " +
+                    "`metadataEdited` INTEGER NOT NULL DEFAULT 0, `isFavorite` INTEGER NOT NULL DEFAULT 0, " +
                     "`playCount` INTEGER NOT NULL DEFAULT 0, `lastPlayedAt` INTEGER NOT NULL DEFAULT 0, " +
                     "PRIMARY KEY(`id`))"
             )
@@ -75,7 +74,6 @@ abstract class SonoraDatabase : RoomDatabase() {
                     "album" to "TEXT NOT NULL DEFAULT ''",
                     "albumId" to "INTEGER NOT NULL DEFAULT 0",
                     "albumArtist" to "TEXT NOT NULL DEFAULT ''",
-                    "genre" to "TEXT NOT NULL DEFAULT ''",
                     "composer" to "TEXT NOT NULL DEFAULT ''",
                     "year" to "INTEGER NOT NULL DEFAULT 0",
                     "trackNumber" to "INTEGER NOT NULL DEFAULT 0",
@@ -88,6 +86,7 @@ abstract class SonoraDatabase : RoomDatabase() {
                     "folderName" to "TEXT NOT NULL DEFAULT 'Device Music'",
                     "sourceType" to "TEXT NOT NULL DEFAULT 'MEDIA_STORE'",
                     "artUri" to "TEXT",
+                    "genre" to "TEXT NOT NULL DEFAULT ''",
                     "customArtUri" to "TEXT",
                     "metadataEdited" to "INTEGER NOT NULL DEFAULT 0",
                     "isFavorite" to "INTEGER NOT NULL DEFAULT 0",
