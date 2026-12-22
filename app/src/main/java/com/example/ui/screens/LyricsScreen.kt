@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.os.Build
 import androidx.core.net.toUri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -86,12 +87,16 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,6 +108,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -261,6 +267,24 @@ fun LyricsScreen(
                         lookaheadMs = if (playbackState.isPlaying) 180L else 0L
                     )
                 }
+            }
+        }
+    }
+
+    val adjustedPosMs = (currentPosMs + lyricsOffsetMs).coerceAtLeast(0L)
+    var smoothPosMs by remember(activeSong?.id, lyricsContent?.trackKey) {
+        mutableLongStateOf(adjustedPosMs)
+    }
+    LaunchedEffect(adjustedPosMs, playbackState.isPlaying, reducedMotion, lyricsContent?.isSynced) {
+        smoothPosMs = adjustedPosMs
+        if (!playbackState.isPlaying || reducedMotion || lyricsContent?.isSynced != true) {
+            return@LaunchedEffect
+        }
+        val basePos = adjustedPosMs
+        val startNs = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { now ->
+                smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
             }
         }
     }
@@ -730,38 +754,16 @@ fun LyricsScreen(
             // Scrolling Expressive Lyrics Body matching screenshot4
             val floatingControlsClearance = if (activeSong != null) 168.dp else 28.dp
             if (lyricsContent == null && isFetching) {
-                Box(
+                ShiftLyricsSkeleton(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            start = 28.dp,
-                            end = 28.dp,
+                            start = 24.dp,
+                            end = 24.dp,
+                            top = 18.dp,
                             bottom = bottomContentPadding + floatingControlsClearance
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lyrics,
-                            contentDescription = null,
-                            tint = NowPlayingPlaySurface,
-                            modifier = Modifier.size(44.dp)
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Pulling lyrics...",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Checking LRCLIB, Lyrics.ovh, Lyrist, Genius & AZLyrics for synced & static lyrics.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White.copy(alpha = 0.72f),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                }
+                )
             } else if (lyricsContent == null && errorMessage == null) {
                 Box(
                     modifier = Modifier
@@ -843,7 +845,7 @@ fun LyricsScreen(
                             top = 14.dp,
                             bottom = bottomContentPadding + floatingControlsClearance
                         ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("lyrics_list")
@@ -855,78 +857,132 @@ fun LyricsScreen(
                                 contentType = { _, _ -> "synced_lyric" }
                             ) { idx, line ->
                                 val isActive = idx == activeLineIndex
-                                val lineColor by animateColorAsState(
-                                    targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.48f),
-                                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
-                                    label = "lyricLineColor"
-                                )
-                                val lineFontSizeSp by animateFloatAsState(
-                                    targetValue = if (isActive) 22.5f else 20.5f,
-                                    animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = reducedMotion),
-                                    label = "lyricLineFontSize"
-                                )
-                                val highlightAlpha by animateFloatAsState(
-                                    targetValue = if (isActive) 0.14f else 0f,
-                                    animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
-                                    label = "lyricHighlightAlpha"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(Color.White.copy(alpha = highlightAlpha))
-                                        .clickable(enabled = isSameAsCurrentSong) {
-                                            echoXHaptics.perform(EchoXHapticAction.LYRIC_TAP)
-                                            val seekTarget = (line.timeMs - lyricsOffsetMs).coerceAtLeast(0L)
-                                            tappedJumpSettled = false
-                                            tappedJumpTarget = idx to seekTarget
-                                            isAutoScrollPaused = false
-                                            userHasDragged = false
-                                            resumeSyncTrigger++
-                                            onSeekToMs(seekTarget)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 8.dp)
-                                        .testTag(if (isActive) "lyrics_active_line" else "lyrics_inactive_line_$idx")
-                                ) {
-                                    val romanized = remember(line.text, romanizationEnabled) {
-                                        if (romanizationEnabled) LyricsRomanizer.romanizeOrNull(line.text) else null
+                                val distance = if (activeLineIndex >= 0) kotlin.math.abs(idx - activeLineIndex) else 0
+                                val targetAlpha = when {
+                                    isAutoScrollPaused -> 0.84f
+                                    activeLineIndex < 0 -> 0.82f
+                                    else -> LINE_FALLOFF_ALPHA_PHONE.getOrElse(distance) {
+                                        LINE_FALLOFF_ALPHA_PHONE.last()
                                     }
-                                    Column(modifier = Modifier.fillMaxWidth()) {
-                                        if (isActive && line.words.isNotEmpty()) {
-                                            WordSyncedLyricText(
-                                                words = line.words,
-                                                playbackState = playbackState,
-                                                fontSizeSp = lineFontSizeSp,
-                                                lyricsOffsetMs = lyricsOffsetMs
+                                }
+                                val targetBlur = if (
+                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                    !reducedMotion &&
+                                    !isAutoScrollPaused &&
+                                    activeLineIndex >= 0
+                                ) {
+                                    LINE_FALLOFF_BLUR.getOrElse(distance) { LINE_FALLOFF_BLUR.last() }
+                                } else 0.dp
+                                val animAlpha by animateFloatAsState(
+                                    targetValue = targetAlpha,
+                                    animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                    label = "lyricAlpha"
+                                )
+                                val animBlur by animateDpAsState(
+                                    targetValue = targetBlur,
+                                    animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                    label = "lyricBlur"
+                                )
+                                val lineScale by animateFloatAsState(
+                                    targetValue = if (isActive) 1f else 0.97f,
+                                    animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                    label = "lyricScale"
+                                )
+                                val interaction = remember { MutableInteractionSource() }
+                                val pressed by interaction.collectIsPressedAsState()
+                                val pressScale by animateFloatAsState(
+                                    targetValue = if (pressed) 0.96f else 1f,
+                                    animationSpec = tween(if (reducedMotion) 0 else 120),
+                                    label = "lyricPress"
+                                )
+
+                                if (line.isInterlude) {
+                                    if (isActive) {
+                                        ShiftGapDots(
+                                            color = Color.White,
+                                            isPlaying = playbackState.isPlaying && !reducedMotion,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                } else {
+                                    val lineStyle = MaterialTheme.typography.headlineMedium.copy(
+                                        fontFamily = GoogleSansRoundedBoldFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 25.5.sp,
+                                        lineHeight = 32.5.sp
+                                    )
+                                    val romanized = remember(line.text, romanizationEnabled) {
+                                        if (romanizationEnabled) LyricsRomanizer.romanizeOrNull(line.text)?.takeIf { it != line.text } else null
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .clickable(
+                                                interactionSource = interaction,
+                                                indication = null,
+                                                enabled = isSameAsCurrentSong,
+                                                onClick = {
+                                                    echoXHaptics.perform(EchoXHapticAction.LYRIC_TAP)
+                                                    val seekTarget = (line.timeMs - lyricsOffsetMs).coerceAtLeast(0L)
+                                                    tappedJumpSettled = false
+                                                    tappedJumpTarget = idx to seekTarget
+                                                    isAutoScrollPaused = false
+                                                    userHasDragged = false
+                                                    resumeSyncTrigger++
+                                                    onSeekToMs(seekTarget)
+                                                }
                                             )
-                                        } else {
-                                            Text(
-                                                text = line.text,
-                                                fontFamily = if (isActive) {
-                                                    GoogleSansRoundedBoldFontFamily
-                                                } else {
-                                                    GoogleSansRoundedThinFontFamily
-                                                },
-                                                fontSize = lineFontSizeSp.sp,
-                                                lineHeight = (lineFontSizeSp + 7.5f).sp,
-                                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Thin,
-                                                color = lineColor,
+                                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                                            .graphicsLayer {
+                                                alpha = animAlpha
+                                                val s = lineScale * pressScale
+                                                scaleX = s
+                                                scaleY = s
+                                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                            }
+                                            .then(
+                                                if (animBlur > 0.2.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                    Modifier.blur(animBlur, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+                                                } else Modifier
+                                            )
+                                            .testTag(if (isActive) "lyrics_active_line" else "lyrics_inactive_line_$idx")
+                                    ) {
+                                        if (isActive) {
+                                            ShiftSweptLyricLine(
+                                                line = line,
+                                                nextLineTimeMs = lyricsContent.syncedLines.getOrNull(idx + 1)?.timeMs,
+                                                positionMsProvider = { smoothPosMs },
+                                                style = lineStyle,
+                                                color = Color.White,
+                                                dimAlpha = UNSUNG_ALPHA,
                                                 modifier = Modifier.fillMaxWidth()
                                             )
-                                        }
-                                        if (!romanized.isNullOrBlank()) {
-                                            Text(
-                                                text = romanized,
-                                                fontFamily = GoogleSansRoundedFontFamily,
-                                                fontSize = 13.sp,
-                                                lineHeight = 18.sp,
-                                                color = NowPlayingPlaySurface.copy(alpha = if (isActive) 0.95f else 0.65f),
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(top = 3.dp)
-                                                    .testTag("lyrics_romanized_line_$idx")
-                                            )
-                                        }
+                                        } else {
+                                                val rtl = isRtlLyricText(line.text)
+                                                Text(
+                                                    text = line.text,
+                                                    style = lineStyle.copy(
+                                                        textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
+                                                        textDirection = if (rtl) TextDirection.Rtl else TextDirection.Ltr
+                                                    ),
+                                                    color = Color.White,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                            if (!romanized.isNullOrBlank()) {
+                                                Text(
+                                                    text = romanized,
+                                                    fontFamily = GoogleSansRoundedFontFamily,
+                                                    fontSize = 14.5.sp,
+                                                    lineHeight = 19.sp,
+                                                    color = NowPlayingPlaySurface.copy(alpha = if (isActive) 0.95f else 0.72f),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 3.dp)
+                                                        .testTag("lyrics_romanized_line_$idx")
+                                                )
+                                            }
                                     }
                                 }
                             }
@@ -937,19 +993,21 @@ fun LyricsScreen(
                                 contentType = { _, _ -> "static_lyric" }
                             ) { idx, line ->
                                 val romanized = remember(line, romanizationEnabled) {
-                                    if (romanizationEnabled) LyricsRomanizer.romanizeOrNull(line) else null
+                                    if (romanizationEnabled) LyricsRomanizer.romanizeOrNull(line)?.takeIf { it != line } else null
                                 }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
                                 ) {
+                                    val rtl = isRtlLyricText(line)
                                     Text(
                                         text = line,
-                                        fontFamily = GoogleSansRoundedFontFamily,
-                                        fontSize = 21.sp,
-                                        lineHeight = 29.sp,
-                                        fontWeight = FontWeight.Normal,
+                                        fontFamily = GoogleSansRoundedBoldFontFamily,
+                                        fontSize = 23.sp,
+                                        lineHeight = 30.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = if (rtl) TextAlign.Right else TextAlign.Left,
                                         color = Color.White.copy(alpha = 0.9f),
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -957,7 +1015,7 @@ fun LyricsScreen(
                                         Text(
                                             text = romanized,
                                             fontFamily = GoogleSansRoundedFontFamily,
-                                            fontSize = 13.sp,
+                                            fontSize = 14.sp,
                                             lineHeight = 18.sp,
                                             color = NowPlayingPlaySurface.copy(alpha = 0.85f),
                                             modifier = Modifier

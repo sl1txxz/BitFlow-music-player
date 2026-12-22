@@ -93,6 +93,7 @@ import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,11 +119,13 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
@@ -675,6 +678,7 @@ fun NowPlayingOverlay(
     var customizeDidReset by remember { mutableStateOf(false) }
     var peekFullScreen by remember { mutableStateOf(false) }
     var showEditTrackInfoDialog by remember { mutableStateOf(false) }
+    var showLayoutPickerDialog by remember { mutableStateOf(false) }
     var isScrubbingSeekBar by remember { mutableStateOf(false) }
 
     val committedSnapshot = NowPlayingCustomizationDraft(
@@ -941,6 +945,8 @@ fun NowPlayingOverlay(
     val isAccordLook = liveDraft.nowPlayingLook == NowPlayingLook.ACCORD
     val isExteraLook = liveDraft.nowPlayingLook == NowPlayingLook.EXTERA
     val isEditorialLook = liveDraft.nowPlayingLook == NowPlayingLook.EDITORIAL
+    val isPosterLook = liveDraft.nowPlayingLook == NowPlayingLook.POSTER
+    val isShiftLook = liveDraft.nowPlayingLook == NowPlayingLook.SHIFT
     val isLightCardStyle = isCardStyleLook && !isDarkTheme
     val useLightMenuChrome = isLightCardStyle || ((isExteraLook || isEditorialLook) && !isDarkTheme)
     val hasRichPaletteLook = isExpressiveLook || isExpressivePlusLook
@@ -991,6 +997,12 @@ fun NowPlayingOverlay(
                         (if (isDarkTheme) Color(0xFF140F11) else Color(0xFFEDE6DF)).copy(alpha = 0.62f)
                     )
                 )
+                NowPlayingLook.POSTER, NowPlayingLook.SHIFT -> Brush.verticalGradient(
+                    colors = listOf(
+                        expBgTop.copy(alpha = 0.48f),
+                        Color(0xFF141417).copy(alpha = 0.72f)
+                    )
+                )
                 NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(
                     colors = listOf(
                         animatedBaseBg.copy(alpha = 0.52f),
@@ -1013,6 +1025,9 @@ fun NowPlayingOverlay(
                     val c = if (isDarkTheme) Color(0xFF1A1416) else Color(0xFFF4EFEA)
                     Brush.verticalGradient(colors = listOf(c, c))
                 }
+                NowPlayingLook.POSTER, NowPlayingLook.SHIFT -> Brush.verticalGradient(
+                    colors = listOf(Color(0xFF18161C), Color(0xFF121216))
+                )
                 NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
             }
         }
@@ -1021,18 +1036,18 @@ fun NowPlayingOverlay(
         NowPlayingLook.EXPRESSIVE -> Color.Black.copy(alpha = 0.30f)
         NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.46f)
         NowPlayingLook.CARD_STYLE -> rawCardStylePalette.cardSurface
-        NowPlayingLook.EXTERA, NowPlayingLook.EDITORIAL -> Color.Transparent
+        NowPlayingLook.EXTERA, NowPlayingLook.EDITORIAL, NowPlayingLook.POSTER, NowPlayingLook.SHIFT -> Color.Transparent
         NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> NowPlayingControlSurface
     }
     val menuAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) lerp(rawCardStylePalette.playCard, Color.Black, 0.52f) else rawCardStylePalette.onActiveChipCard
-        isExteraLook || isEditorialLook -> expPillAccent
+        isExteraLook || isEditorialLook || isPosterLook || isShiftLook -> expPillAccent
         hasRichPaletteLook -> expPillAccent
         else -> NowPlayingPlaySurface
     }
     val menuOnAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) Color.White else Color(0xFF062024)
-        isExteraLook || isEditorialLook -> expOnPillAccent
+        isExteraLook || isEditorialLook || isPosterLook || isShiftLook -> expOnPillAccent
         hasRichPaletteLook -> expOnPillAccent
         else -> NowPlayingPlayIcon
     }
@@ -1044,6 +1059,7 @@ fun NowPlayingOverlay(
     val menuContainerColor = when {
         isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
         isExteraLook || isEditorialLook -> if (isDarkTheme) Color(0xFF1E1D1C) else Color(0xFFF5F4F2)
+        isPosterLook || isShiftLook -> Color(0xFF1C1C22)
         isExpressivePlusLook -> Color(0xFF18181C)
         isExpressiveLook -> expMenuBg.copy(alpha = 1f)
         else -> NowPlayingDockBackground
@@ -1216,7 +1232,7 @@ fun NowPlayingOverlay(
             )
         }
         // Ambient artwork glow bloom on sheet rise
-        if (!isExpressivePlusLook && !isCardStyleLook && !isExteraLook && !isEditorialLook && liveDraft.showAmbientGlow && !isPureBlackBackdrop) {
+        if (!isExpressivePlusLook && !isCardStyleLook && !isExteraLook && !isEditorialLook && !isPosterLook && !isShiftLook && liveDraft.showAmbientGlow && !isPureBlackBackdrop) {
             val glowColor = if (isExpressiveLook) expPillAccent else NowPlayingPlaySurface
             Box(
                 modifier = Modifier
@@ -1436,6 +1452,41 @@ fun NowPlayingOverlay(
                                 unselectedContentColor = menuTextColor
                             )
 
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = menuUnselectedBg,
+                                onClick = {
+                                    audioMenuExpanded = false
+                                    showLayoutPickerDialog = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("np_menu_open_layout_picker")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ViewCarousel,
+                                        contentDescription = null,
+                                        tint = menuAccentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "Preview all ${NowPlayingLook.entries.size} looks",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = menuTextColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1643,7 +1694,74 @@ fun NowPlayingOverlay(
                     }
                 }
 
-                if (isEditorialLook) {
+                if (isPosterLook) {
+                    PosterNowPlayingContent(
+                        song = song,
+                        playbackState = playbackState,
+                        favoriteSong = favoriteSong,
+                        lyricsState = lyricsState,
+                        albumArtPalette = albumArtPalette,
+                        showArtistName = liveDraft.showArtistName,
+                        showFavoriteButton = liveDraft.showFavoriteButton,
+                        showSeekTimes = liveDraft.showSeekTimes,
+                        lyricsTextScale = liveDraft.lyricsTextScale,
+                        accentMode = liveDraft.nowPlayingAccentMode,
+                        lyricsOffsetMs = lyricsOffsetMs,
+                        lyricsRomanizationEnabled = lyricsRomanizationEnabled,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        onCollapse = onCollapse,
+                        onPrepareLyrics = onPrepareLyrics,
+                        onOpenFullLyricsEditor = { showLyricsPanel = true },
+                        onOpenMoreMenu = { audioMenuExpanded = true },
+                        moreDropdownContent = playerMoreMenu,
+                        onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSeekTo = onSeekTo,
+                        onToggleFavorite = { onToggleFavorite(song) },
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onSkipPrevious = rawSkipPrevious,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = rawSkipNext,
+                        onSelectQueueIndex = onSelectQueueIndex
+                    )
+                } else if (isShiftLook) {
+                    ShiftAppleNowPlayingContent(
+                        song = song,
+                        playbackState = playbackState,
+                        favoriteSong = favoriteSong,
+                        lyricsState = lyricsState,
+                        albumArtPalette = albumArtPalette,
+                        showArtistName = liveDraft.showArtistName,
+                        showFavoriteButton = liveDraft.showFavoriteButton,
+                        showSeekTimes = liveDraft.showSeekTimes,
+                        showRemainingTime = liveDraft.showRemainingTime,
+                        showVolumeSlider = liveDraft.showVolumeSlider,
+                        lyricsTextScale = liveDraft.lyricsTextScale,
+                        accentMode = liveDraft.nowPlayingAccentMode,
+                        lyricsOffsetMs = lyricsOffsetMs,
+                        lyricsRomanizationEnabled = lyricsRomanizationEnabled,
+                        liveArtScale = liveArtScale,
+                        onLiveArtScaleChange = { liveArtScale = it },
+                        onAlbumArtScaleCommit = handleArtScaleCommit,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        onCollapse = onCollapse,
+                        onPrepareLyrics = onPrepareLyrics,
+                        onOpenFullLyricsEditor = { showLyricsPanel = true },
+                        onOpenMoreMenu = { audioMenuExpanded = true },
+                        moreDropdownContent = playerMoreMenu,
+                        onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSeekTo = onSeekTo,
+                        onToggleFavorite = { onToggleFavorite(song) },
+                        onToggleShuffle = onToggleShuffle,
+                        onCycleRepeat = onCycleRepeat,
+                        onSkipPrevious = rawSkipPrevious,
+                        onTogglePlayPause = onTogglePlayPause,
+                        onSkipNext = rawSkipNext,
+                        onSelectQueueIndex = onSelectQueueIndex
+                    )
+                } else if (isEditorialLook) {
                     EditorialNowPlayingContent(
                         song = song,
                         playbackState = playbackState,
@@ -2855,6 +2973,35 @@ fun NowPlayingOverlay(
                         unselectedContainerColor = menuUnselectedBg,
                         unselectedContentColor = menuTextColor
                     )
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = menuUnselectedBg,
+                        onClick = { showLayoutPickerDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("np_customize_open_layout_picker")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ViewCarousel,
+                                contentDescription = null,
+                                tint = menuAccentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Visual layout picker",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = menuTextColor
+                            )
+                        }
+                    }
 
                     Text(
                         text = "Color Accent Palette",
@@ -3492,6 +3639,24 @@ fun NowPlayingOverlay(
         }
     }
     } // end outer Box
+
+    if (showLayoutPickerDialog) {
+        NowPlayingLayoutPickerDialog(
+            selectedLook = liveDraft.nowPlayingLook,
+            songTitle = song.title,
+            songArtist = song.artist,
+            artUri = song.artUri,
+            albumArtPalette = albumArtPalette,
+            onApply = { look ->
+                if (showCustomizeSheet) {
+                    customizeDraft = (customizeDraft ?: committedSnapshot).copy(nowPlayingLook = look)
+                } else {
+                    onNowPlayingLookChange(look)
+                }
+            },
+            onDismiss = { showLayoutPickerDialog = false }
+        )
+    }
 
     if (showQueueSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -4882,12 +5047,95 @@ internal fun LiveLyricPreviewBox(
     modifier: Modifier = Modifier,
     textScale: Float = 1.0f
 ) {
+    val reducedMotion = rememberReducedMotion()
     val liveProgress = rememberLivePlaybackProgress(playbackState)
+    val songId = playbackState.currentSong?.id
+    val hasLyrics = hasMatchingLyricsForSong(
+        lyricsContent = lyricsState.lyricsContent,
+        queryTitle = lyricsState.queryTitle,
+        songTitle = songTitle,
+        lyricsSongId = lyricsState.songId,
+        songId = songId
+    )
+    val syncedLines = remember(hasLyrics, lyricsState.lyricsContent) {
+        if (hasLyrics) lyricsState.lyricsContent?.syncedLines.orEmpty() else emptyList()
+    }
+    if (syncedLines.isNotEmpty()) {
+        val activeIdx = remember(syncedLines, liveProgress.positionMs) {
+            findActiveSyncedLineIndex(syncedLines, liveProgress.positionMs, lookaheadMs = 150L)
+        }
+        val activeLine = syncedLines.getOrNull(activeIdx)
+        val nextTimeMs = syncedLines.getOrNull(activeIdx + 1)?.timeMs
+        var smoothPosMs by remember(songId) { mutableLongStateOf(liveProgress.positionMs) }
+        LaunchedEffect(liveProgress.positionMs, playbackState.isPlaying, reducedMotion) {
+            smoothPosMs = liveProgress.positionMs
+            if (!playbackState.isPlaying || reducedMotion) return@LaunchedEffect
+            val basePos = liveProgress.positionMs
+            val startNs = withFrameNanos { it }
+            while (true) {
+                withFrameNanos { now ->
+                    smoothPosMs = basePos + ((now - startNs) / 1_000_000L)
+                }
+            }
+        }
+        val boxAlign = when (alignment) {
+            NowPlayingControlsAlignment.LEFT -> Alignment.CenterStart
+            NowPlayingControlsAlignment.CENTER -> Alignment.Center
+            NowPlayingControlsAlignment.RIGHT -> Alignment.CenterEnd
+        }
+        val textAlign = when (alignment) {
+            NowPlayingControlsAlignment.LEFT -> TextAlign.Start
+            NowPlayingControlsAlignment.CENTER -> TextAlign.Center
+            NowPlayingControlsAlignment.RIGHT -> TextAlign.End
+        }
+        if (activeLine != null) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = containerColor,
+                onClick = onClick,
+                modifier = modifier.minimumInteractiveComponentSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    contentAlignment = boxAlign
+                ) {
+                    if (activeLine.isInterlude) {
+                        ShiftGapDots(
+                            color = accentColor.copy(alpha = 0.78f),
+                            isPlaying = playbackState.isPlaying && !reducedMotion
+                        )
+                    } else {
+                        val safeScale = textScale.coerceIn(0.8f, 1.35f)
+                        ShiftSweptLyricLine(
+                            line = activeLine,
+                            nextLineTimeMs = nextTimeMs,
+                            positionMsProvider = { smoothPosMs },
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = (15.5f * safeScale).sp,
+                                lineHeight = (20.5f * safeScale).sp,
+                                textAlign = textAlign
+                            ),
+                            color = accentColor,
+                            dimAlpha = UNSUNG_ALPHA_STRIP,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+            return
+        }
+    }
+
     val currentLyricPreview = remember(
         lyricsState.songId,
         lyricsState.lyricsContent,
         lyricsState.queryTitle,
-        playbackState.currentSong?.id,
+        songId,
         songTitle,
         liveProgress.positionMs
     ) {
@@ -4897,7 +5145,7 @@ internal fun LiveLyricPreviewBox(
             songTitle = songTitle,
             positionMs = liveProgress.positionMs,
             lyricsSongId = lyricsState.songId,
-            songId = playbackState.currentSong?.id
+            songId = songId
         )
     }
 

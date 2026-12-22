@@ -32,7 +32,23 @@ Third-Party Attributions:
    headline, and asymmetric PLAY/PAUSE word-pill layout inspired by and adapted in
    EditorialPlayer.kt.
 
-3. Open-source libraries (Apache License 2.0):
+3. Shift (https://github.com/isaiahscape/shift)
+   License: GNU General Public License v3.0 (GPL-3.0)
+   Shift Apple-style player, Poster player layout, swept word-by-word lyrics,
+   and swipeable visual layout picker adapted in
+   ShiftApplePlayer.kt, PosterPlayer.kt, ShiftLyrics.kt, and
+   NowPlayingLayoutPicker.kt. Upstream inspirations credited by Shift: ReChord
+   (@dabestakoh) and BitChord (Kushagra Singh & contributors).
+
+4. Mochy Music (https://github.com/realidkroo/Mochy-Music) by @realidkroo
+   License: GNU General Public License v3.0 (GPL-3.0)
+   Poster skin concept (curved bottom rim artwork mask and curved seek arc with
+   tangent-rotated timestamps).
+
+5. Auris by OreoMuncher45
+   Lyrics loading shimmer skeleton placeholder concept.
+
+6. Open-source libraries (Apache License 2.0):
    - AndroidX (Compose, Material 3, Media3, Room, Navigation, DataStore, Lifecycle)
    - Miuix (top.yukonga.miuix)
    - Coil (io.coil-kt)

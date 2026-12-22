@@ -44,6 +44,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.CropPortrait
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -54,6 +55,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -384,6 +386,8 @@ internal fun ExpressiveLookSelectorGrid(
                         NowPlayingLook.ACCORD -> Icons.Rounded.GraphicEq
                         NowPlayingLook.EXTERA -> Icons.Rounded.Waves
                         NowPlayingLook.EDITORIAL -> Icons.Rounded.AutoStories
+                        NowPlayingLook.POSTER -> Icons.Rounded.CropPortrait
+                        NowPlayingLook.SHIFT -> Icons.Rounded.PhoneIphone
                     }
                     Surface(
                         shape = RoundedCornerShape(corner),

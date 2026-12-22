@@ -468,7 +468,9 @@ enum class NowPlayingLook(val label: String) {
     CARD_STYLE("Card Style"),
     ACCORD("Accord"),
     EXTERA("Extera"),
-    EDITORIAL("Editorial")
+    EDITORIAL("Editorial"),
+    POSTER("Poster"),
+    SHIFT("Shift")
 }
 
 enum class MiniPlayerStyle(val label: String) {
