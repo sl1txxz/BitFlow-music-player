@@ -8,6 +8,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -334,18 +336,11 @@ fun LyricsScreen(
             activeLineIndex in 0 until syncedSize &&
             !isAutoScrollPaused
         ) {
-            val viewportHeight = listState.layoutInfo.viewportSize.height
-            val targetIdx = activeLineIndex.coerceIn(0, syncedSize - 1)
-            val comfortableOffset = if (targetIdx > 0 && viewportHeight > 0) {
-                -(viewportHeight * 0.24f).toInt()
-            } else {
-                0
-            }
-            if (reducedMotion) {
-                listState.scrollToItem(targetIdx, comfortableOffset)
-            } else {
-                listState.animateScrollToItem(targetIdx, comfortableOffset)
-            }
+            listState.smoothScrollToLyricIndex(
+                index = activeLineIndex.coerceIn(0, syncedSize - 1),
+                reducedMotion = reducedMotion,
+                focusFraction = 0.28f
+            )
         }
     }
 
@@ -830,12 +825,13 @@ fun LyricsScreen(
                         contentPadding = PaddingValues(
                             start = 20.dp,
                             end = 20.dp,
-                            top = 14.dp,
-                            bottom = bottomContentPadding + floatingControlsClearance
+                            top = 20.dp,
+                            bottom = bottomContentPadding + floatingControlsClearance + 24.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(18.dp),
                         modifier = Modifier
                             .fillMaxSize()
+                            .lyricsEdgeFadeMask(topFade = 0.05f, bottomFade = 0.16f)
                             .testTag("lyrics_list")
                     ) {
                         if (activeMode == LyricsViewMode.SYNCED && lyricsContent.isSynced) {
@@ -863,29 +859,38 @@ fun LyricsScreen(
                                 } else 0.dp
                                 val animAlpha by animateFloatAsState(
                                     targetValue = targetAlpha,
-                                    animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                    animationSpec = tween(if (reducedMotion) 0 else 320, easing = SHIFT_LYRIC_EASING),
                                     label = "lyricAlpha"
                                 )
                                 val animBlur by animateDpAsState(
                                     targetValue = targetBlur,
-                                    animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                    animationSpec = tween(if (reducedMotion) 0 else 320, easing = SHIFT_LYRIC_EASING),
                                     label = "lyricBlur"
                                 )
                                 val lineScale by animateFloatAsState(
-                                    targetValue = if (isActive) 1f else 0.97f,
-                                    animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                    targetValue = if (isActive) 1.02f else 0.96f,
+                                    animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 340f),
                                     label = "lyricScale"
+                                )
+                                val lineLiftDp by animateDpAsState(
+                                    targetValue = if (isActive) (-2).dp else 0.dp,
+                                    animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 340f),
+                                    label = "lyricLift"
                                 )
                                 val interaction = remember { MutableInteractionSource() }
                                 val pressed by interaction.collectIsPressedAsState()
                                 val pressScale by animateFloatAsState(
-                                    targetValue = if (pressed) 0.96f else 1f,
+                                    targetValue = if (pressed) 0.95f else 1f,
                                     animationSpec = tween(if (reducedMotion) 0 else 120),
                                     label = "lyricPress"
                                 )
 
                                 if (line.isInterlude) {
-                                    if (isActive) {
+                                    AnimatedVisibility(
+                                        visible = isActive,
+                                        enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(240)) + expandVertically(spring(dampingRatio = 0.82f, stiffness = 360f)),
+                                        exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180)) + shrinkVertically(tween(220))
+                                    ) {
                                         ShiftGapDots(
                                             color = Color.White,
                                             isPlaying = playbackState.isPlaying && !reducedMotion,
@@ -905,6 +910,7 @@ fun LyricsScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .animateItem()
                                             .clip(RoundedCornerShape(14.dp))
                                             .clickable(
                                                 interactionSource = interaction,
@@ -927,6 +933,7 @@ fun LyricsScreen(
                                                 val s = lineScale * pressScale
                                                 scaleX = s
                                                 scaleY = s
+                                                translationY = lineLiftDp.toPx()
                                                 transformOrigin = TransformOrigin(0f, 0.5f)
                                             }
                                             .then(

@@ -38,6 +38,7 @@ import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.MiniPlayerStyle
+import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.widget.EchoXLyricsWidgetProvider
@@ -83,6 +84,7 @@ data class MusicLibraryUiState(
     val albumArtTheme: Boolean = false,
     val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.EXPRESSIVE,
+    val navigationStyle: NavigationStyle = NavigationStyle.DEFAULT,
     val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
     val autoFetchLyrics: Boolean = true,
     val albumArtScale: Float = 1.0f,
@@ -247,6 +249,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             albumArtTheme = inter.prefs.albumArtTheme,
             nowPlayingLook = inter.prefs.nowPlayingLook,
             miniPlayerStyle = inter.prefs.miniPlayerStyle,
+            navigationStyle = inter.prefs.navigationStyle,
             preferredLyricsSource = inter.prefs.preferredLyricsSource,
             autoFetchLyrics = inter.prefs.autoFetchLyrics,
             albumArtScale = inter.prefs.albumArtScale,
@@ -940,6 +943,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMiniPlayerStyle(style: MiniPlayerStyle) {
         viewModelScope.launch { prefsRepository.setMiniPlayerStyle(style) }
+    }
+
+    fun setNavigationStyle(style: NavigationStyle) {
+        viewModelScope.launch { prefsRepository.setNavigationStyle(style) }
     }
 
     fun setAlbumArtScale(scale: Float) {

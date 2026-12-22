@@ -10,7 +10,11 @@ package com.example.ui.screens
 
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -18,12 +22,16 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,6 +52,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -61,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +128,78 @@ internal const val UNSUNG_ALPHA_STRIP = 0.54f
 private val WIPE_FEATHER = 28.dp
 internal val LINE_FALLOFF_ALPHA_PHONE = floatArrayOf(1f, 0.72f, 0.56f, 0.44f, 0.36f, 0.28f)
 internal val LINE_FALLOFF_BLUR = arrayOf(0.dp, 0.9.dp, 1.3.dp, 2.0.dp, 2.8.dp)
+
+/**
+ * Smoothly scrolls a lyrics LazyColumn so the active line glides toward a
+ * comfortable vertical focus band (`focusFraction` from the top). Uses
+ * distance-scaled `animateScrollBy` when the item is already laid out for
+ * silky, interruptible motion, and falls back to `animateScrollToItem` on
+ * large seeks.
+ */
+internal suspend fun LazyListState.smoothScrollToLyricIndex(
+    index: Int,
+    reducedMotion: Boolean,
+    focusFraction: Float = 0.30f
+) {
+    val total = layoutInfo.totalItemsCount
+    if (total == 0) return
+    val clampedIndex = index.coerceIn(0, total - 1)
+    val viewportHeight = layoutInfo.viewportSize.height
+    if (viewportHeight <= 0) {
+        if (reducedMotion) scrollToItem(clampedIndex) else animateScrollToItem(clampedIndex)
+        return
+    }
+    val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == clampedIndex }
+    val itemHeight = visibleItem?.size ?: (viewportHeight * 0.08f).roundToInt()
+    val desiredTopPx = if (clampedIndex == 0) {
+        0
+    } else {
+        ((viewportHeight * focusFraction) - (itemHeight * 0.5f)).roundToInt().coerceAtLeast(0)
+    }
+    if (reducedMotion) {
+        runCatching { scrollToItem(clampedIndex, -desiredTopPx) }
+        return
+    }
+    if (visibleItem != null) {
+        val delta = (visibleItem.offset - desiredTopPx).toFloat()
+        if (abs(delta) > 2f) {
+            val distanceRatio = (abs(delta) / viewportHeight.coerceAtLeast(1)).coerceIn(0.15f, 1.5f)
+            val durationMs = (280f + distanceRatio * 240f).roundToInt().coerceIn(320, 620)
+            runCatching {
+                animateScrollBy(
+                    value = delta,
+                    animationSpec = tween(durationMillis = durationMs, easing = SHIFT_LYRIC_EASING)
+                )
+            }
+        }
+    } else {
+        runCatching { animateScrollToItem(clampedIndex, -desiredTopPx) }
+    }
+}
+
+/**
+ * Softly feathers the top and bottom edges of a scrollable lyrics list so
+ * lines melt in and out instead of clipping abruptly.
+ */
+internal fun Modifier.lyricsEdgeFadeMask(
+    topFade: Float = 0.055f,
+    bottomFade: Float = 0.14f
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val topStop = topFade.coerceIn(0f, 0.4f)
+        val bottomStop = (1f - bottomFade).coerceIn(topStop + 0.1f, 1f)
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to Color.Transparent,
+                topStop to Color.Black,
+                bottomStop to Color.Black,
+                1f to Color.Transparent
+            ),
+            blendMode = BlendMode.DstIn
+        )
+    }
 
 @Composable
 internal fun rememberSmoothLyricPositionMs(
@@ -457,6 +539,14 @@ internal fun ShiftCurrentLyricStrip(
     }
 }
 
+private enum class PosterPreviewContentState { SYNCED, PLAIN, FETCHING, FALLBACK }
+
+private data class PosterLyricWindowState(
+    val songId: Long,
+    val startIdx: Int,
+    val lines: List<SyncedLyricLine>
+)
+
 /**
  * Multi-line synced lyrics window for the Poster layout directly beneath the curved rim.
  */
@@ -503,6 +593,13 @@ internal fun PosterLyricsPreview(
         enabled = nonGapSynced.isNotEmpty()
     )
 
+    val contentState = when {
+        nonGapSynced.isNotEmpty() -> PosterPreviewContentState.SYNCED
+        plainLines.isNotEmpty() -> PosterPreviewContentState.PLAIN
+        lyricsState.isFetching -> PosterPreviewContentState.FETCHING
+        else -> PosterPreviewContentState.FALLBACK
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -516,90 +613,187 @@ internal fun PosterLyricsPreview(
             maxHeight < 210.dp -> 4
             else -> 5
         }
-        when {
-            nonGapSynced.isNotEmpty() -> {
-                val activeIdx = findActiveSyncedLineIndex(nonGapSynced, adjustedPos, lookaheadMs = 150L)
-                val anchor = activeIdx.coerceAtLeast(0)
-                val startIdx = if (activeIdx > 0 && maxCount >= 3) anchor - 1 else anchor
-                val endIdx = (startIdx + maxCount).coerceAtMost(nonGapSynced.size)
-                val rtl = isRtlLyricText(nonGapSynced[anchor].text)
-                CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        for (i in startIdx until endIdx) {
-                            val line = nonGapSynced[i]
-                            val isCurrent = i == activeIdx
-                            val lineAlpha = when {
-                                isCurrent -> 1f
-                                activeIdx < 0 -> (0.58f - (i - startIdx) * 0.14f).coerceAtLeast(0.28f)
-                                i < activeIdx -> 0.34f
-                                else -> (0.58f - (i - activeIdx - 1) * 0.14f).coerceAtLeast(0.28f)
-                            }
-                            if (isCurrent) {
-                                ShiftSweptLyricLine(
-                                    line = line,
-                                    nextLineTimeMs = nonGapSynced.getOrNull(i + 1)?.timeMs,
-                                    positionMsProvider = { smoothPosMs },
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp,
-                                        lineHeight = 25.sp
+        AnimatedContent(
+            targetState = contentState,
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    (fadeIn(tween(260, easing = SHIFT_LYRIC_EASING)) togetherWith
+                        fadeOut(tween(180)))
+                        .using(SizeTransform(clip = false))
+                }
+            },
+            label = "posterPreviewMode"
+        ) { modeState ->
+            when (modeState) {
+                PosterPreviewContentState.SYNCED -> {
+                    if (nonGapSynced.isNotEmpty()) {
+                        val activeIdx = findActiveSyncedLineIndex(nonGapSynced, adjustedPos, lookaheadMs = 150L)
+                        val anchor = activeIdx.coerceAtLeast(0)
+                        val startIdx = if (activeIdx > 0 && maxCount >= 3) anchor - 1 else anchor
+                        val windowState = PosterLyricWindowState(
+                            songId = song.id,
+                            startIdx = startIdx,
+                            lines = nonGapSynced
+                        )
+                        val rtl = isRtlLyricText(nonGapSynced[anchor].text)
+                        CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                            AnimatedContent(
+                                targetState = windowState,
+                                contentKey = { it.songId to it.startIdx },
+                                transitionSpec = {
+                                    if (reducedMotion) {
+                                        fadeIn(snap()) togetherWith fadeOut(snap())
+                                    } else if (initialState.songId != targetState.songId) {
+                                        (fadeIn(tween(260, easing = SHIFT_LYRIC_EASING)) togetherWith
+                                            fadeOut(tween(180)))
+                                            .using(SizeTransform(clip = false))
+                                    } else {
+                                        val forward = targetState.startIdx >= initialState.startIdx
+                                        val enter = slideInVertically(
+                                            animationSpec = tween(340, easing = SHIFT_LYRIC_EASING)
+                                        ) { fullHeight ->
+                                            val step = (fullHeight / maxCount.coerceAtLeast(2)).coerceAtLeast(18)
+                                            if (forward) step else -step
+                                        } + fadeIn(tween(240, delayMillis = 40, easing = SHIFT_LYRIC_EASING))
+                                        val exit = slideOutVertically(
+                                            animationSpec = tween(280, easing = SHIFT_LYRIC_EASING)
+                                        ) { fullHeight ->
+                                            val step = (fullHeight / maxCount.coerceAtLeast(2)).coerceAtLeast(18)
+                                            if (forward) -step else step
+                                        } + fadeOut(tween(180))
+                                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (nonGapSynced.size > maxCount) {
+                                            Modifier.lyricsEdgeFadeMask(topFade = 0.04f, bottomFade = 0.16f)
+                                        } else Modifier
                                     ),
-                                    color = accentColor,
-                                    dimAlpha = 0.45f,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            } else {
-                                Text(
-                                    text = line.text,
-                                    color = accentColor,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 18.sp
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.graphicsLayer { alpha = lineAlpha }
-                                )
+                                label = "posterLyricsWindow"
+                            ) { state ->
+                                val lines = state.lines
+                                if (lines.isNotEmpty()) {
+                                    val wStart = state.startIdx.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+                                    val wEnd = (wStart + maxCount).coerceAtMost(lines.size)
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        for (i in wStart until wEnd) {
+                                            val line = lines[i]
+                                            key(line.timeMs, i) {
+                                                val isCurrent = state.songId == song.id && i == activeIdx
+                                                val targetAlpha = when {
+                                                    isCurrent -> 1f
+                                                    activeIdx < 0 -> (0.58f - (i - wStart) * 0.14f).coerceAtLeast(0.28f)
+                                                    i < activeIdx -> 0.34f
+                                                    else -> (0.58f - (i - activeIdx - 1) * 0.14f).coerceAtLeast(0.28f)
+                                                }
+                                                val animAlpha by animateFloatAsState(
+                                                    targetValue = targetAlpha,
+                                                    animationSpec = tween(
+                                                        durationMillis = if (reducedMotion) 0 else 280,
+                                                        easing = SHIFT_LYRIC_EASING
+                                                    ),
+                                                    label = "posterLineAlpha"
+                                                )
+                                                val animScale by animateFloatAsState(
+                                                    targetValue = if (isCurrent) 1.0f else 0.96f,
+                                                    animationSpec = if (reducedMotion) snap() else spring(
+                                                        dampingRatio = 0.84f,
+                                                        stiffness = 360f
+                                                    ),
+                                                    label = "posterLineScale"
+                                                )
+                                                Crossfade(
+                                                    targetState = isCurrent,
+                                                    animationSpec = tween(
+                                                        durationMillis = if (reducedMotion) 0 else 220,
+                                                        easing = SHIFT_LYRIC_EASING
+                                                    ),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .graphicsLayer {
+                                                            alpha = animAlpha
+                                                            scaleX = animScale
+                                                            scaleY = animScale
+                                                            transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+                                                        },
+                                                    label = "posterLineHighlight"
+                                                ) { highlighted ->
+                                                    if (highlighted) {
+                                                        ShiftSweptLyricLine(
+                                                            line = line,
+                                                            nextLineTimeMs = lines.getOrNull(i + 1)?.timeMs,
+                                                            positionMsProvider = { smoothPosMs },
+                                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 20.sp,
+                                                                lineHeight = 25.sp
+                                                            ),
+                                                            color = accentColor,
+                                                            dimAlpha = 0.45f,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        )
+                                                    } else {
+                                                        Text(
+                                                            text = line.text,
+                                                            color = accentColor,
+                                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                fontSize = 18.sp
+                                                            ),
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.fillMaxWidth()
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-            plainLines.isNotEmpty() -> {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    plainLines.take(maxCount).forEachIndexed { idx, text ->
-                        Text(
-                            text = text,
-                            color = accentColor,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = if (idx == 0) 19.sp else 17.sp
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.graphicsLayer {
-                                alpha = (0.90f - idx * 0.18f).coerceAtLeast(0.32f)
-                            }
-                        )
+                PosterPreviewContentState.PLAIN -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        plainLines.take(maxCount).forEachIndexed { idx, text ->
+                            Text(
+                                text = text,
+                                color = accentColor,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontSize = if (idx == 0) 19.sp else 17.sp
+                                ),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = (0.90f - idx * 0.18f).coerceAtLeast(0.32f)
+                                }
+                            )
+                        }
                     }
                 }
-            }
-            lyricsState.isFetching -> {
-                ShiftLyricsSkeleton(modifier = Modifier.fillMaxWidth(), barCount = 2)
-            }
-            else -> {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                    color = accentColor.copy(alpha = 0.42f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+                PosterPreviewContentState.FETCHING -> {
+                    ShiftLyricsSkeleton(modifier = Modifier.fillMaxWidth(), barCount = 2)
+                }
+                PosterPreviewContentState.FALLBACK -> {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        color = accentColor.copy(alpha = 0.42f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -686,18 +880,22 @@ internal fun ShiftFullLyricsPanel(
         }
     }
 
-    LaunchedEffect(browsing) {
-        if (browsing) {
+    LaunchedEffect(browsing, listState.isScrollInProgress) {
+        if (browsing && !listState.isScrollInProgress) {
             delay(3_200L)
-            browsing = false
+            if (!listState.isScrollInProgress) {
+                browsing = false
+            }
         }
     }
 
     LaunchedEffect(activeIdx, isSynced, browsing) {
         if (isSynced && !browsing && activeIdx >= 0) {
-            val target = (activeIdx - 1).coerceAtLeast(0)
-            if (reducedMotion) listState.scrollToItem(target)
-            else listState.animateScrollToItem(target)
+            listState.smoothScrollToLyricIndex(
+                index = activeIdx,
+                reducedMotion = reducedMotion,
+                focusFraction = 0.30f
+            )
         }
     }
 
@@ -797,12 +995,13 @@ internal fun ShiftFullLyricsPanel(
                         contentPadding = PaddingValues(
                             start = 24.dp,
                             end = 24.dp,
-                            top = 18.dp,
-                            bottom = 96.dp
+                            top = 24.dp,
+                            bottom = 120.dp
                         ),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                         modifier = Modifier
                             .fillMaxSize()
+                            .lyricsEdgeFadeMask(topFade = 0.06f, bottomFade = 0.14f)
                             .nestedScroll(nestedScroll)
                     ) {
                         itemsIndexed(
@@ -830,30 +1029,39 @@ internal fun ShiftFullLyricsPanel(
 
                             val animAlpha by animateFloatAsState(
                                 targetValue = targetAlpha,
-                                animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                animationSpec = tween(if (reducedMotion) 0 else 320, easing = SHIFT_LYRIC_EASING),
                                 label = "lyricAlpha"
                             )
                             val animBlur by animateDpAsState(
                                 targetValue = targetBlur,
-                                animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                animationSpec = tween(if (reducedMotion) 0 else 320, easing = SHIFT_LYRIC_EASING),
                                 label = "lyricBlur"
                             )
                             val lineScale by animateFloatAsState(
-                                targetValue = if (isCurrent) 1f else 0.97f,
-                                animationSpec = tween(if (reducedMotion) 0 else 280, easing = SHIFT_LYRIC_EASING),
+                                targetValue = if (isCurrent) 1.02f else 0.96f,
+                                animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 340f),
                                 label = "lyricScale"
+                            )
+                            val lineLiftDp by animateDpAsState(
+                                targetValue = if (isCurrent) (-2).dp else 0.dp,
+                                animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.80f, stiffness = 340f),
+                                label = "lyricLift"
                             )
 
                             val interaction = remember { MutableInteractionSource() }
                             val pressed by interaction.collectIsPressedAsState()
                             val pressScale by animateFloatAsState(
-                                targetValue = if (pressed) 0.96f else 1f,
+                                targetValue = if (pressed) 0.95f else 1f,
                                 animationSpec = tween(if (reducedMotion) 0 else 120),
                                 label = "lyricPress"
                             )
 
                             if (line.isInterlude) {
-                                if (isCurrent) {
+                                AnimatedVisibility(
+                                    visible = isCurrent,
+                                    enter = if (reducedMotion) fadeIn(snap()) else fadeIn(tween(240)) + expandVertically(spring(dampingRatio = 0.82f, stiffness = 360f)),
+                                    exit = if (reducedMotion) fadeOut(snap()) else fadeOut(tween(180)) + shrinkVertically(tween(220))
+                                ) {
                                     ShiftGapDots(
                                         color = accentColor,
                                         isPlaying = isPlaying && !reducedMotion,
@@ -870,6 +1078,7 @@ internal fun ShiftFullLyricsPanel(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .animateItem()
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable(
                                             interactionSource = interaction,
@@ -886,6 +1095,7 @@ internal fun ShiftFullLyricsPanel(
                                             val s = lineScale * pressScale
                                             scaleX = s
                                             scaleY = s
+                                            translationY = lineLiftDp.toPx()
                                             transformOrigin = TransformOrigin(0f, 0.5f)
                                         }
                                         .then(

@@ -23,10 +23,15 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -313,9 +318,39 @@ internal fun EditorialNowPlayingContent(
             .background(bgColor)
             .testTag("editorial_now_playing_screen")
     ) {
-        Crossfade(
+        AnimatedContent(
             targetState = mode == EditorialPlayerMode.QUEUE,
-            animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
+            transitionSpec = {
+                if (reducedMotion) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else if (targetState) {
+                    (slideInVertically(
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                        initialOffsetY = { it / 14 }
+                    ) + scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f)
+                    ) + fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = false))) togetherWith (
+                        scaleOut(
+                            targetScale = 0.86f,
+                            animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = false)
+                        ) + fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = false))
+                    )
+                } else {
+                    (scaleIn(
+                        initialScale = 0.86f,
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 330f)
+                    ) + fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = false))) togetherWith (
+                        slideOutVertically(
+                            animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = false),
+                            targetOffsetY = { it / 14 }
+                        ) + scaleOut(
+                            targetScale = 0.94f,
+                            animationSpec = ExpressiveMotion.snappyTween(200, reducedMotion = false)
+                        ) + fadeOut(ExpressiveMotion.snappyTween(150, reducedMotion = false))
+                    )
+                }
+            },
             label = "editorialQueueTransition"
         ) { queueVisible ->
             if (queueVisible) {
@@ -528,9 +563,39 @@ private fun EditorialMainView(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Crossfade(
+            AnimatedContent(
                 targetState = showLyrics,
-                animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion),
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else if (targetState) {
+                        (slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f),
+                            initialOffsetY = { it / 12 }
+                        ) + scaleIn(
+                            initialScale = 0.93f,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f)
+                        ) + fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = false))) togetherWith (
+                            scaleOut(
+                                targetScale = 0.80f,
+                                animationSpec = ExpressiveMotion.snappyTween(220, reducedMotion = false)
+                            ) + fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = false))
+                        )
+                    } else {
+                        (scaleIn(
+                            initialScale = 0.80f,
+                            animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f)
+                        ) + fadeIn(ExpressiveMotion.snappyTween(240, reducedMotion = false))) togetherWith (
+                            slideOutVertically(
+                                animationSpec = ExpressiveMotion.snappyTween(190, reducedMotion = false),
+                                targetOffsetY = { it / 12 }
+                            ) + scaleOut(
+                                targetScale = 0.93f,
+                                animationSpec = ExpressiveMotion.snappyTween(190, reducedMotion = false)
+                            ) + fadeOut(ExpressiveMotion.snappyTween(140, reducedMotion = false))
+                        )
+                    }
+                },
                 label = "editorialArtLyrics"
             ) { lyricsVisible ->
                 if (lyricsVisible) {
@@ -1289,33 +1354,41 @@ private fun EditorialLyricsStage(
         }
     }
 
+    val reducedMotion = rememberReducedMotion()
     LaunchedEffect(activeIdx) {
         if (activeIdx >= 0 && System.currentTimeMillis() - lastManualScrollMs > 3_000L) {
-            listState.animateScrollToItem(index = activeIdx, scrollOffset = -96)
+            listState.smoothScrollToLyricIndex(
+                index = activeIdx,
+                reducedMotion = reducedMotion,
+                focusFraction = 0.30f
+            )
         }
     }
 
     val safeScale = lyricsTextScale.coerceIn(0.85f, 1.35f)
     LazyColumn(
         state = listState,
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier
             .fillMaxSize()
+            .lyricsEdgeFadeMask(topFade = 0.06f, bottomFade = 0.14f)
             .nestedScroll(scrollNested)
             .testTag("editorial_lyrics_stage")
     ) {
         if (syncedLines.isNotEmpty()) {
             itemsIndexed(syncedLines) { idx, line ->
                 val isActive = idx == activeIdx
+                val distance = if (activeIdx >= 0) kotlin.math.abs(idx - activeIdx) else 0
+                val targetAlpha = if (activeIdx < 0) 0.72f else LINE_FALLOFF_ALPHA_PHONE.getOrElse(distance) { 0.28f }
                 val lineAlpha by animateFloatAsState(
-                    targetValue = if (isActive) 1f else 0.42f,
-                    animationSpec = ExpressiveMotion.snappyTween(220),
+                    targetValue = targetAlpha,
+                    animationSpec = tween(if (reducedMotion) 0 else 300, easing = SHIFT_LYRIC_EASING),
                     label = "editorialLyricAlpha"
                 )
                 val lineScale by animateFloatAsState(
-                    targetValue = if (isActive) 1f else 0.96f,
-                    animationSpec = ExpressiveMotion.snappyTween(220),
+                    targetValue = if (isActive) 1.02f else 0.96f,
+                    animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 340f),
                     label = "editorialLyricScale"
                 )
                 val romanized = remember(line.text, romanizationEnabled) {
@@ -1324,6 +1397,7 @@ private fun EditorialLyricsStage(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem()
                         .graphicsLayer {
                             alpha = lineAlpha
                             scaleX = lineScale

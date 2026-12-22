@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -23,6 +24,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -287,16 +292,6 @@ internal fun PosterNowPlayingContent(
         pane = PosterPane.MAIN
     }
 
-    val artSharedModifier = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
-        with(sharedTransitionScope) {
-            Modifier.sharedElement(
-                sharedContentState = rememberSharedContentState(key = "mini_to_now_playing_art_${song.id}"),
-                animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = ExpressiveMotion.miniPlayerBoundsTransform(reducedMotion)
-            )
-        }
-    } else Modifier
-
     val swipeState = rememberHorizontalSwipeSkipState(thresholdDp = 64.dp, maxDragDp = 120.dp)
     val heartPop = remember { Animatable(1f) }
     var wasLiked by remember(song.id) { mutableStateOf(favoriteSong) }
@@ -323,23 +318,74 @@ internal fun PosterNowPlayingContent(
                 )
             )
     ) {
-        AnimatedContent(
-            targetState = pane,
-            transitionSpec = {
-                if (reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
-                else fadeIn(tween(180, delayMillis = 40)) togetherWith fadeOut(tween(110))
-            },
-            label = "posterPane",
-            modifier = Modifier.fillMaxSize()
-        ) { currentPane ->
-            when (currentPane) {
-                PosterPane.MAIN -> {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .navigationBarsPadding()
-                        ) {
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+            val paneBoundsTransform = { _: androidx.compose.ui.geometry.Rect, _: androidx.compose.ui.geometry.Rect ->
+                if (reducedMotion) snap() else spring<androidx.compose.ui.geometry.Rect>(
+                    dampingRatio = 0.84f,
+                    stiffness = 340f
+                )
+            }
+            AnimatedContent(
+                targetState = pane,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else if (targetState != PosterPane.MAIN && initialState == PosterPane.MAIN) {
+                        (slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                            initialOffsetY = { it / 12 }
+                        ) + scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f)
+                        ) + fadeIn(tween(220, delayMillis = 40))) togetherWith (
+                            scaleOut(
+                                targetScale = 0.88f,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            ) + fadeOut(tween(150))
+                        )
+                    } else if (targetState == PosterPane.MAIN) {
+                        (scaleIn(
+                            initialScale = 0.88f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 330f)
+                        ) + fadeIn(tween(240, delayMillis = 30))) togetherWith (
+                            slideOutVertically(
+                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                targetOffsetY = { it / 14 }
+                            ) + scaleOut(
+                                targetScale = 0.93f,
+                                animationSpec = tween(200, easing = FastOutSlowInEasing)
+                            ) + fadeOut(tween(140))
+                        )
+                    } else {
+                        (scaleIn(initialScale = 0.95f, animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f)) +
+                            fadeIn(tween(180, delayMillis = 30))) togetherWith (
+                            scaleOut(targetScale = 0.96f, animationSpec = tween(130)) + fadeOut(tween(120))
+                        )
+                    }
+                },
+                label = "posterPane",
+                modifier = Modifier.fillMaxSize()
+            ) { currentPane ->
+                val innerArtScope = this@SharedTransitionLayout
+                val innerArtVisibility = this@AnimatedContent
+                val paneArtSharedModifier = with(innerArtScope) {
+                    Modifier.sharedElement(
+                        sharedContentState = rememberSharedContentState(key = "poster_pane_art_${song.id}"),
+                        animatedVisibilityScope = innerArtVisibility,
+                        boundsTransform = paneBoundsTransform,
+                        clipInOverlayDuringTransition = OverlayClip(
+                            RoundedCornerShape(if (currentPane == PosterPane.MAIN) 0.dp else 10.dp)
+                        )
+                    )
+                }
+                when (currentPane) {
+                    PosterPane.MAIN -> {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .navigationBarsPadding()
+                            ) {
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -367,7 +413,7 @@ internal fun PosterNowPlayingContent(
                                         arcInk = arcInk,
                                         curveHeight = curveHeight,
                                         seekFooter = seekFooter,
-                                        artSharedModifier = artSharedModifier,
+                                        artSharedModifier = paneArtSharedModifier,
                                         swipeOffsetX = { swipeState.offsetX.value },
                                         onSeekExpand = { expandValue = it },
                                         onScrub = { frac ->
@@ -646,7 +692,8 @@ internal fun PosterNowPlayingContent(
                             titleLabel = "Lyrics",
                             onBack = { pane = PosterPane.MAIN },
                             onMore = onOpenMoreMenu,
-                            moreDropdownContent = moreDropdownContent
+                            moreDropdownContent = moreDropdownContent,
+                            artworkModifier = paneArtSharedModifier
                         )
                         ShiftFullLyricsPanel(
                             song = song,
@@ -679,7 +726,8 @@ internal fun PosterNowPlayingContent(
                             titleLabel = "Up Next",
                             onBack = { pane = PosterPane.MAIN },
                             onMore = onOpenMoreMenu,
-                            moreDropdownContent = moreDropdownContent
+                            moreDropdownContent = moreDropdownContent,
+                            artworkModifier = paneArtSharedModifier
                         )
                         ShiftQueueList(
                             queue = playbackState.queue,
@@ -693,6 +741,7 @@ internal fun PosterNowPlayingContent(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -988,7 +1037,8 @@ internal fun ShiftSecondaryTopBar(
     titleLabel: String,
     onBack: () -> Unit,
     onMore: () -> Unit,
-    moreDropdownContent: @Composable () -> Unit
+    moreDropdownContent: @Composable () -> Unit,
+    artworkModifier: Modifier = Modifier
 ) {
     Row(
         modifier = Modifier
@@ -1004,6 +1054,7 @@ internal fun ShiftSecondaryTopBar(
             iconSize = 20.dp,
             modifier = Modifier
                 .size(44.dp)
+                .then(artworkModifier)
                 .clickable(onClick = onBack)
         )
         Column(modifier = Modifier.weight(1f)) {

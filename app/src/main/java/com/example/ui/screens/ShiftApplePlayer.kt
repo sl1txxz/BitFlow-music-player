@@ -16,9 +16,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -26,6 +28,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -219,17 +225,68 @@ internal fun ShiftAppleNowPlayingContent(
                 )
             )
     ) {
-        AnimatedContent(
-            targetState = pane,
-            transitionSpec = {
-                if (reducedMotion) fadeIn(snap()) togetherWith fadeOut(snap())
-                else fadeIn(tween(180, delayMillis = 40)) togetherWith fadeOut(tween(110))
-            },
-            label = "shiftPane",
-            modifier = Modifier.fillMaxSize()
-        ) { currentPane ->
-            when (currentPane) {
-                ShiftPane.MAIN -> {
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+            val paneBoundsTransform = { _: androidx.compose.ui.geometry.Rect, _: androidx.compose.ui.geometry.Rect ->
+                if (reducedMotion) snap() else spring<androidx.compose.ui.geometry.Rect>(
+                    dampingRatio = 0.84f,
+                    stiffness = 340f
+                )
+            }
+            AnimatedContent(
+                targetState = pane,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else if (targetState != ShiftPane.MAIN && initialState == ShiftPane.MAIN) {
+                        (slideInVertically(
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 340f),
+                            initialOffsetY = { it / 12 }
+                        ) + scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 340f)
+                        ) + fadeIn(tween(220, delayMillis = 40))) togetherWith (
+                            scaleOut(
+                                targetScale = 0.88f,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing)
+                            ) + fadeOut(tween(150))
+                        )
+                    } else if (targetState == ShiftPane.MAIN) {
+                        (scaleIn(
+                            initialScale = 0.88f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 330f)
+                        ) + fadeIn(tween(240, delayMillis = 30))) togetherWith (
+                            slideOutVertically(
+                                animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                targetOffsetY = { it / 14 }
+                            ) + scaleOut(
+                                targetScale = 0.93f,
+                                animationSpec = tween(200, easing = FastOutSlowInEasing)
+                            ) + fadeOut(tween(140))
+                        )
+                    } else {
+                        (scaleIn(initialScale = 0.95f, animationSpec = spring(dampingRatio = 0.84f, stiffness = 360f)) +
+                            fadeIn(tween(180, delayMillis = 30))) togetherWith (
+                            scaleOut(targetScale = 0.96f, animationSpec = tween(130)) + fadeOut(tween(120))
+                        )
+                    }
+                },
+                label = "shiftPane",
+                modifier = Modifier.fillMaxSize()
+            ) { currentPane ->
+                val innerArtScope = this@SharedTransitionLayout
+                val innerArtVisibility = this@AnimatedContent
+                val paneArtSharedModifier = with(innerArtScope) {
+                    Modifier.sharedElement(
+                        sharedContentState = rememberSharedContentState(key = "shift_pane_art_${song.id}"),
+                        animatedVisibilityScope = innerArtVisibility,
+                        boundsTransform = paneBoundsTransform,
+                        clipInOverlayDuringTransition = OverlayClip(
+                            RoundedCornerShape(if (currentPane == ShiftPane.MAIN) 14.dp else 10.dp)
+                        )
+                    )
+                }
+                when (currentPane) {
+                    ShiftPane.MAIN -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -288,31 +345,37 @@ internal fun ShiftAppleNowPlayingContent(
                                     animationSpec = if (reducedMotion) snap() else tween(260),
                                     label = "shiftArtShadow"
                                 )
-                                AlbumArtwork(
-                                    artUri = song.artUri,
-                                    contentDescription = song.title,
-                                    shape = RoundedCornerShape(14.dp),
-                                    iconSize = 64.dp,
-                                    decodeSizePx = 800,
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .aspectRatio(1f)
-                                        .graphicsLayer {
-                                            scaleX = animatedArtScale
-                                            scaleY = animatedArtScale
-                                            translationX = swipeState.offsetX.value * 0.55f
-                                        }
-                                        .shadow(elevation, RoundedCornerShape(14.dp), clip = false)
                                         .then(artSharedModifier)
-                                        .clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = {
-                                                echoXHaptics.perform(EchoXHapticAction.PLAY_PAUSE)
-                                                onTogglePlayPause()
+                                ) {
+                                    AlbumArtwork(
+                                        artUri = song.artUri,
+                                        contentDescription = song.title,
+                                        shape = RoundedCornerShape(14.dp),
+                                        iconSize = 64.dp,
+                                        decodeSizePx = 800,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = animatedArtScale
+                                                scaleY = animatedArtScale
+                                                translationX = swipeState.offsetX.value * 0.55f
                                             }
-                                        )
-                                )
+                                            .shadow(elevation, RoundedCornerShape(14.dp), clip = false)
+                                            .then(paneArtSharedModifier)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = {
+                                                    echoXHaptics.perform(EchoXHapticAction.PLAY_PAUSE)
+                                                    onTogglePlayPause()
+                                                }
+                                            )
+                                    )
+                                }
 
                                 NowPlayingSwipePreviewPill(
                                     state = swipeState,
@@ -534,7 +597,8 @@ internal fun ShiftAppleNowPlayingContent(
                             titleLabel = "Lyrics",
                             onBack = { pane = ShiftPane.MAIN },
                             onMore = onOpenMoreMenu,
-                            moreDropdownContent = moreDropdownContent
+                            moreDropdownContent = moreDropdownContent,
+                            artworkModifier = paneArtSharedModifier
                         )
                         ShiftFullLyricsPanel(
                             song = song,
@@ -567,7 +631,8 @@ internal fun ShiftAppleNowPlayingContent(
                             titleLabel = "Up Next",
                             onBack = { pane = ShiftPane.MAIN },
                             onMore = onOpenMoreMenu,
-                            moreDropdownContent = moreDropdownContent
+                            moreDropdownContent = moreDropdownContent,
+                            artworkModifier = paneArtSharedModifier
                         )
                         ShiftQueueList(
                             queue = playbackState.queue,
@@ -581,6 +646,7 @@ internal fun ShiftAppleNowPlayingContent(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -142,6 +142,10 @@ import com.example.ui.screens.MiuixMiniPlayerBar
 import com.example.ui.screens.NowPlayingCustomizationDraft
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.ShiftExpressiveMiniPlayerBar
+import com.example.ui.screens.ShiftExpressiveQueueSheet
+import com.example.ui.screens.ShiftMiniPlayerBar
+import com.example.ui.screens.ShiftNavigationBar
 import com.example.ui.screens.SmartCollectionType
 import androidx.compose.foundation.isSystemInDarkTheme
 import com.example.ui.theme.AppThemeMode
@@ -150,6 +154,7 @@ import com.example.ui.theme.EchoXMiuixTheme
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.LocalIsMiuixUi
 import com.example.ui.theme.MiniPlayerStyle
+import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.SonoraTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -242,6 +247,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var miuixInitialSnapshot by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
     var miuixPeekFullScreen by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
+    var showMiniQueueSheet by remember { mutableStateOf(false) }
     var songToAddToPlaylist by remember { mutableStateOf<SongEntity?>(null) }
     var songsToAddToPlaylist by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
     var songsPendingDelete by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
@@ -1060,6 +1066,33 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                                 sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
                                                 animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
                                             )
+                                        } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT) {
+                                            ShiftMiniPlayerBar(
+                                                playbackState = playbackState,
+                                                onExpand = expandFromMiniPlayer,
+                                                onTogglePlayPause = viewModel::togglePlayPause,
+                                                onSkipNext = viewModel::skipNext,
+                                                onSkipPrevious = viewModel::skipPrevious,
+                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                            )
+                                        } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT_XPRESSIVE) {
+                                            val isMiniFav = playbackState.currentSong?.let { s ->
+                                                uiState.favoriteSongs.any { it.id == s.id }
+                                            } ?: false
+                                            ShiftExpressiveMiniPlayerBar(
+                                                playbackState = playbackState,
+                                                isFavorite = isMiniFav,
+                                                queueOpen = showMiniQueueSheet,
+                                                onExpand = expandFromMiniPlayer,
+                                                onTogglePlayPause = viewModel::togglePlayPause,
+                                                onSkipNext = viewModel::skipNext,
+                                                onSkipPrevious = viewModel::skipPrevious,
+                                                onToggleFavorite = viewModel::toggleFavorite,
+                                                onOpenQueue = { showMiniQueueSheet = true },
+                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                            )
                                         } else {
                                             MiniPlayerBar(
                                                 playbackState = playbackState,
@@ -1079,6 +1112,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onNavigate = navigateTopLevel,
                                     visible = isBottomNavVisible,
                                     applyNavigationBarsPadding = false,
+                                    navigationStyle = uiState.navigationStyle,
+                                    activeArtUri = playbackState.currentSong?.artUri,
                                     hazeState = if (uiState.miuixUiEnabled) miuixHazeState else null
                                 )
                             }
@@ -1110,6 +1145,33 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         onTogglePlayPause = viewModel::togglePlayPause,
                                         onSkipNext = viewModel::skipNext,
                                         onSkipPrevious = viewModel::skipPrevious,
+                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                    )
+                                } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT) {
+                                    ShiftMiniPlayerBar(
+                                        playbackState = playbackState,
+                                        onExpand = expandFromMiniPlayer,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipNext = viewModel::skipNext,
+                                        onSkipPrevious = viewModel::skipPrevious,
+                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                    )
+                                } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT_XPRESSIVE) {
+                                    val isMiniFav = playbackState.currentSong?.let { s ->
+                                        uiState.favoriteSongs.any { it.id == s.id }
+                                    } ?: false
+                                    ShiftExpressiveMiniPlayerBar(
+                                        playbackState = playbackState,
+                                        isFavorite = isMiniFav,
+                                        queueOpen = showMiniQueueSheet,
+                                        onExpand = expandFromMiniPlayer,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onSkipNext = viewModel::skipNext,
+                                        onSkipPrevious = viewModel::skipPrevious,
+                                        onToggleFavorite = viewModel::toggleFavorite,
+                                        onOpenQueue = { showMiniQueueSheet = true },
                                         sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
                                         animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
                                     )
@@ -1548,6 +1610,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 )
             }
 
+            if (showMiniQueueSheet && playbackState.currentSong != null && !nowPlayingExpanded) {
+                ShiftExpressiveQueueSheet(
+                    playbackState = playbackState,
+                    onSelectQueueIndex = viewModel::skipToQueueIndex,
+                    onDismiss = { showMiniQueueSheet = false }
+                )
+            }
+
             if (showSettingsSheet) {
                 EchoXSettingsSheet(
                     uiState = uiState,
@@ -1562,6 +1632,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onAlbumArtThemeChange = viewModel::setAlbumArtTheme,
                     onNowPlayingLookChange = viewModel::setNowPlayingLook,
                     onMiniPlayerStyleChange = viewModel::setMiniPlayerStyle,
+                    onNavigationStyleChange = viewModel::setNavigationStyle,
                     onAlbumArtScaleChange = viewModel::setAlbumArtScale,
                     onControlsPlacementChange = viewModel::setControlsPlacement,
                     onControlsAlignmentChange = viewModel::setControlsAlignment,
@@ -1803,6 +1874,8 @@ internal fun SonoraBottomNavigationBar(
     modifier: Modifier = Modifier,
     visible: Boolean = true,
     applyNavigationBarsPadding: Boolean = true,
+    navigationStyle: NavigationStyle = NavigationStyle.DEFAULT,
+    activeArtUri: String? = null,
     hazeState: HazeState? = null
 ) {
     if (LocalIsMiuixUi.current) {
@@ -1814,6 +1887,16 @@ internal fun SonoraBottomNavigationBar(
             modifier = modifier,
             applyNavigationBarsPadding = applyNavigationBarsPadding,
             hazeState = hazeState
+        )
+    } else if (navigationStyle == NavigationStyle.SHIFT) {
+        ShiftNavigationBar(
+            tabs = topLevelDestinations,
+            currentRoute = currentRoute,
+            visible = visible,
+            onSelectRoute = onNavigate,
+            modifier = modifier,
+            activeArtUri = activeArtUri,
+            applyNavigationBarsPadding = applyNavigationBarsPadding
         )
     } else {
         FloatingPillNavBar(

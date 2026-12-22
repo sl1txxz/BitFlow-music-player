@@ -897,10 +897,15 @@ fun MiuixAccordNowPlayingOverlay(
                     ) {
                         if (activeTab != MiuixPlayerTab.PLAYER || safeTabProgress > 0.05f) {
                             val panelAlpha = ((safeTabProgress - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                            val panelScale = 0.94f + (0.06f * safeTabProgress)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer { alpha = panelAlpha }
+                                    .graphicsLayer {
+                                        alpha = panelAlpha
+                                        scaleX = panelScale
+                                        scaleY = panelScale
+                                    }
                             ) {
                                 when (activeTab) {
                                     MiuixPlayerTab.LYRICS -> {
@@ -1539,32 +1544,40 @@ private fun AccordLyricsListPanel(
                     }
                 }
 
+                val reducedMotion = rememberReducedMotion()
                 LaunchedEffect(activeIndex, userScrolling, lines.size) {
                     if (!userScrolling && activeIndex >= 0 && lines.isNotEmpty()) {
-                        val target = (activeIndex - 1).coerceIn(0, lines.lastIndex)
-                        runCatching { listState.animateScrollToItem(target) }
+                        listState.smoothScrollToLyricIndex(
+                            index = activeIndex.coerceIn(0, lines.lastIndex),
+                            reducedMotion = reducedMotion,
+                            focusFraction = 0.30f
+                        )
                     }
                 }
 
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(top = 18.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 20.dp, bottom = 36.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .lyricsEdgeFadeMask(topFade = 0.06f, bottomFade = 0.14f)
                 ) {
                     itemsIndexed(
                         items = lines,
                         key = { idx, line -> "${idx}_${line.timeMs}" }
                     ) { idx, line ->
                         val isActive = idx == activeIndex
+                        val distance = if (activeIndex >= 0) kotlin.math.abs(idx - activeIndex) else 0
+                        val targetAlpha = if (userScrolling || activeIndex < 0) 0.72f else LINE_FALLOFF_ALPHA_PHONE.getOrElse(distance) { 0.28f }
                         val lineColor by animateColorAsState(
-                            targetValue = if (isActive) Color.White else Color.White.copy(alpha = 0.24f),
-                            animationSpec = ExpressiveMotion.snappyTween(200),
+                            targetValue = if (isActive) Color.White else Color.White.copy(alpha = targetAlpha),
+                            animationSpec = ExpressiveMotion.snappyTween(280, reducedMotion = reducedMotion),
                             label = "accordLyricColor"
                         )
                         val lineScale by animateFloatAsState(
-                            targetValue = if (isActive) 1.0f else 0.96f,
-                            animationSpec = ExpressiveMotion.snappyTween(200),
+                            targetValue = if (isActive) 1.02f else 0.96f,
+                            animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 340f),
                             label = "accordLyricScale"
                         )
 
@@ -1577,6 +1590,7 @@ private fun AccordLyricsListPanel(
                             textAlign = TextAlign.Start,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .animateItem()
                                 .graphicsLayer {
                                     scaleX = lineScale
                                     scaleY = lineScale

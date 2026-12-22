@@ -475,7 +475,14 @@ enum class NowPlayingLook(val label: String) {
 
 enum class MiniPlayerStyle(val label: String) {
     EXPRESSIVE("Expressive"),
-    EXTERA("Extera")
+    EXTERA("Extera"),
+    SHIFT("Shift"),
+    SHIFT_XPRESSIVE("shiftXpressive")
+}
+
+enum class NavigationStyle(val label: String) {
+    DEFAULT("default"),
+    SHIFT("shift")
 }
 
 enum class NowPlayingAccentMode(val label: String) {

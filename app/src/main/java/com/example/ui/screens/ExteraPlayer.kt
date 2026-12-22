@@ -10,17 +10,25 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,6 +61,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -141,6 +150,7 @@ internal fun ExteraNowPlayingContent(
     showFavoriteButton: Boolean,
     showSeekTimes: Boolean,
     showRemainingTime: Boolean,
+    showLyricsPreview: Boolean = true,
     lyricsTextScale: Float,
     controlScale: Float,
     buttonOrder: NowPlayingButtonOrder,
@@ -203,8 +213,8 @@ internal fun ExteraNowPlayingContent(
     }
     var holdText by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(mode, song.id) {
-        if (mode == ExteraPlayerMode.LYRICS) onPrepareLyrics()
+    LaunchedEffect(mode, showLyricsPreview, song.id) {
+        if (mode == ExteraPlayerMode.LYRICS || showLyricsPreview) onPrepareLyrics()
     }
 
     BackHandler(enabled = mode != ExteraPlayerMode.COVER || speedPopupVisible) {
@@ -394,11 +404,14 @@ internal fun ExteraNowPlayingContent(
                         val showLyricsLayer = mode == ExteraPlayerMode.LYRICS || (lyricsAlpha * smoothM) > 0.02f
                         if (showLyricsLayer) {
                             val effectiveAlpha = (lyricsAlpha * smoothM).coerceIn(0f, 1f)
+                            val layerScale = 0.94f + (0.06f * lyricsAlpha)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
                                         alpha = effectiveAlpha
+                                        scaleX = layerScale
+                                        scaleY = layerScale
                                         translationY = (1f - lyricsAlpha) * stageShiftPx
                                     }
                             ) {
@@ -420,11 +433,14 @@ internal fun ExteraNowPlayingContent(
                         val showQueueLayer = mode == ExteraPlayerMode.QUEUE || (queueAlpha * smoothM) > 0.02f
                         if (showQueueLayer) {
                             val effectiveAlpha = (queueAlpha * smoothM).coerceIn(0f, 1f)
+                            val layerScale = 0.94f + (0.06f * queueAlpha)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
                                         alpha = effectiveAlpha
+                                        scaleX = layerScale
+                                        scaleY = layerScale
                                         translationY = (1f - queueAlpha) * stageShiftPx
                                     }
                             ) {
@@ -583,6 +599,33 @@ internal fun ExteraNowPlayingContent(
                         )
                     }
                 }
+            }
+
+            // 3b. Inline Live Lyrics Preview Strip (smoothly reveals in Cover mode when enabled)
+            AnimatedVisibility(
+                visible = showLyricsPreview && !compactMode,
+                enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)) +
+                    expandVertically(ExpressiveMotion.snappySpatialSpec(reducedMotion)),
+                exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)) +
+                    shrinkVertically(ExpressiveMotion.snappySpatialSpec(reducedMotion))
+            ) {
+                ExteraLyricsPreviewStrip(
+                    song = song,
+                    lyricsState = lyricsState,
+                    positionMs = liveProgress.positionMs,
+                    lyricsOffsetMs = lyricsOffsetMs,
+                    isPlaying = playbackState.isPlaying,
+                    palette = palette,
+                    onClick = {
+                        echoXHaptics.perform(EchoXHapticAction.TAB_SWITCH)
+                        onPrepareLyrics()
+                        mode = ExteraPlayerMode.LYRICS
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(bottom = 8.dp)
+                )
             }
 
             // 4. Wavy Seek Bar & Time Labels
@@ -861,6 +904,190 @@ internal fun ExteraNowPlayingContent(
 private fun exteraLerp(start: Float, stop: Float, fraction: Float): Float =
     start + (stop - start) * fraction
 
+private enum class ExteraPreviewState { SYNCED, INTERLUDE, PLAIN, FETCHING, EMPTY }
+
+@Composable
+private fun ExteraLyricsPreviewStrip(
+    song: SongEntity,
+    lyricsState: LyricsUiState,
+    positionMs: Long,
+    lyricsOffsetMs: Long,
+    isPlaying: Boolean,
+    palette: ExteraPlayerPalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val reducedMotion = rememberReducedMotion()
+    val hasLyrics = hasMatchingLyricsForSong(
+        lyricsContent = lyricsState.lyricsContent,
+        queryTitle = lyricsState.queryTitle,
+        songTitle = song.title,
+        lyricsSongId = lyricsState.songId,
+        songId = song.id
+    )
+    val syncedLines = remember(hasLyrics, lyricsState.lyricsContent) {
+        if (hasLyrics) lyricsState.lyricsContent?.syncedLines.orEmpty() else emptyList()
+    }
+    val adjustedPos = (positionMs + lyricsOffsetMs).coerceAtLeast(0L)
+    val activeIdx = remember(syncedLines, adjustedPos) {
+        findActiveSyncedLineIndex(syncedLines, adjustedPos, lookaheadMs = 120L)
+    }
+    val smoothPosMs = rememberSmoothLyricPositionMs(
+        key = song.id,
+        positionMs = adjustedPos,
+        isPlaying = isPlaying,
+        enabled = syncedLines.isNotEmpty()
+    )
+
+    val currentLine = syncedLines.getOrNull(activeIdx)
+    val fallbackPlain = remember(hasLyrics, lyricsState.lyricsContent) {
+        if (hasLyrics && syncedLines.isEmpty()) {
+            lyricsState.lyricsContent?.plainLyrics
+                ?.lineSequence()
+                ?.firstOrNull { it.isNotBlank() }
+                ?.trim()
+        } else null
+    }
+    val previewState = when {
+        currentLine != null && !currentLine.isInterlude -> ExteraPreviewState.SYNCED
+        currentLine?.isInterlude == true -> ExteraPreviewState.INTERLUDE
+        fallbackPlain != null -> ExteraPreviewState.PLAIN
+        lyricsState.isFetching -> ExteraPreviewState.FETCHING
+        else -> ExteraPreviewState.EMPTY
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = palette.surfaceContainer.copy(alpha = 0.62f),
+        border = BorderStroke(1.dp, palette.divider.copy(alpha = 0.48f)),
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .testTag("extera_lyrics_preview")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.FormatQuote,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(18.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                AnimatedContent(
+                    targetState = previewState,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(snap()) togetherWith fadeOut(snap())
+                        } else {
+                            (fadeIn(tween(220, easing = SHIFT_LYRIC_EASING)) togetherWith
+                                fadeOut(tween(150)))
+                                .using(SizeTransform(clip = false))
+                        }
+                    },
+                    label = "exteraPreviewMode"
+                ) { modeState ->
+                    when (modeState) {
+                        ExteraPreviewState.SYNCED -> {
+                            AnimatedContent(
+                                targetState = song.id to activeIdx,
+                                transitionSpec = {
+                                    if (reducedMotion) {
+                                        fadeIn(snap()) togetherWith fadeOut(snap())
+                                    } else if (initialState.first != targetState.first) {
+                                        (fadeIn(tween(220, easing = SHIFT_LYRIC_EASING)) togetherWith
+                                            fadeOut(tween(150)))
+                                            .using(SizeTransform(clip = false))
+                                    } else {
+                                        val forward = targetState.second >= initialState.second
+                                        val enter = slideInVertically(
+                                            animationSpec = tween(280, easing = SHIFT_LYRIC_EASING)
+                                        ) { if (forward) it / 2 else -it / 2 } +
+                                            fadeIn(tween(200, delayMillis = 40, easing = SHIFT_LYRIC_EASING))
+                                        val exit = slideOutVertically(
+                                            animationSpec = tween(220, easing = SHIFT_LYRIC_EASING)
+                                        ) { if (forward) -it / 2 else it / 2 } +
+                                            fadeOut(tween(140))
+                                        (enter togetherWith exit).using(SizeTransform(clip = false))
+                                    }
+                                },
+                                label = "exteraPreviewLine"
+                            ) { (stateSongId, idx) ->
+                                val line = if (stateSongId == song.id) syncedLines.getOrNull(idx) else null
+                                if (line != null) {
+                                    ShiftSweptLyricLine(
+                                        line = line,
+                                        nextLineTimeMs = syncedLines.getOrNull(idx + 1)?.timeMs,
+                                        positionMsProvider = { smoothPosMs },
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp,
+                                            lineHeight = 19.sp
+                                        ),
+                                        color = palette.text,
+                                        dimAlpha = UNSUNG_ALPHA_STRIP,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                        ExteraPreviewState.INTERLUDE -> {
+                            ShiftGapDots(
+                                color = palette.accent.copy(alpha = 0.80f),
+                                isPlaying = isPlaying && !reducedMotion
+                            )
+                        }
+                        ExteraPreviewState.PLAIN -> {
+                            Text(
+                                text = fallbackPlain.orEmpty(),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp
+                                ),
+                                color = palette.text.copy(alpha = 0.86f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        ExteraPreviewState.FETCHING -> {
+                            Text(
+                                text = "Finding lyrics…",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = palette.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                        ExteraPreviewState.EMPTY -> {
+                            Text(
+                                text = "Tap for lyrics",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = palette.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = "Open full lyrics",
+                tint = palette.textSecondary.copy(alpha = 0.72f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun ExteraLyricsStage(
     song: SongEntity,
@@ -940,9 +1167,14 @@ private fun ExteraLyricsStage(
         }
     }
 
+    val reducedMotion = rememberReducedMotion()
     LaunchedEffect(activeIdx) {
         if (activeIdx >= 0 && System.currentTimeMillis() - lastManualScrollMs > 3_000L) {
-            listState.animateScrollToItem(index = activeIdx, scrollOffset = -96)
+            listState.smoothScrollToLyricIndex(
+                index = activeIdx,
+                reducedMotion = reducedMotion,
+                focusFraction = 0.30f
+            )
         }
     }
 
@@ -983,14 +1215,16 @@ private fun ExteraLyricsStage(
             if (syncedLines.isNotEmpty()) {
                 itemsIndexed(syncedLines) { idx, line ->
                     val isActive = idx == activeIdx
+                    val distance = if (activeIdx >= 0) kotlin.math.abs(idx - activeIdx) else 0
+                    val targetAlpha = if (activeIdx < 0) 0.72f else LINE_FALLOFF_ALPHA_PHONE.getOrElse(distance) { 0.28f }
                     val lineAlpha by animateFloatAsState(
-                        targetValue = if (isActive) 1f else 0.30f,
-                        animationSpec = ExpressiveMotion.snappyTween(220),
+                        targetValue = targetAlpha,
+                        animationSpec = tween(if (reducedMotion) 0 else 300, easing = SHIFT_LYRIC_EASING),
                         label = "extLyricAlpha"
                     )
                     val lineScale by animateFloatAsState(
-                        targetValue = if (isActive) 1f else 0.95f,
-                        animationSpec = ExpressiveMotion.snappyTween(220),
+                        targetValue = if (isActive) 1.02f else 0.96f,
+                        animationSpec = if (reducedMotion) snap() else spring(dampingRatio = 0.78f, stiffness = 340f),
                         label = "extLyricScale"
                     )
                     val romanized = remember(line.text, romanizationEnabled) {
@@ -999,6 +1233,7 @@ private fun ExteraLyricsStage(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .animateItem()
                             .graphicsLayer {
                                 alpha = lineAlpha
                                 scaleX = lineScale

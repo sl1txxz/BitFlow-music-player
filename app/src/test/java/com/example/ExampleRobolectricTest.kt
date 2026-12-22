@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,6 +31,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -93,6 +97,7 @@ import dev.chrisbanes.haze.hazeSource
 import com.example.ui.screens.MiuixAccordNowPlayingOverlay
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.NowPlayingSeekSection
+import com.example.ui.screens.PosterLyricsPreview
 import com.example.ui.screens.SearchScreen
 import com.example.ui.screens.findActiveSyncedLineIndex
 import com.example.ui.screens.formatRemainingDuration
@@ -111,7 +116,9 @@ import com.example.ui.theme.GoogleSansRoundedFontFamily
 import com.example.ui.theme.GoogleSansRoundedThinFontFamily
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalPlaybackProgress
+import com.example.ui.screens.ShiftExpressiveMiniPlayerBar
 import com.example.ui.theme.MiniPlayerStyle
+import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
@@ -4306,6 +4313,256 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         val restoredWidth = composeRule.onNodeWithTag("extera_cover_artwork").fetchSemanticsNode().boundsInRoot.width
         assertEquals(fullCoverWidth, restoredWidth, 2f)
+    }
+
+    @Test
+    fun `shiftXpressive mini player and NavigationStyle round-trip via backup and update from settings sheet`() {
+        assertEquals(4, MiniPlayerStyle.entries.size)
+        assertEquals("shiftXpressive", MiniPlayerStyle.SHIFT_XPRESSIVE.label)
+        assertEquals(NavigationStyle.DEFAULT, UserPreferences().navigationStyle)
+        assertEquals(NavigationStyle.DEFAULT, MusicLibraryUiState().navigationStyle)
+        assertEquals("default", NavigationStyle.DEFAULT.label)
+        assertEquals("shift", NavigationStyle.SHIFT.label)
+
+        val encoded = SettingsBackupCodec.exportToJson(
+            UserPreferences(
+                miniPlayerStyle = MiniPlayerStyle.SHIFT_XPRESSIVE,
+                navigationStyle = NavigationStyle.SHIFT
+            )
+        )
+        val decoded = SettingsBackupCodec.importFromJson(encoded).getOrThrow()
+        assertEquals(MiniPlayerStyle.SHIFT_XPRESSIVE, decoded.miniPlayerStyle)
+        assertEquals(NavigationStyle.SHIFT, decoded.navigationStyle)
+
+        var selectedMini = MiniPlayerStyle.EXPRESSIVE
+        var selectedNav = NavigationStyle.DEFAULT
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        miniPlayerStyle = selectedMini,
+                        navigationStyle = selectedNav
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onMiniPlayerStyleChange = { selectedMini = it },
+                    onNavigationStyleChange = { selectedNav = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_mini_player_style_shift_xpressive").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_navigation_style_shift").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(MiniPlayerStyle.SHIFT_XPRESSIVE, selectedMini)
+        assertEquals(NavigationStyle.SHIFT, selectedNav)
+    }
+
+    @Test
+    fun `ShiftExpressiveMiniPlayerBar dispatches play favorite queue and expand actions`() {
+        val song = sampleSong(id = 801L, title = "Emerald Pulse", artist = "Shift Crew", album = "Night")
+        var expanded = false
+        var playToggled = false
+        var favToggled = false
+        var queueOpened = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                ShiftExpressiveMiniPlayerBar(
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = true,
+                        positionMs = 45_000L,
+                        durationMs = 180_000L
+                    ),
+                    isFavorite = false,
+                    queueOpen = false,
+                    onExpand = { expanded = true },
+                    onTogglePlayPause = { playToggled = true },
+                    onSkipNext = {},
+                    onToggleFavorite = { favToggled = true },
+                    onOpenQueue = { queueOpened = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shift_xpressive_mini_player_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("mini_player_play_pause").performClick()
+        composeRule.onNodeWithTag("mini_player_favorite").performClick()
+        composeRule.onNodeWithTag("mini_player_queue").performClick()
+        composeRule.onNodeWithTag("mini_player_bar").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(playToggled)
+        assertTrue(favToggled)
+        assertTrue(queueOpened)
+        assertTrue(expanded)
+    }
+
+    @Test
+    fun `SonoraBottomNavigationBar SHIFT style switches between pill tabs and detached Search`() {
+        var currentRoute by mutableStateOf(SonoraRoutes.ROUTE_HOME)
+        composeRule.setContent {
+            SonoraTheme {
+                SonoraBottomNavigationBar(
+                    currentRoute = currentRoute,
+                    onNavigate = { currentRoute = it },
+                    visible = true,
+                    navigationStyle = NavigationStyle.SHIFT
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("floating_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_home").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_library").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_search").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("nav_search").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SonoraRoutes.ROUTE_SEARCH, currentRoute)
+
+        composeRule.onNodeWithTag("nav_library").performClick()
+        composeRule.waitForIdle()
+        assertEquals(SonoraRoutes.ROUTE_LIBRARY, currentRoute)
+    }
+
+    @Test
+    fun `PosterLyricsPreview transitions smoothly across synced lyric lines`() {
+        val song = sampleSong(id = 810L, title = "Velvet Horizon", artist = "Shift Crew", album = "Poster")
+        val synced = listOf(
+            SyncedLyricLine(timeMs = 1_000L, text = "First midnight glow"),
+            SyncedLyricLine(timeMs = 4_000L, text = "Second velvet beat"),
+            SyncedLyricLine(timeMs = 7_000L, text = "Third silver chord"),
+            SyncedLyricLine(timeMs = 10_000L, text = "Fourth dawn horizon")
+        )
+        val lyricsState = LyricsUiState(
+            songId = song.id,
+            queryTitle = song.title,
+            lyricsContent = LyricsContent(
+                trackKey = "poster::velvet",
+                title = song.title,
+                artist = song.artist,
+                plainLyrics = synced.joinToString("\n") { it.text },
+                syncedLines = synced,
+                sourceName = "LRCLIB"
+            )
+        )
+        var posMs by mutableLongStateOf(1_200L)
+        var openedFullLyrics = false
+
+        composeRule.setContent {
+            SonoraTheme {
+                Box(modifier = Modifier.fillMaxWidth().height(160.dp)) {
+                    PosterLyricsPreview(
+                        song = song,
+                        lyricsState = lyricsState,
+                        positionMs = posMs,
+                        lyricsOffsetMs = 0L,
+                        isPlaying = false,
+                        accentColor = Color.White,
+                        onClick = { openedFullLyrics = true },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("poster_lyrics_preview").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("First midnight glow").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Second velvet beat").fetchSemanticsNodes().isNotEmpty())
+
+        posMs = 7_200L
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithText("Third silver chord").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Fourth dawn horizon").fetchSemanticsNodes().isNotEmpty())
+
+        composeRule.onNodeWithTag("poster_lyrics_preview").performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedFullLyrics)
+    }
+
+    @Test
+    fun `Extera player displays live lyrics preview when enabled, hides when disabled, and opens lyrics stage on tap`() {
+        val song = sampleSong(id = 811L, title = "Quartz Skyline", artist = "Extera Band", album = "Prism")
+        val synced = listOf(
+            SyncedLyricLine(timeMs = 1_000L, text = "Walking through the prism"),
+            SyncedLyricLine(timeMs = 5_000L, text = "Echoes in the skyline")
+        )
+        val lyricsState = LyricsUiState(
+            songId = song.id,
+            queryTitle = song.title,
+            lyricsContent = LyricsContent(
+                trackKey = "extera::quartz",
+                title = song.title,
+                artist = song.artist,
+                plainLyrics = synced.joinToString("\n") { it.text },
+                syncedLines = synced,
+                sourceName = "LRCLIB"
+            )
+        )
+        var showPreview by mutableStateOf(true)
+
+        composeRule.setContent {
+            SonoraTheme {
+                NowPlayingOverlay(
+                    isExpanded = true,
+                    playbackState = PlaybackUiState(
+                        currentSong = song,
+                        queue = listOf(song),
+                        currentIndex = 0,
+                        isPlaying = false,
+                        positionMs = 1_500L,
+                        durationMs = 180_000L
+                    ),
+                    favoriteSong = false,
+                    lyricsState = lyricsState,
+                    nowPlayingLook = NowPlayingLook.EXTERA,
+                    showLyricsPreview = showPreview,
+                    onCollapse = {},
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeekTo = {},
+                    onToggleShuffle = {},
+                    onCycleRepeat = {},
+                    onToggleFavorite = {},
+                    onSpeedChange = {},
+                    onPitchChange = {},
+                    onResetAudioParams = {},
+                    onSelectQueueIndex = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("extera_lyrics_preview").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Walking through the prism").fetchSemanticsNodes().isNotEmpty())
+
+        showPreview = false
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodesWithTag("extera_lyrics_preview").fetchSemanticsNodes().size)
+
+        showPreview = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extera_lyrics_preview").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("extera_lyrics_stage").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodesWithTag("extera_lyrics_preview").fetchSemanticsNodes().size)
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
@@ -669,6 +670,11 @@ fun NowPlayingOverlay(
 
     val context = LocalContext.current
     var showQueueSheet by remember { mutableStateOf(false) }
+    val queueBackdropScale by animateFloatAsState(
+        targetValue = if (showQueueSheet) 0.90f else 1f,
+        animationSpec = if (reducedMotion) snap() else ExpressiveMotion.sheetRiseSpring(reducedMotion = false),
+        label = "queueBackdropScale"
+    )
     var audioMenuExpanded by remember { mutableStateOf(false) }
     var showCustomizeSheet by remember { mutableStateOf(false) }
     var customizeDraft by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
@@ -1187,8 +1193,8 @@ fun NowPlayingOverlay(
             )
             .graphicsLayer {
                 translationY = dismissDragY.value
-                scaleX = swipeScale
-                scaleY = swipeScale
+                scaleX = swipeScale * queueBackdropScale
+                scaleY = swipeScale * queueBackdropScale
                 alpha = swipeAlpha
             }
             .clip(RoundedCornerShape(swipeCorner))
@@ -1265,30 +1271,30 @@ fun NowPlayingOverlay(
                         animationSpec = ExpressiveMotion.sheetRiseSpring(reducedMotion = false),
                         initialOffsetY = { fullHeight -> fullHeight / 5 }
                     ) + scaleIn(
-                        initialScale = 0.89f,
+                        initialScale = 0.92f,
                         animationSpec = ExpressiveMotion.sheetRiseSpring(reducedMotion = false)
                     ) + fadeIn(
                         animationSpec = ExpressiveMotion.snappyTween(230, reducedMotion = false)
                     )) togetherWith (
                         scaleOut(
-                            targetScale = 0.90f,
-                            animationSpec = ExpressiveMotion.snappyTween(190, reducedMotion = false)
+                            targetScale = 0.84f,
+                            animationSpec = ExpressiveMotion.snappyTween(240, reducedMotion = false)
                         ) + fadeOut(
-                            animationSpec = ExpressiveMotion.snappyTween(160, reducedMotion = false)
+                            animationSpec = ExpressiveMotion.snappyTween(180, reducedMotion = false)
                         )
                     )
                 } else {
                     (scaleIn(
-                        initialScale = 0.91f,
+                        initialScale = 0.84f,
                         animationSpec = ExpressiveMotion.sheetRiseSpring(reducedMotion = false)
                     ) + fadeIn(
-                        animationSpec = ExpressiveMotion.snappyTween(210, reducedMotion = false)
+                        animationSpec = ExpressiveMotion.snappyTween(230, reducedMotion = false)
                     )) togetherWith (
                         slideOutVertically(
                             animationSpec = ExpressiveMotion.sheetCloseTween(220, reducedMotion = false),
                             targetOffsetY = { fullHeight -> fullHeight / 6 }
                         ) + scaleOut(
-                            targetScale = 0.91f,
+                            targetScale = 0.93f,
                             animationSpec = ExpressiveMotion.sheetCloseTween(220, reducedMotion = false)
                         ) + fadeOut(
                             animationSpec = ExpressiveMotion.sheetCloseTween(170, reducedMotion = false)
@@ -1797,6 +1803,7 @@ fun NowPlayingOverlay(
                         showFavoriteButton = liveDraft.showFavoriteButton,
                         showSeekTimes = liveDraft.showSeekTimes,
                         showRemainingTime = liveDraft.showRemainingTime,
+                        showLyricsPreview = liveDraft.showLyricsPreview,
                         lyricsTextScale = liveDraft.lyricsTextScale,
                         controlScale = liveDraft.controlScale,
                         buttonOrder = liveDraft.buttonOrder,
@@ -3657,9 +3664,15 @@ fun NowPlayingOverlay(
                 ) {
                     itemsIndexed(playbackState.queue, key = { idx, s -> "${s.id}_$idx" }) { index, item ->
                         val active = index == playbackState.currentIndex
+                        val artZoom by animateFloatAsState(
+                            targetValue = if (active) 1.06f else 1f,
+                            animationSpec = if (reducedMotion) snap() else ExpressiveMotion.tactileSpring(reducedMotion = false),
+                            label = "queueItemArtZoom"
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .animateItem()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
                                     if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -3677,7 +3690,12 @@ fun NowPlayingOverlay(
                                 contentDescription = item.title,
                                 shape = RoundedCornerShape(8.dp),
                                 iconSize = 20.dp,
-                                modifier = Modifier.size(42.dp)
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .graphicsLayer {
+                                        scaleX = artZoom
+                                        scaleY = artZoom
+                                    }
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
