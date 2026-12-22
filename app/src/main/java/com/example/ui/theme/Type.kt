@@ -35,6 +35,15 @@ val GoogleSansRoundedWideFontFamily: FontFamily = FontFamily(
     Font(R.font.google_sans_rounded_medium, FontWeight.Medium)
 )
 
+val GoogleSansFlexFontFamily: FontFamily = FontFamily(
+    Font(R.font.google_sans_flex, FontWeight.Normal),
+    Font(R.font.google_sans_rounded_light, FontWeight.Light),
+    Font(R.font.google_sans_rounded_medium, FontWeight.Medium),
+    Font(R.font.google_sans_rounded_bold, FontWeight.SemiBold),
+    Font(R.font.google_sans_rounded_bold, FontWeight.Bold),
+    Font(R.font.google_sans_rounded_bold, FontWeight.ExtraBold)
+)
+
 val PlayfairDisplayFontFamily: FontFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.Normal),
     Font(R.font.playfair_display, FontWeight.Medium),

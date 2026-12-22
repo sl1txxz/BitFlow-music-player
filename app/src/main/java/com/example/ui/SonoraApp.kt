@@ -342,6 +342,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
         uri?.let { viewModel.setCustomHeaderGif(it) }
     }
 
+    val pickHomeAvatarLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        uri?.let { viewModel.setHomeUserAvatar(it) }
+    }
+
+    val pickHomeBannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        uri?.let { viewModel.setHomeCustomBanner(it) }
+    }
+
     var pendingMediaStoreDeleteIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     val deleteRequestLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -394,6 +406,20 @@ fun SonoraApp(viewModel: MusicViewModel) {
         {
             pickHeaderGifLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.SingleMimeType("image/gif"))
+            )
+        }
+    }
+    val launchHomeAvatarPicker = remember(pickHomeAvatarLauncher) {
+        {
+            pickHomeAvatarLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
+    val launchHomeBannerPicker = remember(pickHomeBannerLauncher) {
+        {
+            pickHomeBannerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
         }
     }
@@ -833,7 +859,26 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onAddToPlaylist = { songToAddToPlaylist = it },
-                                    onEditTrackInfo = { songToEditMetadata = it }
+                                    onEditTrackInfo = { songToEditMetadata = it },
+                                    onSaveHomeUserName = viewModel::setHomeUserName,
+                                    onPickHomeAvatar = launchHomeAvatarPicker,
+                                    onClearHomeAvatar = viewModel::clearHomeUserAvatar,
+                                    onPickHomeBanner = launchHomeBannerPicker,
+                                    onClearHomeBanner = viewModel::clearHomeCustomBanner,
+                                    onHomeBannerBlurChange = viewModel::setHomeBannerBlur,
+                                    onHomeBannerBlurRadiusChange = viewModel::setHomeBannerBlurRadius,
+                                    onHomeBannerDimChange = viewModel::setHomeBannerDim,
+                                    onAlbumClick = { album ->
+                                        navController.navigate(SonoraRoutes.albumDetail(album.albumKey))
+                                    },
+                                    onArtistClick = { artist ->
+                                        navController.navigate(SonoraRoutes.artistDetail(artist.artistName))
+                                    },
+                                    onPlayQueue = { songs ->
+                                        if (songs.isNotEmpty()) {
+                                            viewModel.playAll(songs)
+                                        }
+                                    }
                                 )
                             }
 
@@ -972,6 +1017,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     SmartCollectionType.FAVORITES -> uiState.favoriteSongs
                                     SmartCollectionType.RECENTLY_ADDED -> uiState.recentSongs
                                     SmartCollectionType.MOST_PLAYED -> uiState.mostPlayedSongs
+                                    SmartCollectionType.HISTORY -> uiState.historySongs
                                 }
                                 CollectionSongsDetailScreen(
                                     title = type.title,
@@ -1633,6 +1679,15 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onNowPlayingLookChange = viewModel::setNowPlayingLook,
                     onMiniPlayerStyleChange = viewModel::setMiniPlayerStyle,
                     onNavigationStyleChange = viewModel::setNavigationStyle,
+                    onHomeStyleChange = viewModel::setHomeStyle,
+                    onSaveHomeUserName = viewModel::setHomeUserName,
+                    onPickHomeAvatar = launchHomeAvatarPicker,
+                    onClearHomeAvatar = viewModel::clearHomeUserAvatar,
+                    onPickHomeBanner = launchHomeBannerPicker,
+                    onClearHomeBanner = viewModel::clearHomeCustomBanner,
+                    onHomeBannerBlurChange = viewModel::setHomeBannerBlur,
+                    onHomeBannerBlurRadiusChange = viewModel::setHomeBannerBlurRadius,
+                    onHomeBannerDimChange = viewModel::setHomeBannerDim,
                     onAlbumArtScaleChange = viewModel::setAlbumArtScale,
                     onControlsPlacementChange = viewModel::setControlsPlacement,
                     onControlsAlignmentChange = viewModel::setControlsAlignment,

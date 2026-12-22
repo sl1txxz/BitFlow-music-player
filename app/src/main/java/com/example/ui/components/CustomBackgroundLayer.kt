@@ -112,6 +112,54 @@ suspend fun clearPersistedCustomHeaderGif(context: Context) = withContext(Dispat
     }
 }
 
+suspend fun persistHomeUserAvatar(context: Context, sourceUri: Uri): String? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val targetDir = File(context.filesDir, "home_avatars").apply { mkdirs() }
+            targetDir.listFiles()?.forEach { it.delete() }
+            val stamp = System.currentTimeMillis()
+            val outFile = File(targetDir, "avatar_$stamp.img")
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 16 * 1024)
+                    output.flush()
+                }
+            } ?: return@withContext null
+            Uri.fromFile(outFile).toString()
+        }.getOrNull()
+    }
+
+suspend fun clearPersistedHomeUserAvatar(context: Context) = withContext(Dispatchers.IO) {
+    runCatching {
+        val targetDir = File(context.filesDir, "home_avatars")
+        targetDir.listFiles()?.forEach { it.delete() }
+    }
+}
+
+suspend fun persistHomeCustomBanner(context: Context, sourceUri: Uri): String? =
+    withContext(Dispatchers.IO) {
+        runCatching {
+            val targetDir = File(context.filesDir, "home_banners").apply { mkdirs() }
+            targetDir.listFiles()?.forEach { it.delete() }
+            val stamp = System.currentTimeMillis()
+            val outFile = File(targetDir, "banner_$stamp.img")
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output, bufferSize = 16 * 1024)
+                    output.flush()
+                }
+            } ?: return@withContext null
+            Uri.fromFile(outFile).toString()
+        }.getOrNull()
+    }
+
+suspend fun clearPersistedHomeCustomBanner(context: Context) = withContext(Dispatchers.IO) {
+    runCatching {
+        val targetDir = File(context.filesDir, "home_banners")
+        targetDir.listFiles()?.forEach { it.delete() }
+    }
+}
+
 /**
  * Renders the user's custom photo full-bleed behind app content.
  * Uses GPU Modifier.blur on Android 12+ (API 31+) and a fast downsampled box-blur fallback
@@ -211,6 +259,33 @@ private suspend fun loadFallbackBlurredBitmap(
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             BitmapFactory.decodeStream(stream, null, opts)
+        } ?: return@withContext null
+
+        val radius = (radiusDp / 3f).toInt().coerceIn(2, 10)
+        val blurred = fastBoxBlur(raw, radius = radius, iterations = 2)
+        if (blurred !== raw) raw.recycle()
+        blurred.asImageBitmap()
+    }.getOrNull()
+}
+
+suspend fun loadFallbackBlurredBannerBitmap(
+    context: Context,
+    uriString: String?,
+    defaultDrawableResId: Int,
+    radiusDp: Float
+): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = 4
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val raw = if (!uriString.isNullOrBlank()) {
+            val uri = Uri.parse(uriString)
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
+        } else {
+            BitmapFactory.decodeResource(context.resources, defaultDrawableResId, opts)
         } ?: return@withContext null
 
         val radius = (radiusDp / 3f).toInt().coerceIn(2, 10)

@@ -117,6 +117,8 @@ import com.example.ui.theme.GoogleSansRoundedThinFontFamily
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.LocalPlaybackProgress
 import com.example.ui.screens.ShiftExpressiveMiniPlayerBar
+import com.example.ui.screens.SmartCollectionType
+import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
@@ -251,6 +253,7 @@ class ExampleRobolectricTest {
             SonoraTheme {
                 HomeScreen(
                     uiState = MusicLibraryUiState(
+                        homeStyle = HomeStyle.ECHO_X,
                         songs = listOf(sample),
                         allSongs = listOf(sample),
                         allSongsCount = 1,
@@ -312,6 +315,7 @@ class ExampleRobolectricTest {
             SonoraTheme {
                 HomeScreen(
                     uiState = MusicLibraryUiState(
+                        homeStyle = HomeStyle.ECHO_X,
                         isSyncing = true,
                         hasAudioPermission = true
                     ),
@@ -1354,6 +1358,7 @@ class ExampleRobolectricTest {
             SonoraTheme {
                 HomeScreen(
                     uiState = MusicLibraryUiState(
+                        homeStyle = HomeStyle.ECHO_X,
                         songs = listOf(song1, song2, song3),
                         allSongs = listOf(song1, song2, song3),
                         allSongsCount = 3,
@@ -1417,6 +1422,7 @@ class ExampleRobolectricTest {
             SonoraTheme {
                 HomeScreen(
                     uiState = MusicLibraryUiState(
+                        homeStyle = HomeStyle.ECHO_X,
                         songs = listOf(sample),
                         allSongs = listOf(sample),
                         allSongsCount = 1,
@@ -4564,7 +4570,199 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("extera_lyrics_stage").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodesWithTag("extera_lyrics_preview").fetchSemanticsNodes().size)
     }
+
+    @Test
+    fun `home style defaults to default, labels are default and echoX, and backup codec round-trips home profile`() {
+        assertEquals(HomeStyle.DEFAULT, UserPreferences().homeStyle)
+        assertEquals(HomeStyle.DEFAULT, MusicLibraryUiState().homeStyle)
+        assertEquals("default", HomeStyle.DEFAULT.label)
+        assertEquals("echoX", HomeStyle.ECHO_X.label)
+
+        assertFalse(UserPreferences().homeBannerBlur)
+        assertEquals(18f, UserPreferences().homeBannerBlurRadius, 0.01f)
+        assertEquals(0.0f, UserPreferences().homeBannerDim, 0.01f)
+
+        val original = UserPreferences(
+            homeStyle = HomeStyle.ECHO_X,
+            homeUserName = "Alex",
+            homeBannerBlur = true,
+            homeBannerBlurRadius = 26f,
+            homeBannerDim = 0.45f
+        )
+        val encoded = SettingsBackupCodec.exportToJson(original)
+        val restored = SettingsBackupCodec.importFromJson(encoded).getOrThrow()
+        assertEquals(HomeStyle.ECHO_X, restored.homeStyle)
+        assertEquals("Alex", restored.homeUserName)
+        assertTrue(restored.homeBannerBlur)
+        assertEquals(26f, restored.homeBannerBlurRadius, 0.01f)
+        assertEquals(0.45f, restored.homeBannerDim, 0.01f)
+    }
+
+    @Test
+    fun `default home screen displays EchoX top bar, mascot beside settings, scenic banner, quick pills, and suggestions`() {
+        val sampleSongs = (1L..8L).map { idx ->
+            sampleSong(id = idx, title = "Track $idx", artist = "Artist $idx", album = "Album $idx")
+        }
+        var openedCollection: SmartCollectionType? = null
+        var shuffledAll = false
+        var playedMixCount = 0
+
+        composeRule.setContent {
+            SonoraTheme {
+                HomeScreen(
+                    uiState = MusicLibraryUiState(
+                        homeStyle = HomeStyle.DEFAULT,
+                        homeUserName = "Sam",
+                        songs = sampleSongs,
+                        allSongs = sampleSongs,
+                        allSongsCount = sampleSongs.size,
+                        recentSongs = sampleSongs,
+                        historySongs = sampleSongs.take(2),
+                        favoriteSongs = sampleSongs.take(3),
+                        mostPlayedSongs = sampleSongs.take(4),
+                        hasAudioPermission = true
+                    ),
+                    playbackState = PlaybackUiState(),
+                    bottomContentPadding = 0.dp,
+                    onSearchQueryChange = {},
+                    onSyncClick = {},
+                    onRequestPermissionClick = {},
+                    onImportFilesClick = {},
+                    onImportFolderClick = {},
+                    onOpenSettings = {},
+                    onShuffleAll = { shuffledAll = true },
+                    onOpenSmartCollection = { openedCollection = it },
+                    onSongClick = { _, _ -> },
+                    onPlayNext = {},
+                    onAddToQueue = {},
+                    onToggleFavorite = {},
+                    onAddToPlaylist = {},
+                    onEditTrackInfo = {},
+                    onPlayQueue = { playedMixCount = it.size }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("retro_home_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_header_gif").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_settings_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("default_home_banner_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("default_home_welcome_name", useUnmergedTree = true).assertTextEquals("Sam")
+        val gifBounds = composeRule.onNodeWithTag("home_header_gif").fetchSemanticsNode().boundsInRoot
+        val settingsBounds = composeRule.onNodeWithTag("home_settings_button").fetchSemanticsNode().boundsInRoot
+        assertTrue("Mascot GIF should sit beside Settings button", gifBounds.right <= settingsBounds.left + 4f)
+
+        composeRule.onNodeWithTag("default_home_search_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_sync_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_add_button").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("default_home_search_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_search_input").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("home_screen").performScrollToKey("retro_home_quick_pills")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_history_card").performClick()
+        assertEquals(SmartCollectionType.HISTORY, openedCollection)
+
+        composeRule.onNodeWithTag("home_shuffle_card").performClick()
+        assertTrue(shuffledAll)
+
+        composeRule.onNodeWithTag("home_screen").performScrollToKey("retro_home_suggestions")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("default_home_suggestions").assertIsDisplayed()
+        composeRule.onNodeWithTag("default_home_new_music_mix").performClick()
+        assertEquals(8, playedMixCount)
+    }
+
+    @Test
+    fun `settings sheet switches between default and echoX home styles`() {
+        var selectedHomeStyle by mutableStateOf(HomeStyle.DEFAULT)
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(homeStyle = selectedHomeStyle),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onHomeStyleChange = { selectedHomeStyle = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_home_style_echo_x").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(HomeStyle.ECHO_X, selectedHomeStyle)
+
+        composeRule.onNodeWithTag("settings_home_style_default").performClick()
+        composeRule.waitForIdle()
+        assertEquals(HomeStyle.DEFAULT, selectedHomeStyle)
+    }
+
+    @Test
+    fun `home banner supports blur and dim controls in settings sheet and banner editor dialog`() {
+        var bannerBlur by mutableStateOf(false)
+        var bannerBlurRadius by mutableStateOf(18f)
+        var bannerDim by mutableStateOf(0.0f)
+
+        composeRule.setContent {
+            SonoraTheme {
+                EchoXSettingsSheet(
+                    uiState = MusicLibraryUiState(
+                        homeStyle = HomeStyle.DEFAULT,
+                        homeUserName = "Sam",
+                        homeBannerBlur = bannerBlur,
+                        homeBannerBlurRadius = bannerBlurRadius,
+                        homeBannerDim = bannerDim
+                    ),
+                    cachedLyricsCount = 0,
+                    onDismiss = {},
+                    onSyncMusic = {},
+                    onRequestPermission = {},
+                    onImportFiles = {},
+                    onImportFolder = {},
+                    onThemeModeChange = {},
+                    onDynamicColorChange = {},
+                    onHomeBannerBlurChange = { bannerBlur = it },
+                    onHomeBannerBlurRadiusChange = { bannerBlurRadius = it },
+                    onHomeBannerDimChange = { bannerDim = it },
+                    onSelectPreferredLyricsSource = {},
+                    onToggleAutoFetchLyrics = {},
+                    onClearLyricsCache = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_home_banner_blur_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(bannerBlur)
+
+        composeRule.onNodeWithTag("settings_home_banner_blur_radius_slider").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_home_banner_dim_slider").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_home_banner_sharp_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(bannerBlur)
+
+        composeRule.onNodeWithTag("settings_edit_home_profile_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dialog_home_banner_blur_switch").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("dialog_home_banner_dim_slider").performScrollTo().assertIsDisplayed()
+    }
 }
+
 
 
 

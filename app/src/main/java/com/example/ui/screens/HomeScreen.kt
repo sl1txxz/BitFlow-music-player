@@ -97,6 +97,8 @@ import coil.request.ImageRequest
 import coil.request.repeatCount
 import com.example.R
 import com.example.data.local.SongEntity
+import com.example.data.model.AlbumGroup
+import com.example.data.model.ArtistGroup
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
@@ -108,6 +110,7 @@ import com.example.ui.components.SongListItem
 import com.example.ui.components.SongSelectionBar
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansRoundedWideFontFamily
+import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.LocalIsMiuixUi
 import com.example.ui.theme.MiSansFontFamily
@@ -148,11 +151,24 @@ fun HomeScreen(
     onAddToQueue: (SongEntity) -> Unit,
     onToggleFavorite: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
-    onEditTrackInfo: (SongEntity) -> Unit
+    onEditTrackInfo: (SongEntity) -> Unit,
+    onSaveHomeUserName: (String) -> Unit = {},
+    onPickHomeAvatar: () -> Unit = {},
+    onClearHomeAvatar: () -> Unit = {},
+    onPickHomeBanner: () -> Unit = {},
+    onClearHomeBanner: () -> Unit = {},
+    onHomeBannerBlurChange: (Boolean) -> Unit = {},
+    onHomeBannerBlurRadiusChange: (Float) -> Unit = {},
+    onHomeBannerDimChange: (Float) -> Unit = {},
+    onAlbumClick: (AlbumGroup) -> Unit = {},
+    onArtistClick: (ArtistGroup) -> Unit = {},
+    onPlayQueue: (List<SongEntity>) -> Unit = { list -> list.firstOrNull()?.let { onSongClick(it, list) } }
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
     val reducedMotion = rememberReducedMotion()
     var addMenuExpanded by remember { mutableStateOf(false) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var showProfileEditDialog by rememberSaveable { mutableStateOf(false) }
     var entranceReady by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         entranceReady = true
@@ -215,8 +231,41 @@ fun HomeScreen(
                     top = 10.dp,
                     bottom = bottomContentPadding + 16.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(if (uiState.homeStyle == HomeStyle.DEFAULT) 14.dp else 10.dp)
             ) {
+                if (uiState.homeStyle == HomeStyle.DEFAULT) {
+                    retroDefaultHomeItems(
+                        uiState = uiState,
+                        playbackState = playbackState,
+                        isSelectionActive = isSelectionActive,
+                        reducedMotion = reducedMotion,
+                        searchExpanded = searchExpanded,
+                        onToggleSearch = {
+                            if (searchExpanded && uiState.searchQuery.isNotBlank()) {
+                                onSearchQueryChange("")
+                            }
+                            searchExpanded = !searchExpanded
+                        },
+                        onSearchQueryChange = onSearchQueryChange,
+                        onSyncClick = onSyncClick,
+                        onRequestPermissionClick = onRequestPermissionClick,
+                        onImportFilesClick = onImportFilesClick,
+                        onImportFolderClick = onImportFolderClick,
+                        onOpenSettings = onOpenSettings,
+                        onOpenProfileEditor = { showProfileEditDialog = true },
+                        onShuffleAll = onShuffleAll,
+                        onOpenSmartCollection = onOpenSmartCollection,
+                        onSongClick = onSongClick,
+                        onPlayQueue = onPlayQueue,
+                        onAlbumClick = onAlbumClick,
+                        onArtistClick = onArtistClick,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onToggleFavorite = onToggleFavorite,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onEditTrackInfo = onEditTrackInfo
+                    )
+                } else {
                 if (!isSelectionActive) {
                 item(key = "home_header") {
                 val greeting = remember {
@@ -841,8 +890,29 @@ fun HomeScreen(
                 }
             }
         }
+        }
     }
     }
+    }
+
+    if (showProfileEditDialog) {
+        HomeProfileEditDialog(
+            currentName = uiState.homeUserName,
+            currentAvatarUri = uiState.homeUserAvatarUri,
+            currentBannerUri = uiState.homeCustomBannerUri,
+            bannerBlur = uiState.homeBannerBlur,
+            bannerBlurRadius = uiState.homeBannerBlurRadius,
+            bannerDim = uiState.homeBannerDim,
+            onSaveName = onSaveHomeUserName,
+            onPickAvatar = onPickHomeAvatar,
+            onClearAvatar = onClearHomeAvatar,
+            onPickBanner = onPickHomeBanner,
+            onClearBanner = onClearHomeBanner,
+            onBannerBlurChange = onHomeBannerBlurChange,
+            onBannerBlurRadiusChange = onHomeBannerBlurRadiusChange,
+            onBannerDimChange = onHomeBannerDimChange,
+            onDismiss = { showProfileEditDialog = false }
+        )
     }
 }
 

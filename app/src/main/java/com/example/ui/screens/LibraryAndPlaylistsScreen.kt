@@ -139,6 +139,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.LocalIsMiuixUi
@@ -155,7 +156,8 @@ import kotlin.math.roundToInt
 enum class SmartCollectionType(val title: String) {
     FAVORITES("Favorites"),
     RECENTLY_ADDED("Recently Added"),
-    MOST_PLAYED("Most Played")
+    MOST_PLAYED("Most Played"),
+    HISTORY("History")
 }
 
 private enum class LibraryTab(val label: String) {
@@ -829,6 +831,15 @@ fun EchoXSettingsSheet(
     onNowPlayingLookChange: (NowPlayingLook) -> Unit = {},
     onMiniPlayerStyleChange: (MiniPlayerStyle) -> Unit = {},
     onNavigationStyleChange: (NavigationStyle) -> Unit = {},
+    onHomeStyleChange: (HomeStyle) -> Unit = {},
+    onSaveHomeUserName: (String) -> Unit = {},
+    onPickHomeAvatar: () -> Unit = {},
+    onClearHomeAvatar: () -> Unit = {},
+    onPickHomeBanner: () -> Unit = {},
+    onClearHomeBanner: () -> Unit = {},
+    onHomeBannerBlurChange: (Boolean) -> Unit = {},
+    onHomeBannerBlurRadiusChange: (Float) -> Unit = {},
+    onHomeBannerDimChange: (Float) -> Unit = {},
     onAlbumArtScaleChange: (Float) -> Unit = {},
     onControlsPlacementChange: (NowPlayingControlsPlacement) -> Unit = {},
     onControlsAlignmentChange: (NowPlayingControlsAlignment) -> Unit = {},
@@ -897,6 +908,7 @@ fun EchoXSettingsSheet(
     val m3ExpressiveEnabled = !uiState.miuixUiEnabled
     var showMiuixEnableWarningDialog by remember { mutableStateOf(false) }
     var showLayoutPickerDialog by remember { mutableStateOf(false) }
+    var showHomeProfileDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1109,6 +1121,26 @@ fun EchoXSettingsSheet(
                     onSelect = onNavigationStyleChange,
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { style -> "settings_navigation_style_${style.name.lowercase()}" },
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Home Style",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                ExpressiveConnectedButtonGroup(
+                    items = HomeStyle.entries,
+                    selectedItem = uiState.homeStyle,
+                    labelProvider = { it.label },
+                    onSelect = onHomeStyleChange,
+                    enabled = true,
+                    testTagProvider = { style -> "settings_home_style_${style.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     unselectedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -1399,6 +1431,77 @@ fun EchoXSettingsSheet(
                                 Text("Default")
                             }
                         }
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                val hasCustomHomeBanner = !uiState.homeCustomBannerUri.isNullOrBlank()
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Text("Home Banner & Profile", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        text = "Personalize the welcome name (${uiState.homeUserName.ifBlank { "Username" }}), circular avatar, and welcome banner blur & dim.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    HomeBannerAppearanceControls(
+                        customBannerUri = uiState.homeCustomBannerUri,
+                        bannerBlur = uiState.homeBannerBlur,
+                        bannerBlurRadius = uiState.homeBannerBlurRadius,
+                        bannerDim = uiState.homeBannerDim,
+                        onBannerBlurChange = onHomeBannerBlurChange,
+                        onBannerBlurRadiusChange = onHomeBannerBlurRadiusChange,
+                        onBannerDimChange = onHomeBannerDimChange,
+                        tagPrefix = "settings_home_banner",
+                        showPreview = true
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onPickHomeBanner,
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_pick_home_banner_button")
+                        ) {
+                            Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (hasCustomHomeBanner) "Change Banner" else "Custom Banner")
+                        }
+                        if (hasCustomHomeBanner) {
+                            OutlinedButton(
+                                onClick = onClearHomeBanner,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_clear_home_banner_button")
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Default")
+                            }
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = { showHomeProfileDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_edit_home_profile_button")
+                    ) {
+                        Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Edit Display Name & Avatar")
                     }
                 }
 
@@ -2948,6 +3051,26 @@ fun EchoXSettingsSheet(
             selectedLook = uiState.nowPlayingLook,
             onApply = onNowPlayingLookChange,
             onDismiss = { showLayoutPickerDialog = false }
+        )
+    }
+
+    if (showHomeProfileDialog) {
+        HomeProfileEditDialog(
+            currentName = uiState.homeUserName,
+            currentAvatarUri = uiState.homeUserAvatarUri,
+            currentBannerUri = uiState.homeCustomBannerUri,
+            bannerBlur = uiState.homeBannerBlur,
+            bannerBlurRadius = uiState.homeBannerBlurRadius,
+            bannerDim = uiState.homeBannerDim,
+            onSaveName = onSaveHomeUserName,
+            onPickAvatar = onPickHomeAvatar,
+            onClearAvatar = onClearHomeAvatar,
+            onPickBanner = onPickHomeBanner,
+            onClearBanner = onClearHomeBanner,
+            onBannerBlurChange = onHomeBannerBlurChange,
+            onBannerBlurRadiusChange = onHomeBannerBlurRadiusChange,
+            onBannerDimChange = onHomeBannerDimChange,
+            onDismiss = { showHomeProfileDialog = false }
         )
     }
 }

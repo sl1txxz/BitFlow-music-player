@@ -485,6 +485,11 @@ enum class NavigationStyle(val label: String) {
     SHIFT("shift")
 }
 
+enum class HomeStyle(val label: String) {
+    DEFAULT("default"),
+    ECHO_X("echoX")
+}
+
 enum class NowPlayingAccentMode(val label: String) {
     ALBUM_ART("Album Art"),
     THEME("App Theme"),

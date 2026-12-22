@@ -27,8 +27,12 @@ import com.example.data.preferences.NowPlayingSeekBarStyle
 import com.example.data.preferences.SettingsBackupCodec
 import com.example.ui.components.clearPersistedCustomBackground
 import com.example.ui.components.clearPersistedCustomHeaderGif
+import com.example.ui.components.clearPersistedHomeCustomBanner
+import com.example.ui.components.clearPersistedHomeUserAvatar
 import com.example.ui.components.persistCustomBackgroundImage
 import com.example.ui.components.persistCustomHeaderGif
+import com.example.ui.components.persistHomeCustomBanner
+import com.example.ui.components.persistHomeUserAvatar
 import com.example.data.preferences.UserPreferences
 import com.example.player.BackgroundPlaybackHelper
 import com.example.player.EqualizerSpec
@@ -37,6 +41,7 @@ import com.example.player.PlaybackUiState
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
@@ -71,6 +76,7 @@ data class MusicLibraryUiState(
     val artists: List<ArtistGroup> = emptyList(),
     val recentSongs: List<SongEntity> = emptyList(),
     val mostPlayedSongs: List<SongEntity> = emptyList(),
+    val historySongs: List<SongEntity> = emptyList(),
     val favoriteSongs: List<SongEntity> = emptyList(),
     val playlists: List<PlaylistSummary> = emptyList(),
     val sortOrder: SortOrder = SortOrder.DATE_MODIFIED,
@@ -85,6 +91,13 @@ data class MusicLibraryUiState(
     val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.EXPRESSIVE,
     val navigationStyle: NavigationStyle = NavigationStyle.DEFAULT,
+    val homeStyle: HomeStyle = HomeStyle.DEFAULT,
+    val homeUserName: String = "",
+    val homeUserAvatarUri: String? = null,
+    val homeCustomBannerUri: String? = null,
+    val homeBannerBlur: Boolean = false,
+    val homeBannerBlurRadius: Float = 18f,
+    val homeBannerDim: Float = 0.0f,
     val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
     val autoFetchLyrics: Boolean = true,
     val albumArtScale: Float = 1.0f,
@@ -202,7 +215,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 albums = buildAlbums(songs),
                 artists = buildArtists(songs),
                 recentSongs = if (recentInWindow.isNotEmpty()) recentInWindow else recentOrdered,
-                mostPlayedSongs = songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount }
+                mostPlayedSongs = songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount },
+                historySongs = songs.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }
             )
         }
         .flowOn(Dispatchers.Default)
@@ -236,6 +250,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             artists = grouped.artists,
             recentSongs = grouped.recentSongs,
             mostPlayedSongs = grouped.mostPlayedSongs,
+            historySongs = grouped.historySongs,
             favoriteSongs = inter.favorites,
             playlists = inter.playlists,
             sortOrder = inter.prefs.sortOrder,
@@ -250,6 +265,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             nowPlayingLook = inter.prefs.nowPlayingLook,
             miniPlayerStyle = inter.prefs.miniPlayerStyle,
             navigationStyle = inter.prefs.navigationStyle,
+            homeStyle = inter.prefs.homeStyle,
+            homeUserName = inter.prefs.homeUserName,
+            homeUserAvatarUri = inter.prefs.homeUserAvatarUri,
+            homeCustomBannerUri = inter.prefs.homeCustomBannerUri,
+            homeBannerBlur = inter.prefs.homeBannerBlur,
+            homeBannerBlurRadius = inter.prefs.homeBannerBlurRadius,
+            homeBannerDim = inter.prefs.homeBannerDim,
             preferredLyricsSource = inter.prefs.preferredLyricsSource,
             autoFetchLyrics = inter.prefs.autoFetchLyrics,
             albumArtScale = inter.prefs.albumArtScale,
@@ -1161,6 +1183,66 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setHomeStyle(style: HomeStyle) {
+        viewModelScope.launch { prefsRepository.setHomeStyle(style) }
+    }
+
+    fun setHomeUserName(name: String) {
+        viewModelScope.launch { prefsRepository.setHomeUserName(name) }
+    }
+
+    fun setHomeUserAvatar(sourceUri: Uri) {
+        viewModelScope.launch {
+            val savedUri = persistHomeUserAvatar(app, sourceUri)
+            if (savedUri != null) {
+                prefsRepository.setHomeUserAvatarUri(savedUri)
+                _events.emit("Profile photo updated")
+            } else {
+                _events.emit("Unable to load selected photo")
+            }
+        }
+    }
+
+    fun clearHomeUserAvatar() {
+        viewModelScope.launch {
+            clearPersistedHomeUserAvatar(app)
+            prefsRepository.setHomeUserAvatarUri(null)
+            _events.emit("Default avatar restored")
+        }
+    }
+
+    fun setHomeCustomBanner(sourceUri: Uri) {
+        viewModelScope.launch {
+            val savedUri = persistHomeCustomBanner(app, sourceUri)
+            if (savedUri != null) {
+                prefsRepository.setHomeCustomBannerUri(savedUri)
+                _events.emit("Custom home banner applied")
+            } else {
+                _events.emit("Unable to load selected banner")
+            }
+        }
+    }
+
+    fun clearHomeCustomBanner() {
+        viewModelScope.launch {
+            clearPersistedHomeCustomBanner(app)
+            prefsRepository.setHomeCustomBannerUri(null)
+            _events.emit("Default banner restored")
+        }
+    }
+
+    fun setHomeBannerBlur(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setHomeBannerBlur(enabled) }
+    }
+
+    fun setHomeBannerBlurRadius(radiusDp: Float) {
+        viewModelScope.launch { prefsRepository.setHomeBannerBlurRadius(radiusDp) }
+    }
+
+    fun setHomeBannerDim(dim: Float) {
+        viewModelScope.launch { prefsRepository.setHomeBannerDim(dim) }
+    }
+
     fun setEqEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setEqEnabled(enabled) }
     }
@@ -1355,7 +1437,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val albums: List<AlbumGroup>,
         val artists: List<ArtistGroup>,
         val recentSongs: List<SongEntity>,
-        val mostPlayedSongs: List<SongEntity>
+        val mostPlayedSongs: List<SongEntity>,
+        val historySongs: List<SongEntity>
     )
 
     private data class BackgroundStatusSnapshot(

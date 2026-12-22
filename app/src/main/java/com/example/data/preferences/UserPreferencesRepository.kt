@@ -19,6 +19,7 @@ import com.example.player.EqualizerSpec
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
@@ -95,6 +96,13 @@ data class UserPreferences(
     val nowPlayingLook: NowPlayingLook = NowPlayingLook.DEFAULT,
     val miniPlayerStyle: MiniPlayerStyle = MiniPlayerStyle.EXPRESSIVE,
     val navigationStyle: NavigationStyle = NavigationStyle.DEFAULT,
+    val homeStyle: HomeStyle = HomeStyle.DEFAULT,
+    val homeUserName: String = "",
+    val homeUserAvatarUri: String? = null,
+    val homeCustomBannerUri: String? = null,
+    val homeBannerBlur: Boolean = false,
+    val homeBannerBlurRadius: Float = 18f,
+    val homeBannerDim: Float = 0.0f,
     val preferredLyricsSource: LyricsSource = LyricsSource.AUTO,
     val autoFetchLyrics: Boolean = true,
     val albumArtScale: Float = 1.0f,
@@ -170,6 +178,13 @@ object SettingsBackupCodec {
             put("nowPlayingLook", prefs.nowPlayingLook.name)
             put("miniPlayerStyle", prefs.miniPlayerStyle.name)
             put("navigationStyle", prefs.navigationStyle.name)
+            put("homeStyle", prefs.homeStyle.name)
+            if (prefs.homeUserName.isNotBlank()) {
+                put("homeUserName", prefs.homeUserName)
+            }
+            put("homeBannerBlur", prefs.homeBannerBlur)
+            put("homeBannerBlurRadius", prefs.homeBannerBlurRadius.toDouble())
+            put("homeBannerDim", prefs.homeBannerDim.toDouble())
             put("preferredLyricsSource", prefs.preferredLyricsSource.name)
             put("autoFetchLyrics", prefs.autoFetchLyrics)
             put("albumArtScale", prefs.albumArtScale.toDouble())
@@ -248,6 +263,11 @@ object SettingsBackupCodec {
             nowPlayingLook = parseEnum(obj.optString("nowPlayingLook"), NowPlayingLook.DEFAULT),
             miniPlayerStyle = parseEnum(obj.optString("miniPlayerStyle"), MiniPlayerStyle.EXPRESSIVE),
             navigationStyle = parseEnum(obj.optString("navigationStyle"), NavigationStyle.DEFAULT),
+            homeStyle = parseEnum(obj.optString("homeStyle"), HomeStyle.DEFAULT),
+            homeUserName = obj.optString("homeUserName", "").take(40),
+            homeBannerBlur = obj.optBoolean("homeBannerBlur", false),
+            homeBannerBlurRadius = obj.optDouble("homeBannerBlurRadius", 18.0).toFloat().coerceIn(4f, 32f),
+            homeBannerDim = obj.optDouble("homeBannerDim", 0.0).toFloat().coerceIn(0f, 0.85f),
             preferredLyricsSource = parseEnum(obj.optString("preferredLyricsSource"), LyricsSource.AUTO),
             autoFetchLyrics = obj.optBoolean("autoFetchLyrics", true),
             albumArtScale = obj.optDouble("albumArtScale", 1.0).toFloat().coerceIn(0.55f, 1.50f),
@@ -371,6 +391,13 @@ class UserPreferencesRepository(private val context: Context) {
         val NOW_PLAYING_LOOK = stringPreferencesKey("now_playing_look")
         val MINI_PLAYER_STYLE = stringPreferencesKey("mini_player_style")
         val NAVIGATION_STYLE = stringPreferencesKey("navigation_style")
+        val HOME_STYLE = stringPreferencesKey("home_style")
+        val HOME_USER_NAME = stringPreferencesKey("home_user_name")
+        val HOME_USER_AVATAR_URI = stringPreferencesKey("home_user_avatar_uri")
+        val HOME_CUSTOM_BANNER_URI = stringPreferencesKey("home_custom_banner_uri")
+        val HOME_BANNER_BLUR = booleanPreferencesKey("home_banner_blur")
+        val HOME_BANNER_BLUR_RADIUS = floatPreferencesKey("home_banner_blur_radius")
+        val HOME_BANNER_DIM = floatPreferencesKey("home_banner_dim")
         val PREFERRED_LYRICS_SOURCE = stringPreferencesKey("preferred_lyrics_source")
         val AUTO_FETCH_LYRICS = booleanPreferencesKey("auto_fetch_lyrics")
         val ALBUM_ART_SCALE = floatPreferencesKey("album_art_scale")
@@ -448,6 +475,20 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setNowPlayingLook(value: NowPlayingLook) = edit { it[Keys.NOW_PLAYING_LOOK] = value.name }
     suspend fun setMiniPlayerStyle(value: MiniPlayerStyle) = edit { it[Keys.MINI_PLAYER_STYLE] = value.name }
     suspend fun setNavigationStyle(value: NavigationStyle) = edit { it[Keys.NAVIGATION_STYLE] = value.name }
+    suspend fun setHomeStyle(value: HomeStyle) = edit { it[Keys.HOME_STYLE] = value.name }
+    suspend fun setHomeUserName(value: String) = edit {
+        val cleaned = value.trim().take(40)
+        if (cleaned.isEmpty()) it.remove(Keys.HOME_USER_NAME) else it[Keys.HOME_USER_NAME] = cleaned
+    }
+    suspend fun setHomeUserAvatarUri(uri: String?) = edit {
+        if (uri.isNullOrBlank()) it.remove(Keys.HOME_USER_AVATAR_URI) else it[Keys.HOME_USER_AVATAR_URI] = uri
+    }
+    suspend fun setHomeCustomBannerUri(uri: String?) = edit {
+        if (uri.isNullOrBlank()) it.remove(Keys.HOME_CUSTOM_BANNER_URI) else it[Keys.HOME_CUSTOM_BANNER_URI] = uri
+    }
+    suspend fun setHomeBannerBlur(value: Boolean) = edit { it[Keys.HOME_BANNER_BLUR] = value }
+    suspend fun setHomeBannerBlurRadius(value: Float) = edit { it[Keys.HOME_BANNER_BLUR_RADIUS] = value.coerceIn(4f, 32f) }
+    suspend fun setHomeBannerDim(value: Float) = edit { it[Keys.HOME_BANNER_DIM] = value.coerceIn(0f, 0.85f) }
     suspend fun setPreferredLyricsSource(value: LyricsSource) = edit { it[Keys.PREFERRED_LYRICS_SOURCE] = value.name }
     suspend fun setAutoFetchLyrics(value: Boolean) = edit { it[Keys.AUTO_FETCH_LYRICS] = value }
     suspend fun setAlbumArtScale(value: Float) = edit { it[Keys.ALBUM_ART_SCALE] = value.coerceIn(0.55f, 1.50f) }
@@ -584,6 +625,16 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.NOW_PLAYING_LOOK] = snapshot.nowPlayingLook.name
             prefs[Keys.MINI_PLAYER_STYLE] = snapshot.miniPlayerStyle.name
             prefs[Keys.NAVIGATION_STYLE] = snapshot.navigationStyle.name
+            prefs[Keys.HOME_STYLE] = snapshot.homeStyle.name
+            val cleanedName = snapshot.homeUserName.trim().take(40)
+            if (cleanedName.isEmpty()) {
+                prefs.remove(Keys.HOME_USER_NAME)
+            } else {
+                prefs[Keys.HOME_USER_NAME] = cleanedName
+            }
+            prefs[Keys.HOME_BANNER_BLUR] = snapshot.homeBannerBlur
+            prefs[Keys.HOME_BANNER_BLUR_RADIUS] = snapshot.homeBannerBlurRadius.coerceIn(4f, 32f)
+            prefs[Keys.HOME_BANNER_DIM] = snapshot.homeBannerDim.coerceIn(0f, 0.85f)
             prefs[Keys.PREFERRED_LYRICS_SOURCE] = snapshot.preferredLyricsSource.name
             prefs[Keys.AUTO_FETCH_LYRICS] = snapshot.autoFetchLyrics
             prefs[Keys.ALBUM_ART_SCALE] = snapshot.albumArtScale.coerceIn(0.55f, 1.50f)
@@ -663,6 +714,13 @@ class UserPreferencesRepository(private val context: Context) {
             nowPlayingLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT),
             miniPlayerStyle = parseEnum(prefs[Keys.MINI_PLAYER_STYLE], MiniPlayerStyle.EXPRESSIVE),
             navigationStyle = parseEnum(prefs[Keys.NAVIGATION_STYLE], NavigationStyle.DEFAULT),
+            homeStyle = parseEnum(prefs[Keys.HOME_STYLE], HomeStyle.DEFAULT),
+            homeUserName = prefs[Keys.HOME_USER_NAME].orEmpty(),
+            homeUserAvatarUri = prefs[Keys.HOME_USER_AVATAR_URI],
+            homeCustomBannerUri = prefs[Keys.HOME_CUSTOM_BANNER_URI],
+            homeBannerBlur = prefs[Keys.HOME_BANNER_BLUR] ?: false,
+            homeBannerBlurRadius = (prefs[Keys.HOME_BANNER_BLUR_RADIUS] ?: 18f).coerceIn(4f, 32f),
+            homeBannerDim = (prefs[Keys.HOME_BANNER_DIM] ?: 0.0f).coerceIn(0f, 0.85f),
             preferredLyricsSource = parseEnum(prefs[Keys.PREFERRED_LYRICS_SOURCE], LyricsSource.AUTO),
             autoFetchLyrics = prefs[Keys.AUTO_FETCH_LYRICS] ?: true,
             albumArtScale = (prefs[Keys.ALBUM_ART_SCALE] ?: 1.0f).coerceIn(0.55f, 1.50f),
