@@ -312,7 +312,7 @@ fun HomeScreen(
                                 )
                             }
                             Text(
-                                text = "ECHOX",
+                                text = "BITFLOW",
                                 style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -380,7 +380,7 @@ fun HomeScreen(
                             ) {
                                 AsyncImage(
                                     model = gifRequest,
-                                    contentDescription = "EchoX animated mascot",
+                                    contentDescription = "BitFlow animated mascot",
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )

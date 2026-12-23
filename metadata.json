@@ -1,6 +1,6 @@
 {
-  "name": "EchoX",
-  "description": "EchoX is a Material 3 Expressive local music player featuring dynamic album art colors, playlists, speed and pitch controls, and automatic synced lyrics.",
+  "name": "BitFlow",
+  "description": "BitFlow is a Material 3 Expressive local music player featuring dynamic album art colors, playlists, speed and pitch controls, and automatic synced lyrics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

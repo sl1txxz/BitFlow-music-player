@@ -4,6 +4,6 @@
     <item
         android:width="112dp"
         android:height="112dp"
-        android:drawable="@drawable/ic_sonora_foreground_1797267177095"
+        android:drawable="@drawable/ic_bitflow_foreground"
         android:gravity="center" />
 </layer-list>

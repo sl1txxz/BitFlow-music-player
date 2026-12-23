@@ -63,7 +63,7 @@ fun BackgroundUsagePromptDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Allow EchoX to run without battery restrictions so your music keeps playing smoothly with the screen off or in the background.",
+                    text = "Allow BitFlow to run without battery restrictions so your music keeps playing smoothly with the screen off or in the background.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

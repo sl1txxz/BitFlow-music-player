@@ -125,7 +125,7 @@ private fun lookSubtitle(look: NowPlayingLook): String = when (look) {
 internal fun NowPlayingLayoutPickerDialog(
     selectedLook: NowPlayingLook,
     songTitle: String = "Midnight Echo",
-    songArtist: String = "EchoX Studio",
+    songArtist: String = "BitFlow Studio",
     artUri: String? = null,
     albumArtPalette: AlbumArtPalette? = null,
     onApply: (NowPlayingLook) -> Unit,

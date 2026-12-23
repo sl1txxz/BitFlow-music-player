@@ -276,9 +276,9 @@ class PlaybackService : MediaSessionService() {
     }
 
     internal companion object {
-        internal const val ACTION_TOGGLE_FAVORITE = "com.echoexpressive.music.app.action.SESSION_TOGGLE_FAVORITE"
-        internal const val ACTION_TOGGLE_SHUFFLE = "com.echoexpressive.music.app.action.SESSION_TOGGLE_SHUFFLE"
-        internal const val ACTION_CYCLE_REPEAT = "com.echoexpressive.music.app.action.SESSION_CYCLE_REPEAT"
+        internal const val ACTION_TOGGLE_FAVORITE = "com.bitflow.music.app.action.SESSION_TOGGLE_FAVORITE"
+        internal const val ACTION_TOGGLE_SHUFFLE = "com.bitflow.music.app.action.SESSION_TOGGLE_SHUFFLE"
+        internal const val ACTION_CYCLE_REPEAT = "com.bitflow.music.app.action.SESSION_CYCLE_REPEAT"
 
         internal fun isRecoverableCodecError(error: PlaybackException): Boolean {
             val code = error.errorCode

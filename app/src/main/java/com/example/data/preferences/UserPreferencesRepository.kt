@@ -172,7 +172,7 @@ object SettingsBackupCodec {
     fun exportToJson(prefs: UserPreferences): String {
         return JSONObject().apply {
             put("version", BACKUP_FORMAT_VERSION)
-            put("app", "EchoX")
+            put("app", "BitFlow")
             put("sortOrder", prefs.sortOrder.name)
             put("shuffleEnabled", prefs.shuffleEnabled)
             put("repeatMode", prefs.repeatMode.name)

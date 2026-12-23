@@ -595,11 +595,11 @@ class EchoXWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_TOGGLE_PLAY_PAUSE =
-            "com.echoexpressive.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE"
+            "com.bitflow.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE"
         const val ACTION_TOGGLE_FAVORITE =
-            "com.echoexpressive.music.app.action.WIDGET_TOGGLE_FAVORITE"
+            "com.bitflow.music.app.action.WIDGET_TOGGLE_FAVORITE"
         const val ACTION_SKIP_NEXT =
-            "com.echoexpressive.music.app.action.WIDGET_SKIP_NEXT"
+            "com.bitflow.music.app.action.WIDGET_SKIP_NEXT"
 
         private val renderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

@@ -1011,7 +1011,7 @@ class LyricsRepository internal constructor(
     ): HttpFetchResult {
         val reqBuilder = Request.Builder()
             .url(url)
-            .header("User-Agent", "EchoXMusicPlayer/1.0 (Android)")
+            .header("User-Agent", "BitFlowMusicPlayer/1.0 (Android)")
         headers.forEach { (name, value) -> reqBuilder.header(name, value) }
         val call = client.newCall(reqBuilder.build())
         val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->

@@ -21,7 +21,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.echoexpressive.music.app"
+        applicationId = "com.bitflow.music.app"
         minSdk = 24
         targetSdk = 36
         versionCode = 2

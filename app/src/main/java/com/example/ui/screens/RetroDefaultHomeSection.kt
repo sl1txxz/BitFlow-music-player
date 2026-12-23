@@ -484,7 +484,7 @@ private fun RetroDefaultHomeTopBar(
                     fontWeight = FontWeight.Bold
                 )
             ) {
-                append("Echo")
+                append("Bit")
             }
             withStyle(
                 SpanStyle(
@@ -492,7 +492,7 @@ private fun RetroDefaultHomeTopBar(
                     fontWeight = FontWeight.ExtraBold
                 )
             ) {
-                append("X")
+                append("Flow")
             }
         }
         Text(
@@ -528,7 +528,7 @@ private fun RetroDefaultHomeTopBar(
             ) {
                 AsyncImage(
                     model = gifRequest,
-                    contentDescription = "EchoX animated mascot",
+                    contentDescription = "BitFlow animated mascot",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )

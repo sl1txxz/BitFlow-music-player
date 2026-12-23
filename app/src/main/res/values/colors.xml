@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="echox_status_bar">#FF160D0C</color>
-    <color name="echox_splash_bg">#FF160D0C</color>
+    <color name="echox_status_bar">#FF121A27</color>
+    <color name="echox_splash_bg">#FF121A27</color>
 </resources>

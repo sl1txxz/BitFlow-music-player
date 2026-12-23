@@ -190,10 +190,10 @@ class ExampleRobolectricTest {
     )
 
     @Test
-    fun `app name matches EchoX`() {
+    fun `app name matches BitFlow`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("EchoX", appName)
+        assertEquals("BitFlow", appName)
     }
 
     @Test
@@ -250,7 +250,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home screen displays ECHOX header, stat cards, and recent tracks`() {
+    fun `home screen displays BITFLOW header, stat cards, and recent tracks`() {
         val sample = sampleSong(favorite = true, playCount = 3)
         var settingsOpened = false
         var shuffledAll = false
@@ -290,17 +290,17 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("home_greeting").assertIsDisplayed()
-        composeRule.onNodeWithText("ECHOX").assertIsDisplayed()
+        composeRule.onNodeWithText("BITFLOW").assertIsDisplayed()
         composeRule.onNodeWithTag("home_header_gif").assertIsDisplayed()
         composeRule.onNodeWithTag("home_quotes_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("home_rotating_quote").assertIsDisplayed()
 
-        val echoxBounds = composeRule.onNodeWithText("ECHOX").fetchSemanticsNode().boundsInRoot
+        val echoxBounds = composeRule.onNodeWithText("BITFLOW").fetchSemanticsNode().boundsInRoot
         val gifBounds = composeRule.onNodeWithTag("home_header_gif").fetchSemanticsNode().boundsInRoot
         val quoteBounds = composeRule.onNodeWithTag("home_quotes_banner").fetchSemanticsNode().boundsInRoot
-        assertTrue("Quotes banner should appear under ECHOX header", quoteBounds.top >= echoxBounds.bottom)
+        assertTrue("Quotes banner should appear under BITFLOW header", quoteBounds.top >= echoxBounds.bottom)
         assertTrue("Home header GIF should appear above quotes banner", gifBounds.bottom <= quoteBounds.top + 4f)
-        assertTrue("Home header GIF should appear to the right of ECHOX", gifBounds.left >= echoxBounds.right)
+        assertTrue("Home header GIF should appear to the right of BITFLOW", gifBounds.left >= echoxBounds.right)
 
         composeRule.onNodeWithTag("home_shuffle_card").assertIsDisplayed()
         composeRule.onNodeWithTag("home_recent_card").assertIsDisplayed()
@@ -1612,10 +1612,10 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `application package id is renamed to com echoexpressive music app`() {
+    fun `application package id is renamed to com bitflow music app`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("com.echoexpressive.music.app", context.packageName)
-        assertEquals("com.echoexpressive.music.app", BuildConfig.APPLICATION_ID)
+        assertEquals("com.bitflow.music.app", context.packageName)
+        assertEquals("com.bitflow.music.app", BuildConfig.APPLICATION_ID)
     }
 
     @Test
@@ -2351,7 +2351,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `version bumped to 1_1_0 with monotonic versionCode and matching package id for dirty updates`() {
-        assertEquals("com.echoexpressive.music.app", BuildConfig.APPLICATION_ID)
+        assertEquals("com.bitflow.music.app", BuildConfig.APPLICATION_ID)
         assertEquals("1.1.0", BuildConfig.VERSION_NAME)
         assertEquals(2, BuildConfig.VERSION_CODE)
     }
@@ -2381,7 +2381,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_app_version")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("EchoX v1.1.0 (2)")
+            .assertTextEquals("BitFlow v1.1.0 (2)")
     }
 
     @Test
@@ -4578,11 +4578,11 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `home style defaults to default, labels are default and echoX, and backup codec round-trips home profile`() {
+    fun `home style defaults to default, labels are default and BitFlow, and backup codec round-trips home profile`() {
         assertEquals(HomeStyle.DEFAULT, UserPreferences().homeStyle)
         assertEquals(HomeStyle.DEFAULT, MusicLibraryUiState().homeStyle)
         assertEquals("default", HomeStyle.DEFAULT.label)
-        assertEquals("echoX", HomeStyle.ECHO_X.label)
+        assertEquals("BitFlow", HomeStyle.ECHO_X.label)
 
         assertFalse(UserPreferences().homeBannerBlur)
         assertEquals(18f, UserPreferences().homeBannerBlurRadius, 0.01f)
@@ -4605,7 +4605,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `default home screen displays EchoX top bar, mascot beside settings, scenic banner, quick pills, and suggestions`() {
+    fun `default home screen displays BitFlow top bar, mascot beside settings, scenic banner, quick pills, and suggestions`() {
         val sampleSongs = (1L..8L).map { idx ->
             sampleSong(id = idx, title = "Track $idx", artist = "Artist $idx", album = "Album $idx")
         }
@@ -4651,6 +4651,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("retro_home_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("default_home_brand_title").assertIsDisplayed().assertTextEquals("BitFlow")
         composeRule.onNodeWithTag("home_header_gif").assertIsDisplayed()
         composeRule.onNodeWithTag("home_settings_button").assertIsDisplayed()
         composeRule.onNodeWithTag("default_home_banner_card").assertIsDisplayed()

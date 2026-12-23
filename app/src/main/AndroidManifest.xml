@@ -64,9 +64,9 @@
             android:label="@string/widget_echox_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE" />
-                <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_FAVORITE" />
-                <action android:name="com.echoexpressive.music.app.action.WIDGET_SKIP_NEXT" />
+                <action android:name="com.bitflow.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE" />
+                <action android:name="com.bitflow.music.app.action.WIDGET_TOGGLE_FAVORITE" />
+                <action android:name="com.bitflow.music.app.action.WIDGET_SKIP_NEXT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -79,9 +79,9 @@
             android:label="@string/widget_echox_bar_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE" />
-                <action android:name="com.echoexpressive.music.app.action.WIDGET_TOGGLE_FAVORITE" />
-                <action android:name="com.echoexpressive.music.app.action.WIDGET_SKIP_NEXT" />
+                <action android:name="com.bitflow.music.app.action.WIDGET_TOGGLE_PLAY_PAUSE" />
+                <action android:name="com.bitflow.music.app.action.WIDGET_TOGGLE_FAVORITE" />
+                <action android:name="com.bitflow.music.app.action.WIDGET_SKIP_NEXT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

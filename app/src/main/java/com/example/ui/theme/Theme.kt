@@ -487,7 +487,7 @@ enum class NavigationStyle(val label: String) {
 
 enum class HomeStyle(val label: String) {
     DEFAULT("default"),
-    ECHO_X("echoX")
+    ECHO_X("BitFlow")
 }
 
 enum class NowPlayingAccentMode(val label: String) {

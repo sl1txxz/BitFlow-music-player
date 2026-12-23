@@ -1759,7 +1759,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onSelectPreferredLyricsSource = viewModel::setPreferredLyricsSource,
                     onToggleAutoFetchLyrics = viewModel::setAutoFetchLyrics,
                     onClearLyricsCache = viewModel::clearAllCachedLyrics,
-                    onBackupSettings = { backupSettingsLauncher.launch("echox_settings_backup.json") },
+                    onBackupSettings = { backupSettingsLauncher.launch("bitflow_settings_backup.json") },
                     onRestoreSettings = { restoreSettingsLauncher.launch(arrayOf("application/json", "*/*")) },
                     onOpenEqualizer = { showEqualizerSheet = true },
                     onOpenHomeLayout = {
@@ -1779,7 +1779,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             showSettingsSheet = false
                             uiScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    "Long-press your home screen and choose Widgets -> EchoX"
+                                    "Long-press your home screen and choose Widgets -> BitFlow"
                                 )
                             }
                         }
@@ -1795,7 +1795,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             showSettingsSheet = false
                             uiScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    "Long-press your home screen and choose Widgets -> EchoX Controls"
+                                    "Long-press your home screen and choose Widgets -> BitFlow Controls"
                                 )
                             }
                         }
@@ -1812,7 +1812,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             showSettingsSheet = false
                             uiScope.launch {
                                 snackbarHostState.showSnackbar(
-                                    "Long-press your home screen and choose Widgets -> EchoX Lyrics"
+                                    "Long-press your home screen and choose Widgets -> BitFlow Lyrics"
                                 )
                             }
                         }

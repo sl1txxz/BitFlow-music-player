@@ -1,6 +1,6 @@
-# EchoX — Material 3 Expressive Android Music Player
+# BitFlow — Material 3 Expressive Android Music Player
 
-**EchoX** (`com.echoexpressive.music.app`) is a native Android music player built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, and **Media3 ExoPlayer**. It pairs local device audio playback with dynamic album art theming, nine customizable Now Playing layouts, synced/word-by-word swept lyrics, custom photo backgrounds, and home screen widgets.
+**BitFlow** (`com.bitflow.music.app`) is a native Android music player built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, and **Media3 ExoPlayer**. It pairs local device audio playback with dynamic album art theming, nine customizable Now Playing layouts, synced/word-by-word swept lyrics, custom photo backgrounds, and home screen widgets.
 
 [![Telegram](https://img.shields.io/badge/Telegram-%40undyingterminal-26A5E4?logo=telegram&logoColor=white)](https://t.me/undyingterminal)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
@@ -65,11 +65,10 @@ Build Debug APK, Release APK, and Release AAB:
 ```
 
 ## CI / GitHub Actions
-The workflow at `.github/workflows/build.yml` runs on every push, tag (`v*`), pull request (`main` / `master`), and manual dispatch to:
-1. Extract app version metadata and restore the signing keystore (`debug.keystore.base64`), with optional production re-signing via repository secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`).
-2. Execute `./gradlew :app:testDebugUnitTest` and `:app:lintDebug` and upload test & lint reports.
-3. Build Debug APK, Release APK, and Release AAB, package versioned artifacts with `SHA256SUMS.txt`, and publish a GitHub Step Summary.
-4. Automatically publish a GitHub Release on `v*` tags or when triggered manually with `publish_release=true`.
+The workflow at `.github/workflows/build.yml` runs on every push to `main`/`master` and manual dispatch to:
+1. Restore the signing keystore from `debug.keystore.base64` (falling back to the `DEBUG_KEYSTORE_BASE64` secret or a generated keystore if needed).
+2. Build the Debug and Release APKs with `./gradlew :app:assembleDebug :app:assembleRelease --no-daemon`.
+3. Upload the APKs as `BitFlow-debug-apk` and `BitFlow-release-apk` artifacts.
 
 ## Community
 - **Telegram**: [t.me/undyingterminal](https://t.me/undyingterminal) — updates, feedback, and discussion.
@@ -85,6 +84,6 @@ The workflow at `.github/workflows/build.yml` runs on every push, tag (`v*`), pu
 - **Miuix** (`top.yukonga.miuix`), **Coil**, **Haze** (`dev.chrisbanes.haze`), **OkHttp** (Apache-2.0)
 
 ## License
-EchoX is licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)** — see the [LICENSE](LICENSE) file for details. Third-party libraries remain licensed under their respective terms (primarily Apache-2.0).
+BitFlow is licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)** — see the [LICENSE](LICENSE) file for details. Third-party libraries remain licensed under their respective terms (primarily Apache-2.0).
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but **without any warranty**.

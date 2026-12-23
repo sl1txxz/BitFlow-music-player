@@ -710,7 +710,7 @@ class EchoXControlsWidgetProvider : AppWidgetProvider() {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                 )
 
-                val displayTitle = song?.title?.takeIf { it.isNotBlank() } ?: "EchoX Player"
+                val displayTitle = song?.title?.takeIf { it.isNotBlank() } ?: "BitFlow Player"
                 val displayArtist = song?.artist?.takeIf { it.isNotBlank() } ?: "Tap to open library"
 
                 ids.forEach { appWidgetId ->

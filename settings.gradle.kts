@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "EchoX"
+rootProject.name = "BitFlow"
 include(":app")

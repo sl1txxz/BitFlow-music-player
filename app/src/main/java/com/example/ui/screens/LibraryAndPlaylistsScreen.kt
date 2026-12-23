@@ -928,7 +928,7 @@ fun EchoXSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "EchoX Settings",
+                text = "BitFlow Settings",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -2462,7 +2462,7 @@ fun EchoXSettingsSheet(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Shake your device while EchoX is open to shuffle",
+                                        text = "Shake your device while BitFlow is open to shuffle",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -2589,7 +2589,7 @@ fun EchoXSettingsSheet(
                     )
                 }
                 Text(
-                    text = "Keep music playing smoothly with the screen off or when EchoX is in the background.",
+                    text = "Keep music playing smoothly with the screen off or when BitFlow is in the background.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2760,7 +2760,7 @@ fun EchoXSettingsSheet(
                     Text("Home Screen Widget", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
-                    text = "Add EchoX home screen widgets (2×2 circular, 4×1 controls bar, or 4×1 live lyrics pill) with live album art & Monet theming.",
+                    text = "Add BitFlow home screen widgets (2×2 circular, 4×1 controls bar, or 4×1 live lyrics pill) with live album art & Monet theming.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -2784,7 +2784,7 @@ fun EchoXSettingsSheet(
                 ) {
                     Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Add EchoX Controls Bar (4×1)")
+                    Text("Add BitFlow Controls Bar (4×1)")
                 }
                 OutlinedButton(
                     onClick = onPinLyricsWidget,
@@ -2795,7 +2795,7 @@ fun EchoXSettingsSheet(
                 ) {
                     Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Add EchoX Lyrics Pill (4×1)")
+                    Text("Add BitFlow Lyrics Pill (4×1)")
                 }
             }
 
@@ -3199,7 +3199,7 @@ fun EchoXSettingsSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Text(
-                text = "EchoX v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                text = "BitFlow v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
