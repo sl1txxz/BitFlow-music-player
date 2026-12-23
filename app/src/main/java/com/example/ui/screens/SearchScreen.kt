@@ -104,7 +104,10 @@ fun SearchScreen(
                 text = "Search",
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .miuixTopBarChrome()
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
             )
         }
 
@@ -179,7 +182,9 @@ fun SearchScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .miuixScrollEndHaptic(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,

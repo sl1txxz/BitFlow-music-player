@@ -226,6 +226,7 @@ fun HomeScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .miuixScrollEndHaptic()
                     .testTag("home_screen"),
                 contentPadding = PaddingValues(
                     start = 14.dp,

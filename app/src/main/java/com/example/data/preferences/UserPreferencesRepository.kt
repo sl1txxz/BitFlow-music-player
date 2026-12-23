@@ -23,6 +23,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
+import com.example.ui.theme.MiuixBarStyle
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
@@ -142,6 +143,14 @@ data class UserPreferences(
     val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
     val cardStyleFullWidthSeekBar: Boolean = true,
     val miuixUiEnabled: Boolean = false,
+    val miuixKeyColorIndex: Int = 0,
+    val miuixPaletteStyle: Int = 0,
+    val miuixColorSpec: Int = 0,
+    val miuixEnableSquircle: Boolean = true,
+    val miuixEnableBlur: Boolean = true,
+    val miuixScrollEndHapticEnabled: Boolean = true,
+    val miuixTopBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
+    val miuixNavBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
     val backgroundUsagePromptDismissed: Boolean = false,
     val showRemainingTime: Boolean = false,
     val playButtonShape: NowPlayingPlayButtonShape = NowPlayingPlayButtonShape.ROUNDED,
@@ -285,6 +294,14 @@ object SettingsBackupCodec {
             put("nowPlayingAccentMode", prefs.nowPlayingAccentMode.name)
             put("cardStyleFullWidthSeekBar", prefs.cardStyleFullWidthSeekBar)
             put("miuixUiEnabled", prefs.miuixUiEnabled)
+            put("miuixKeyColorIndex", prefs.miuixKeyColorIndex)
+            put("miuixPaletteStyle", prefs.miuixPaletteStyle)
+            put("miuixColorSpec", prefs.miuixColorSpec)
+            put("miuixEnableSquircle", prefs.miuixEnableSquircle)
+            put("miuixEnableBlur", prefs.miuixEnableBlur)
+            put("miuixScrollEndHapticEnabled", prefs.miuixScrollEndHapticEnabled)
+            put("miuixTopBarStyle", prefs.miuixTopBarStyle.name)
+            put("miuixNavBarStyle", prefs.miuixNavBarStyle.name)
             put("backgroundUsagePromptDismissed", prefs.backgroundUsagePromptDismissed)
             put("showRemainingTime", prefs.showRemainingTime)
             put("playButtonShape", prefs.playButtonShape.name)
@@ -405,6 +422,14 @@ object SettingsBackupCodec {
             nowPlayingAccentMode = parseEnum(obj.optString("nowPlayingAccentMode"), NowPlayingAccentMode.ALBUM_ART),
             cardStyleFullWidthSeekBar = obj.optBoolean("cardStyleFullWidthSeekBar", true),
             miuixUiEnabled = obj.optBoolean("miuixUiEnabled", false),
+            miuixKeyColorIndex = obj.optInt("miuixKeyColorIndex", 0).coerceIn(0, 7),
+            miuixPaletteStyle = obj.optInt("miuixPaletteStyle", 0).coerceIn(0, 8),
+            miuixColorSpec = obj.optInt("miuixColorSpec", 0).coerceIn(0, 1),
+            miuixEnableSquircle = obj.optBoolean("miuixEnableSquircle", true),
+            miuixEnableBlur = obj.optBoolean("miuixEnableBlur", true),
+            miuixScrollEndHapticEnabled = obj.optBoolean("miuixScrollEndHapticEnabled", true),
+            miuixTopBarStyle = parseEnum(obj.optString("miuixTopBarStyle"), MiuixBarStyle.GLASS),
+            miuixNavBarStyle = parseEnum(obj.optString("miuixNavBarStyle"), MiuixBarStyle.GLASS),
             backgroundUsagePromptDismissed = obj.optBoolean("backgroundUsagePromptDismissed", false),
             showRemainingTime = obj.optBoolean("showRemainingTime", false),
             playButtonShape = parseEnum(obj.optString("playButtonShape"), NowPlayingPlayButtonShape.ROUNDED),
@@ -552,6 +577,14 @@ class UserPreferencesRepository(private val context: Context) {
         val NOW_PLAYING_ACCENT_MODE = stringPreferencesKey("now_playing_accent_mode")
         val CARD_STYLE_FULL_WIDTH_SEEK_BAR = booleanPreferencesKey("card_style_full_width_seek_bar")
         val MIUIX_UI_ENABLED = booleanPreferencesKey("miuix_ui_enabled")
+        val MIUIX_KEY_COLOR_INDEX = androidx.datastore.preferences.core.intPreferencesKey("miuix_key_color_index")
+        val MIUIX_PALETTE_STYLE = androidx.datastore.preferences.core.intPreferencesKey("miuix_palette_style")
+        val MIUIX_COLOR_SPEC = androidx.datastore.preferences.core.intPreferencesKey("miuix_color_spec")
+        val MIUIX_ENABLE_SQUIRCLE = booleanPreferencesKey("miuix_enable_squircle")
+        val MIUIX_ENABLE_BLUR = booleanPreferencesKey("miuix_enable_blur")
+        val MIUIX_SCROLL_END_HAPTIC = booleanPreferencesKey("miuix_scroll_end_haptic")
+        val MIUIX_TOP_BAR_STYLE = stringPreferencesKey("miuix_top_bar_style")
+        val MIUIX_NAV_BAR_STYLE = stringPreferencesKey("miuix_nav_bar_style")
         val BACKGROUND_USAGE_PROMPT_DISMISSED = booleanPreferencesKey("background_usage_prompt_dismissed")
         val SHOW_REMAINING_TIME = booleanPreferencesKey("show_remaining_time")
         val PLAY_BUTTON_SHAPE = stringPreferencesKey("play_button_shape")
@@ -728,6 +761,14 @@ class UserPreferencesRepository(private val context: Context) {
         it.copy(cardStyleFullWidthSeekBar = value)
     }
     suspend fun setMiuixUiEnabled(value: Boolean) = edit { it[Keys.MIUIX_UI_ENABLED] = value }
+    suspend fun setMiuixKeyColorIndex(value: Int) = edit { it[Keys.MIUIX_KEY_COLOR_INDEX] = value.coerceIn(0, 7) }
+    suspend fun setMiuixPaletteStyle(value: Int) = edit { it[Keys.MIUIX_PALETTE_STYLE] = value.coerceIn(0, 8) }
+    suspend fun setMiuixColorSpec(value: Int) = edit { it[Keys.MIUIX_COLOR_SPEC] = value.coerceIn(0, 1) }
+    suspend fun setMiuixEnableSquircle(value: Boolean) = edit { it[Keys.MIUIX_ENABLE_SQUIRCLE] = value }
+    suspend fun setMiuixEnableBlur(value: Boolean) = edit { it[Keys.MIUIX_ENABLE_BLUR] = value }
+    suspend fun setMiuixScrollEndHapticEnabled(value: Boolean) = edit { it[Keys.MIUIX_SCROLL_END_HAPTIC] = value }
+    suspend fun setMiuixTopBarStyle(value: MiuixBarStyle) = edit { it[Keys.MIUIX_TOP_BAR_STYLE] = value.name }
+    suspend fun setMiuixNavBarStyle(value: MiuixBarStyle) = edit { it[Keys.MIUIX_NAV_BAR_STYLE] = value.name }
     suspend fun setBackgroundUsagePromptDismissed(value: Boolean) = edit {
         it[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] = value
     }
@@ -934,6 +975,14 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.NOW_PLAYING_ACCENT_MODE] = snapshot.nowPlayingAccentMode.name
             prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = snapshot.cardStyleFullWidthSeekBar
             prefs[Keys.MIUIX_UI_ENABLED] = snapshot.miuixUiEnabled
+            prefs[Keys.MIUIX_KEY_COLOR_INDEX] = snapshot.miuixKeyColorIndex.coerceIn(0, 7)
+            prefs[Keys.MIUIX_PALETTE_STYLE] = snapshot.miuixPaletteStyle.coerceIn(0, 8)
+            prefs[Keys.MIUIX_COLOR_SPEC] = snapshot.miuixColorSpec.coerceIn(0, 1)
+            prefs[Keys.MIUIX_ENABLE_SQUIRCLE] = snapshot.miuixEnableSquircle
+            prefs[Keys.MIUIX_ENABLE_BLUR] = snapshot.miuixEnableBlur
+            prefs[Keys.MIUIX_SCROLL_END_HAPTIC] = snapshot.miuixScrollEndHapticEnabled
+            prefs[Keys.MIUIX_TOP_BAR_STYLE] = snapshot.miuixTopBarStyle.name
+            prefs[Keys.MIUIX_NAV_BAR_STYLE] = snapshot.miuixNavBarStyle.name
             prefs[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] = snapshot.backgroundUsagePromptDismissed
             prefs[Keys.SHOW_REMAINING_TIME] = snapshot.showRemainingTime
             prefs[Keys.PLAY_BUTTON_SHAPE] = snapshot.playButtonShape.name
@@ -1063,6 +1112,14 @@ class UserPreferencesRepository(private val context: Context) {
             nowPlayingAccentMode = parseEnum(prefs[Keys.NOW_PLAYING_ACCENT_MODE], NowPlayingAccentMode.ALBUM_ART),
             cardStyleFullWidthSeekBar = prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] ?: true,
             miuixUiEnabled = prefs[Keys.MIUIX_UI_ENABLED] ?: false,
+            miuixKeyColorIndex = (prefs[Keys.MIUIX_KEY_COLOR_INDEX] ?: 0).coerceIn(0, 7),
+            miuixPaletteStyle = (prefs[Keys.MIUIX_PALETTE_STYLE] ?: 0).coerceIn(0, 8),
+            miuixColorSpec = (prefs[Keys.MIUIX_COLOR_SPEC] ?: 0).coerceIn(0, 1),
+            miuixEnableSquircle = prefs[Keys.MIUIX_ENABLE_SQUIRCLE] ?: true,
+            miuixEnableBlur = prefs[Keys.MIUIX_ENABLE_BLUR] ?: true,
+            miuixScrollEndHapticEnabled = prefs[Keys.MIUIX_SCROLL_END_HAPTIC] ?: true,
+            miuixTopBarStyle = parseEnum(prefs[Keys.MIUIX_TOP_BAR_STYLE], MiuixBarStyle.GLASS),
+            miuixNavBarStyle = parseEnum(prefs[Keys.MIUIX_NAV_BAR_STYLE], MiuixBarStyle.GLASS),
             backgroundUsagePromptDismissed = prefs[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] ?: false,
             showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
             playButtonShape = parseEnum(prefs[Keys.PLAY_BUTTON_SHAPE], NowPlayingPlayButtonShape.ROUNDED),

@@ -96,7 +96,9 @@ import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.MiuixBottomNavigationBar
 import com.example.ui.screens.MiuixMiniPlayerBar
 import com.example.ui.screens.MiuixPlayerCustomizeSheet
+import com.example.ui.screens.MiuixThemeSettingsPage
 import com.example.ui.theme.MiSansFontFamily
+import com.example.ui.theme.MiuixBarStyle
 import com.example.ui.theme.SonoraTypography
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -1588,7 +1590,7 @@ class ExampleRobolectricTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("now_playing_customize_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Customize Art & Buttons").assertIsDisplayed()
+        composeRule.onNodeWithText("Customize Expressive+").assertIsDisplayed()
         composeRule.onNodeWithTag("np_menu_lyrics_placement_above_seek_bar").performScrollTo().performClick()
         composeRule.waitForIdle()
 
@@ -1603,7 +1605,9 @@ class ExampleRobolectricTest {
         val lyricBottom = composeRule.onNodeWithTag("expressive_plus_lyrics_preview").fetchSemanticsNode().boundsInRoot
         assertTrue("Lyric preview should move below transport buttons", lyricBottom.top >= playBottom.bottom - 4f)
 
-        // Switch to Expressive look and verify the customized placement carries over cleanly
+        // Apply live edit changes, then switch to Expressive look and verify the placement carries over cleanly
+        composeRule.onNodeWithTag("customize_apply_button").performClick()
+        composeRule.waitForIdle()
         look.value = NowPlayingLook.EXPRESSIVE
         composeRule.waitForIdle()
         val expPlay = composeRule.onNodeWithTag("now_playing_play_pause").fetchSemanticsNode().boundsInRoot
@@ -2689,58 +2693,74 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `enabling Miuix UI shows warning popup before switching and supports cancel or confirm`() {
+    fun `enabling Miuix UI switches directly without warning dialog and shows Theme Settings card`() {
         val miuixEnabled = mutableStateOf(false)
+        var openedThemeSettings = false
 
         composeRule.setContent {
-            SonoraTheme {
-                EchoXSettingsSheet(
-                    uiState = MusicLibraryUiState(miuixUiEnabled = miuixEnabled.value),
-                    cachedLyricsCount = 0,
-                    onDismiss = {},
-                    onSyncMusic = {},
-                    onRequestPermission = {},
-                    onImportFiles = {},
-                    onImportFolder = {},
-                    onThemeModeChange = {},
-                    onDynamicColorChange = {},
-                    onSelectPreferredLyricsSource = {},
-                    onToggleAutoFetchLyrics = {},
-                    onClearLyricsCache = {},
-                    onMiuixUiEnabledChange = { miuixEnabled.value = it }
-                )
+            if (miuixEnabled.value) {
+                EchoXMiuixTheme {
+                    EchoXSettingsSheet(
+                        uiState = MusicLibraryUiState(miuixUiEnabled = true),
+                        cachedLyricsCount = 0,
+                        onDismiss = {},
+                        onSyncMusic = {},
+                        onRequestPermission = {},
+                        onImportFiles = {},
+                        onImportFolder = {},
+                        onThemeModeChange = {},
+                        onDynamicColorChange = {},
+                        onSelectPreferredLyricsSource = {},
+                        onToggleAutoFetchLyrics = {},
+                        onClearLyricsCache = {},
+                        onMiuixUiEnabledChange = { miuixEnabled.value = it },
+                        onOpenMiuixThemeSettings = { openedThemeSettings = true }
+                    )
+                }
+            } else {
+                SonoraTheme {
+                    EchoXSettingsSheet(
+                        uiState = MusicLibraryUiState(miuixUiEnabled = false),
+                        cachedLyricsCount = 0,
+                        onDismiss = {},
+                        onSyncMusic = {},
+                        onRequestPermission = {},
+                        onImportFiles = {},
+                        onImportFolder = {},
+                        onThemeModeChange = {},
+                        onDynamicColorChange = {},
+                        onSelectPreferredLyricsSource = {},
+                        onToggleAutoFetchLyrics = {},
+                        onClearLyricsCache = {},
+                        onMiuixUiEnabledChange = { miuixEnabled.value = it },
+                        onOpenMiuixThemeSettings = { openedThemeSettings = true }
+                    )
+                }
             }
         }
         composeRule.waitForIdle()
 
-        // Clicking Miuix UI toggle when OFF opens warning popup rather than enabling immediately
+        // Clicking Miuix UI toggle enables it immediately with no warning dialog
         composeRule.onNodeWithTag("settings_miuix_ui_switch").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("miuix_enable_warning_dialog").assertIsDisplayed()
-        assertFalse(miuixEnabled.value)
-
-        // Cancel leaves M3 Expressive intact
-        composeRule.onNodeWithTag("miuix_warning_cancel_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("miuix_enable_warning_dialog").assertDoesNotExist()
-        assertFalse(miuixEnabled.value)
-
-        // Confirm switches Miuix UI ON
-        composeRule.onNodeWithTag("settings_miuix_ui_switch").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("miuix_warning_confirm_button").performClick()
         composeRule.waitForIdle()
         assertTrue(miuixEnabled.value)
+        composeRule.onNodeWithTag("miuix_enable_warning_dialog").assertDoesNotExist()
+
+        // Dedicated Theme Settings entry card appears at top of Settings
+        composeRule.onNodeWithTag("settings_open_miuix_theme_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedThemeSettings)
     }
 
     @Test
-    fun `when Miuix UI is active, Material 3 Expressive player controls are disabled and can be reenabled`() {
-        val miuixEnabled = mutableStateOf(true)
-
+    fun `when Miuix UI is active in Hybrid mode, Expressive player looks remain enabled while Album Art Theme is Monet-managed`() {
         composeRule.setContent {
             EchoXMiuixTheme {
                 EchoXSettingsSheet(
-                    uiState = MusicLibraryUiState(miuixUiEnabled = miuixEnabled.value),
+                    uiState = MusicLibraryUiState(miuixUiEnabled = true),
                     cachedLyricsCount = 0,
                     onDismiss = {},
                     onSyncMusic = {},
@@ -2752,23 +2772,18 @@ class ExampleRobolectricTest {
                     onSelectPreferredLyricsSource = {},
                     onToggleAutoFetchLyrics = {},
                     onClearLyricsCache = {},
-                    onMiuixUiEnabledChange = { miuixEnabled.value = it }
+                    onMiuixUiEnabledChange = {}
                 )
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("miuix_m3_disabled_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_open_miuix_theme_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_m3_disabled_banner").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_album_art_theme_switch").performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithTag("settings_np_look_expressive").performScrollTo().assertIsNotEnabled()
-        composeRule.onNodeWithTag("settings_art_size_slider").performScrollTo().assertIsNotEnabled()
-
-        // Toggling Material 3 Expressive back on restores controls
-        composeRule.onNodeWithTag("reenable_m3_expressive_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assertFalse(miuixEnabled.value)
-        composeRule.onNodeWithTag("settings_album_art_theme_switch").performScrollTo().assertIsEnabled()
         composeRule.onNodeWithTag("settings_np_look_expressive").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("settings_mini_player_style_extera").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("settings_art_size_slider").performScrollTo().assertIsEnabled()
     }
 
     @Test
@@ -3011,7 +3026,7 @@ class ExampleRobolectricTest {
     @Test
     @OptIn(ExperimentalSharedTransitionApi::class)
     @Config(qualifiers = "w412dp-h915dp")
-    fun `Miuix frosted bottom pill is icon-only with concentric circular indicator and pairs with frosted mini-player`() {
+    fun `Miuix frosted bottom pill renders Symbol icons with text labels, sliding oval indicator, and pairs with frosted mini-player`() {
         val currentRoute = mutableStateOf(SonoraRoutes.ROUTE_HOME)
         val isPlaying = mutableStateOf(true)
         val song = sampleSong(id = 901L, title = "Midnight City", artist = "M83")
@@ -3059,30 +3074,34 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("miuix_nav_active_indicator").assertIsDisplayed()
         composeRule.onNodeWithTag("mini_player_bar").assertIsDisplayed()
 
-        // No text labels should exist in the nav pill
-        composeRule.onNodeWithText("Home", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithText("Search", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithText("Library", useUnmergedTree = true).assertDoesNotExist()
+        // Text labels should render cleanly below Miuix Symbol icons
+        composeRule.onNodeWithTag("nav_home_label", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals("Home")
+        composeRule.onNodeWithTag("nav_search_label", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals("Search")
+        composeRule.onNodeWithTag("nav_library_label", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals("Library")
 
-        // Concentric indicator must be a true circle (width == height)
+        // Sliding pill indicator fills the active tab slot (wider than tall)
         val homeInd = composeRule.onNodeWithTag("miuix_nav_active_indicator", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        assertEquals(homeInd.width, homeInd.height, 1f)
+        assertTrue(homeInd.width > homeInd.height)
 
-        // Switch to Search — circle slides right
+        // Switch to Search — oval indicator slides right
         composeRule.onNodeWithTag("nav_search").performClick()
         composeRule.waitForIdle()
         assertEquals(SonoraRoutes.ROUTE_SEARCH, currentRoute.value)
-        composeRule.onNodeWithText("Search", useUnmergedTree = true).assertDoesNotExist()
         val searchInd = composeRule.onNodeWithTag("miuix_nav_active_indicator", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue(searchInd.left > homeInd.left)
 
-        // Switch to Library — circle slides further right
+        // Switch to Library — oval indicator slides further right
         composeRule.onNodeWithTag("nav_library").performClick()
         composeRule.waitForIdle()
         assertEquals(SonoraRoutes.ROUTE_LIBRARY, currentRoute.value)
-        composeRule.onNodeWithText("Library", useUnmergedTree = true).assertDoesNotExist()
         val libraryInd = composeRule.onNodeWithTag("miuix_nav_active_indicator", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue(libraryInd.left > searchInd.left)
@@ -3265,7 +3284,7 @@ class ExampleRobolectricTest {
 
         composeRule.onNodeWithTag("miuix_toggle_lyrics_preview").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("miuix_customize_reset_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("miuix_customize_reset_button").performClick()
         composeRule.waitForIdle()
         assertEquals(1, resetCount.value)
     }
@@ -3346,7 +3365,8 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `EchoXSettingsSheet keeps M3 layout disabled in Miuix mode while new player customizations remain enabled`() {
+    fun `EchoXSettingsSheet unlocks Expressive looks and all player layout customizations in Hybrid Miuix mode`() {
+        val look = mutableStateOf(NowPlayingLook.ACCORD)
         val backdrop = mutableStateOf(NowPlayingBackdropStyle.GRADIENT)
         val showVolume = mutableStateOf(true)
 
@@ -3355,6 +3375,7 @@ class ExampleRobolectricTest {
                 EchoXSettingsSheet(
                     uiState = MusicLibraryUiState(
                         miuixUiEnabled = true,
+                        nowPlayingLook = look.value,
                         backdropStyle = backdrop.value,
                         showVolumeSlider = showVolume.value
                     ),
@@ -3366,6 +3387,7 @@ class ExampleRobolectricTest {
                     onImportFolder = {},
                     onThemeModeChange = {},
                     onDynamicColorChange = {},
+                    onNowPlayingLookChange = { look.value = it },
                     onSelectPreferredLyricsSource = {},
                     onToggleAutoFetchLyrics = {},
                     onClearLyricsCache = {},
@@ -3376,7 +3398,13 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("settings_np_look_expressive").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("settings_np_look_expressive").performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals(NowPlayingLook.EXPRESSIVE, look.value)
+
+        composeRule.onNodeWithTag("settings_mini_player_style_extera").performScrollTo().assertIsEnabled()
+        composeRule.onNodeWithTag("settings_art_size_slider").performScrollTo().assertIsEnabled()
+
         composeRule.onNodeWithTag("settings_backdrop_pure_black").performScrollTo().assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertEquals(NowPlayingBackdropStyle.PURE_BLACK, backdrop.value)
@@ -3384,9 +3412,6 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_np_volume_slider_switch").performScrollTo().assertIsEnabled().performClick()
         composeRule.waitForIdle()
         assertFalse(showVolume.value)
-
-        composeRule.onNodeWithTag("settings_miuix_art_size_slider").performScrollTo().assertIsEnabled()
-        composeRule.onNodeWithTag("settings_miuix_lyrics_preview_switch").performScrollTo().assertIsEnabled()
     }
 
     @Test
@@ -4770,7 +4795,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `retro music player credit card is shown in settings open source credits`() {
+    fun `credits and info tab starts collapsed and expands to show my info and retro music player credit card`() {
         composeRule.setContent {
             SonoraTheme {
                 EchoXSettingsSheet(
@@ -4791,6 +4816,21 @@ class ExampleRobolectricTest {
         }
         composeRule.waitForIdle()
 
+        // Starts collapsed
+        composeRule.onNodeWithTag("settings_credits_info_toggle")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("credits_retro_music_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_my_info_section").assertDoesNotExist()
+
+        // Expanding reveals My Info, Telegram, License, and Open Source Credits
+        composeRule.onNodeWithTag("settings_credits_info_toggle").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_my_info_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_telegram_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_license_card").performScrollTo().assertIsDisplayed()
+
         val cardNode = composeRule.onNodeWithTag("credits_retro_music_card")
             .performScrollTo()
             .assertIsDisplayed()
@@ -4799,6 +4839,24 @@ class ExampleRobolectricTest {
             .joinToString(" ") { it.text }
         assertTrue(cardText.contains("Retro Music Player"))
         assertTrue(cardText.contains("GPL-3.0"))
+
+        val kodaNode = composeRule.onNodeWithTag("credits_koda_ivor_card")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+        val kodaText = kodaNode.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
+            .joinToString(" ") { it.text }
+        assertTrue(kodaText.contains("Koda"))
+        assertTrue(kodaText.contains("Ivorisnoob"))
+        assertTrue(kodaText.contains("GPL-3.0"))
+        composeRule.onNodeWithTag("credits_koda_github_link", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("credits_koda_profile_link", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("credits_koda_website_link", useUnmergedTree = true).assertIsDisplayed()
+
+        // Collapsing hides content again
+        composeRule.onNodeWithTag("settings_credits_info_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("credits_retro_music_card").assertDoesNotExist()
     }
 
     @Test
@@ -5073,6 +5131,156 @@ class ExampleRobolectricTest {
         assertTrue("Expected blur switch below preview ($pTop < $bTop)", bTop > pTop)
         assertTrue("Expected blur switch above header GIF button ($bTop < $hTop)", bTop < hTop)
         assertTrue(previewBounds.height > 0f && blurBounds.height > 0f && headerGifBounds.height > 0f)
+    }
+
+    @Test
+    fun `Miuix theme preferences and bar styles round-trip cleanly through SettingsBackupCodec`() {
+        val original = UserPreferences(
+            miuixUiEnabled = true,
+            miuixKeyColorIndex = 3,
+            miuixPaletteStyle = 2,
+            miuixColorSpec = 1,
+            miuixEnableSquircle = false,
+            miuixEnableBlur = false,
+            miuixScrollEndHapticEnabled = false,
+            miuixTopBarStyle = MiuixBarStyle.SOLID,
+            miuixNavBarStyle = MiuixBarStyle.SOLID
+        )
+        val json = SettingsBackupCodec.exportToJson(original)
+        val restored = SettingsBackupCodec.importFromJson(json).getOrThrow()
+
+        assertTrue(restored.miuixUiEnabled)
+        assertEquals(3, restored.miuixKeyColorIndex)
+        assertEquals(2, restored.miuixPaletteStyle)
+        assertEquals(1, restored.miuixColorSpec)
+        assertFalse(restored.miuixEnableSquircle)
+        assertFalse(restored.miuixEnableBlur)
+        assertFalse(restored.miuixScrollEndHapticEnabled)
+        assertEquals(MiuixBarStyle.SOLID, restored.miuixTopBarStyle)
+        assertEquals(MiuixBarStyle.SOLID, restored.miuixNavBarStyle)
+
+        val legacyRestored = SettingsBackupCodec.importFromJson("""{"version": 4}""").getOrThrow()
+        assertEquals(0, legacyRestored.miuixKeyColorIndex)
+        assertEquals(0, legacyRestored.miuixPaletteStyle)
+        assertEquals(0, legacyRestored.miuixColorSpec)
+        assertTrue(legacyRestored.miuixEnableSquircle)
+        assertTrue(legacyRestored.miuixEnableBlur)
+        assertTrue(legacyRestored.miuixScrollEndHapticEnabled)
+        assertEquals(MiuixBarStyle.GLASS, legacyRestored.miuixTopBarStyle)
+        assertEquals(MiuixBarStyle.GLASS, legacyRestored.miuixNavBarStyle)
+    }
+
+    @Test
+    @Config(qualifiers = "w412dp-h915dp")
+    fun `MiuixThemeSettingsPage previews light and dark modes, reveals Monet controls, and navigates back`() {
+        val themeMode = mutableStateOf(AppThemeMode.DARK)
+        val dynamicColor = mutableStateOf(false)
+        val keyColorIdx = mutableStateOf(0)
+        val paletteStyle = mutableStateOf(0)
+        val colorSpec = mutableStateOf(0)
+        val topBarStyle = mutableStateOf(MiuixBarStyle.GLASS)
+        val navBarStyle = mutableStateOf(MiuixBarStyle.GLASS)
+        val squircle = mutableStateOf(true)
+        val blur = mutableStateOf(true)
+        val scrollHaptic = mutableStateOf(true)
+        val animIntensity = mutableStateOf(AnimationIntensity.BALANCED)
+        var backed = false
+
+        composeRule.setContent {
+            EchoXMiuixTheme(
+                themeMode = themeMode.value,
+                dynamicColor = dynamicColor.value,
+                miuixKeyColorIndex = keyColorIdx.value,
+                miuixPaletteStyle = paletteStyle.value,
+                miuixColorSpec = colorSpec.value,
+                miuixEnableSquircle = squircle.value,
+                miuixEnableBlur = blur.value,
+                miuixScrollEndHapticEnabled = scrollHaptic.value,
+                miuixTopBarStyle = topBarStyle.value,
+                miuixNavBarStyle = navBarStyle.value
+            ) {
+                MiuixThemeSettingsPage(
+                    uiState = MusicLibraryUiState(
+                        miuixUiEnabled = true,
+                        themeMode = themeMode.value,
+                        dynamicColor = dynamicColor.value,
+                        miuixKeyColorIndex = keyColorIdx.value,
+                        miuixPaletteStyle = paletteStyle.value,
+                        miuixColorSpec = colorSpec.value,
+                        miuixTopBarStyle = topBarStyle.value,
+                        miuixNavBarStyle = navBarStyle.value,
+                        miuixEnableSquircle = squircle.value,
+                        miuixEnableBlur = blur.value,
+                        miuixScrollEndHapticEnabled = scrollHaptic.value,
+                        animationIntensity = animIntensity.value
+                    ),
+                    onBack = { backed = true },
+                    onThemeModeChange = { themeMode.value = it },
+                    onDynamicColorChange = { dynamicColor.value = it },
+                    onKeyColorIndexChange = { keyColorIdx.value = it },
+                    onPaletteStyleChange = { paletteStyle.value = it },
+                    onColorSpecChange = { colorSpec.value = it },
+                    onTopBarStyleChange = { topBarStyle.value = it },
+                    onNavBarStyleChange = { navBarStyle.value = it },
+                    onEnableSquircleChange = { squircle.value = it },
+                    onEnableBlurChange = { blur.value = it },
+                    onScrollEndHapticChange = { scrollHaptic.value = it },
+                    onAnimationIntensityChange = { animIntensity.value = it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("miuix_theme_settings_page").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_preview_light_mode").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppThemeMode.LIGHT, themeMode.value)
+
+        composeRule.onNodeWithTag("miuix_preview_dark_mode").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppThemeMode.DARK, themeMode.value)
+
+        composeRule.onNodeWithTag("miuix_theme_follow_system_switch").performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppThemeMode.SYSTEM, themeMode.value)
+
+        // Enabling Monet reveals Key Color dropdown; setting key color > 0 reveals Palette Style & Color Spec
+        composeRule.onNodeWithTag("miuix_theme_key_color_dropdown").assertDoesNotExist()
+        composeRule.onNodeWithTag("miuix_theme_monet_switch").performClick()
+        composeRule.waitForIdle()
+        assertTrue(dynamicColor.value)
+        composeRule.onNodeWithTag("miuix_theme_key_color_dropdown").performScrollTo().assertIsDisplayed()
+
+        keyColorIdx.value = 1
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_theme_palette_style_dropdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_theme_color_spec_dropdown").performScrollTo().assertIsDisplayed()
+
+        // Chrome & Bars and Appearance & Interaction sections render and toggle properly
+        composeRule.onNodeWithTag("miuix_theme_settings_list").performScrollToKey("chromeBarsGroup")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_theme_topbar_style_dropdown").assertIsDisplayed()
+        composeRule.onNodeWithTag("miuix_theme_navbar_style_dropdown").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("miuix_theme_settings_list").performScrollToKey("appearanceGroup")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("miuix_theme_squircle_switch").performClick()
+        composeRule.waitForIdle()
+        assertFalse(squircle.value)
+
+        composeRule.onNodeWithTag("miuix_theme_blur_switch").performClick()
+        composeRule.waitForIdle()
+        assertFalse(blur.value)
+
+        composeRule.onNodeWithTag("miuix_theme_scroll_haptic_switch").performClick()
+        composeRule.waitForIdle()
+        assertFalse(scrollHaptic.value)
+
+        composeRule.onNodeWithTag("miuix_theme_animation_intensity_dropdown").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("miuix_theme_settings_back").performClick()
+        composeRule.waitForIdle()
+        assertTrue(backed)
     }
 }
 

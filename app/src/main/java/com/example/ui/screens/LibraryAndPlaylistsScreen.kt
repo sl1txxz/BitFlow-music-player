@@ -1,8 +1,14 @@
 package com.example.ui.screens
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,6 +39,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -40,19 +47,23 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
@@ -155,6 +166,8 @@ import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
+import com.example.ui.theme.miuixColorSpecFor
+import com.example.ui.theme.miuixPaletteStyleFor
 import com.example.ui.theme.rememberReducedMotion
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
@@ -235,6 +248,7 @@ fun LibraryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .miuixTopBarChrome()
                     .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -504,6 +518,7 @@ private fun PlaylistsTabPanel(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
+            .miuixScrollEndHaptic()
             .testTag("playlists_panel"),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -843,7 +858,9 @@ fun CollectionSongsDetailScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .miuixScrollEndHaptic(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
@@ -1035,14 +1052,15 @@ fun EchoXSettingsSheet(
     onOpenLyricsManager: () -> Unit = {},
     onTogglePreferLocalLyrics: (Boolean) -> Unit = {},
     onImportM3uPlaylist: () -> Unit = {},
-    onReplayFirstTimeSetup: () -> Unit = {}
+    onReplayFirstTimeSetup: () -> Unit = {},
+    onOpenMiuixThemeSettings: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
     val previewContextView = androidx.compose.ui.platform.LocalView.current
     val isMiuix = LocalIsMiuixUi.current
-    val m3ExpressiveEnabled = !uiState.miuixUiEnabled
-    var showMiuixEnableWarningDialog by remember { mutableStateOf(false) }
+    val albumArtThemeAllowed = !uiState.miuixUiEnabled
+    val navStyleAllowed = !uiState.miuixUiEnabled
     var showLayoutPickerDialog by remember { mutableStateOf(false) }
     var showHomeProfileDialog by remember { mutableStateOf(false) }
     var showCopyPlayerDialog by remember { mutableStateOf(false) }
@@ -1111,6 +1129,7 @@ fun EchoXSettingsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .miuixScrollEndHaptic()
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
                 .testTag("echox_settings_sheet"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1120,6 +1139,53 @@ fun EchoXSettingsSheet(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
+
+            if (uiState.miuixUiEnabled) {
+                val paletteLabel = miuixPaletteStyleFor(uiState.miuixPaletteStyle).name
+                val barSummary = "${uiState.miuixTopBarStyle.label} TopBar • ${uiState.miuixNavBarStyle.label} NavBar"
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    onClick = onOpenMiuixThemeSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .miuixCardChrome(cornerRadius = 18.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_open_miuix_theme_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Theme Settings",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "$paletteLabel • $barSummary",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Open Miuix Theme Settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             // Appearance, Theme, Album Art Theme, Now Playing Look & Miuix UI Switch
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1162,17 +1228,17 @@ fun EchoXSettingsSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = if (m3ExpressiveEnabled) 1f else 0.45f },
+                        .graphicsLayer { alpha = if (albumArtThemeAllowed) 1f else 0.45f },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Album Art Theme", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            if (m3ExpressiveEnabled) {
+                            if (albumArtThemeAllowed) {
                                 "Tint app theme from playing song's album art"
                             } else {
-                                "Disabled while Miuix UI is active"
+                                "Managed by Monet palettes while Miuix UI is active"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1180,7 +1246,7 @@ fun EchoXSettingsSheet(
                     }
                     Switch(
                         checked = uiState.albumArtTheme,
-                        enabled = m3ExpressiveEnabled,
+                        enabled = albumArtThemeAllowed,
                         onCheckedChange = onAlbumArtThemeChange,
                         modifier = Modifier.testTag("settings_album_art_theme_switch")
                     )
@@ -1196,13 +1262,11 @@ fun EchoXSettingsSheet(
                         text = "Now Playing Look",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (m3ExpressiveEnabled) 1f else 0.45f
-                        )
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (!m3ExpressiveEnabled) {
+                    if (uiState.miuixUiEnabled) {
                         Text(
-                            text = "Locked by Miuix UI",
+                            text = "Expressive looks unlocked",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -1211,7 +1275,7 @@ fun EchoXSettingsSheet(
                 ExpressiveLookSelectorGrid(
                     selectedLook = uiState.nowPlayingLook,
                     onSelect = onNowPlayingLookChange,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { look -> "settings_np_look_${look.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1223,7 +1287,7 @@ fun EchoXSettingsSheet(
                         echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
                         showLayoutPickerDialog = true
                     },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1252,17 +1316,8 @@ fun EchoXSettingsSheet(
                         text = "Mini Player Style",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (m3ExpressiveEnabled) 1f else 0.45f
-                        )
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (!m3ExpressiveEnabled) {
-                        Text(
-                            text = "Locked by Miuix UI",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
                 }
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -1274,7 +1329,7 @@ fun EchoXSettingsSheet(
                             selectedItem = uiState.miniPlayerStyle,
                             labelProvider = { it.label },
                             onSelect = onMiniPlayerStyleChange,
-                            enabled = m3ExpressiveEnabled,
+                            enabled = true,
                             testTagProvider = { style -> "settings_mini_player_style_${style.name.lowercase()}" },
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1295,12 +1350,12 @@ fun EchoXSettingsSheet(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (m3ExpressiveEnabled) 1f else 0.45f
+                            alpha = if (navStyleAllowed) 1f else 0.45f
                         )
                     )
-                    if (!m3ExpressiveEnabled) {
+                    if (!navStyleAllowed) {
                         Text(
-                            text = "Locked by Miuix UI",
+                            text = "Using Miuix Floating Pill",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -1311,7 +1366,7 @@ fun EchoXSettingsSheet(
                     selectedItem = uiState.navigationStyle,
                     labelProvider = { it.label },
                     onSelect = onNavigationStyleChange,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = navStyleAllowed,
                     testTagProvider = { style -> "settings_navigation_style_${style.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1415,7 +1470,7 @@ fun EchoXSettingsSheet(
                     }
                 }
 
-                // Separate Miuix UI (HyperOS) toggle with pre-activation warning confirmation
+                // Hybrid Miuix UI (HyperOS) toggle
                 Surface(
                     shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
                     color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer,
@@ -1427,7 +1482,9 @@ fun EchoXSettingsSheet(
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                         }
                     ),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .miuixCardChrome(cornerRadius = 16.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1443,53 +1500,16 @@ fun EchoXSettingsSheet(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Use Xiaomi HyperOS Miuix styling across tabs, sheets, and the Accord player",
+                                text = "Hybrid HyperOS glass chrome, squircles & Monet palettes with all Expressive player looks",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Switch(
                             checked = uiState.miuixUiEnabled,
-                            onCheckedChange = { targetEnabled ->
-                                if (targetEnabled && !uiState.miuixUiEnabled) {
-                                    showMiuixEnableWarningDialog = true
-                                } else if (!targetEnabled && uiState.miuixUiEnabled) {
-                                    onMiuixUiEnabledChange(false)
-                                }
-                            },
+                            onCheckedChange = onMiuixUiEnabledChange,
                             modifier = Modifier.testTag("settings_miuix_ui_switch")
                         )
-                    }
-                }
-
-                if (uiState.miuixUiEnabled) {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("miuix_m3_disabled_banner")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Material 3 Expressive Now Playing themes & layout customizations are disabled while Miuix UI is active.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            FilledTonalButton(
-                                onClick = { onMiuixUiEnabledChange(false) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("reenable_m3_expressive_button")
-                            ) {
-                                Text("Turn Material 3 Expressive On")
-                            }
-                        }
                     }
                 }
             }
@@ -1879,10 +1899,9 @@ fun EchoXSettingsSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Player Layout & Controls (applies to Material 3 Expressive Now Playing; disabled when Miuix UI is active)
+            // Player Layout & Controls (works across Miuix Hybrid and M3 Expressive themes)
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.graphicsLayer { alpha = if (m3ExpressiveEnabled) 1f else 0.45f }
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1903,7 +1922,7 @@ fun EchoXSettingsSheet(
                                 "Editing ${editingPlayerLook.label}"
                             }
                             Text(
-                                text = if (!m3ExpressiveEnabled) "Disabled while Miuix UI is enabled" else editingStatus,
+                                text = editingStatus,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.testTag("settings_editing_player_status")
@@ -1913,7 +1932,7 @@ fun EchoXSettingsSheet(
                     PlayerProfileQuickActionsRow(
                         onCopyToClick = { showCopyPlayerDialog = true },
                         onResetClick = resetEditingPlayer,
-                        enabled = m3ExpressiveEnabled
+                        enabled = true
                     )
                 }
 
@@ -1939,7 +1958,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = editingSettings.albumArtScale.coerceIn(0.55f, 1.50f),
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
                             updateEditingPlayer { it.copy(albumArtScale = stepped) }
@@ -1957,7 +1976,7 @@ fun EchoXSettingsSheet(
                     selectedItem = editingSettings.controlsPlacement,
                     labelProvider = { it.label },
                     onSelect = { v -> updateEditingPlayer { it.copy(controlsPlacement = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_placement_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1971,7 +1990,7 @@ fun EchoXSettingsSheet(
                     selectedItem = editingSettings.controlsAlignment,
                     labelProvider = { it.label },
                     onSelect = { v -> updateEditingPlayer { it.copy(controlsAlignment = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1991,7 +2010,7 @@ fun EchoXSettingsSheet(
                         }
                     },
                     onSelect = { v -> updateEditingPlayer { it.copy(buttonOrder = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_order_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2005,7 +2024,7 @@ fun EchoXSettingsSheet(
                     selectedItem = editingSettings.lyricsPlacement,
                     labelProvider = { it.label },
                     onSelect = { v -> updateEditingPlayer { it.copy(lyricsPlacement = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_lyrics_placement_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2019,7 +2038,7 @@ fun EchoXSettingsSheet(
                     selectedItem = editingSettings.lyricsAlignment,
                     labelProvider = { it.label },
                     onSelect = { v -> updateEditingPlayer { it.copy(lyricsAlignment = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_lyrics_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2042,7 +2061,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = 1f - editingSettings.controlsAlpha.coerceIn(0.15f, 1.0f),
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onValueChange = { transparency ->
                             val alpha = (1f - transparency).coerceIn(0.15f, 1.0f)
                             val stepped = ((alpha * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f)
@@ -2069,7 +2088,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = editingSettings.controlScale.coerceIn(0.85f, 1.15f),
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
                             updateEditingPlayer { it.copy(controlScale = stepped) }
@@ -2095,7 +2114,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = editingSettings.artCornerRadiusDp.coerceIn(0f, 48f),
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onValueChange = { raw ->
                             val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(0f, 48f)
                             updateEditingPlayer { it.copy(artCornerRadiusDp = snapped) }
@@ -2113,7 +2132,7 @@ fun EchoXSettingsSheet(
                     selectedItem = editingSettings.titleAlignment,
                     labelProvider = { it.label },
                     onSelect = { v -> updateEditingPlayer { it.copy(titleAlignment = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_title_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2127,7 +2146,7 @@ fun EchoXSettingsSheet(
                     selectedItem = editingSettings.seekBarStyle,
                     labelProvider = { it.label },
                     onSelect = { v -> updateEditingPlayer { it.copy(seekBarStyle = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_seek_style_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2141,7 +2160,7 @@ fun EchoXSettingsSheet(
                     selectedItem = editingSettings.nowPlayingAccentMode,
                     labelProvider = { it.label },
                     onSelect = { v -> updateEditingPlayer { it.copy(nowPlayingAccentMode = v) } },
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTagProvider = { "settings_accent_mode_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2163,7 +2182,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = editingSettings.cardCornerRadiusDp.coerceIn(8f, 32f),
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onValueChange = { raw ->
                             val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(8f, 32f)
                             updateEditingPlayer { it.copy(cardCornerRadiusDp = snapped) }
@@ -2189,7 +2208,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = editingSettings.elementSpacingDp.coerceIn(4f, 22f),
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onValueChange = { raw ->
                             val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(4f, 22f)
                             updateEditingPlayer { it.copy(elementSpacingDp = snapped) }
@@ -2215,7 +2234,7 @@ fun EchoXSettingsSheet(
                     }
                     Slider(
                         value = editingSettings.titleScale.coerceIn(0.85f, 1.25f),
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
                             updateEditingPlayer { it.copy(titleScale = stepped) }
@@ -2230,63 +2249,63 @@ fun EchoXSettingsSheet(
                 SettingsSwitchRow(
                     label = "Chunky Card Progress Bar",
                     checked = editingSettings.cardStyleFullWidthSeekBar,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_card_seek_bar_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(cardStyleFullWidthSeekBar = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Album Name",
                     checked = editingSettings.showAlbumName,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_album_name_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showAlbumName = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Format & Size Badge",
                     checked = editingSettings.showTrackBadge,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_track_badge_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showTrackBadge = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Header Theme Toggle",
                     checked = editingSettings.showHeaderThemeToggle,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_header_theme_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showHeaderThemeToggle = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Artwork Shadow",
                     checked = editingSettings.showArtShadow,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_art_shadow_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showArtShadow = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Seek Timestamps",
                     checked = editingSettings.showSeekTimes,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_seek_times_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showSeekTimes = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Lyrics Preview",
                     checked = editingSettings.showLyricsPreview,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_lyrics_preview_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showLyricsPreview = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Bottom Action Dock",
                     checked = editingSettings.showBottomDock,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_bottom_dock_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showBottomDock = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Ambient Glow",
                     checked = editingSettings.showAmbientGlow,
-                    enabled = m3ExpressiveEnabled,
+                    enabled = true,
                     testTag = "settings_np_ambient_glow_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showAmbientGlow = v) } }
                 )
@@ -2571,11 +2590,7 @@ fun EchoXSettingsSheet(
                         style = MaterialTheme.typography.bodyLarge
                     )
                     Text(
-                        text = if (m3ExpressiveEnabled) {
-                            "Tunes how snappy or bouncy Material 3 Expressive springs feel."
-                        } else {
-                            "Material 3 Expressive spring tuning is paused while Miuix UI is active."
-                        },
+                        text = "Tunes how snappy or bouncy UI and player animations feel.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2583,7 +2598,7 @@ fun EchoXSettingsSheet(
                         items = AnimationIntensity.entries,
                         selectedItem = uiState.animationIntensity,
                         labelProvider = { it.label },
-                        enabled = m3ExpressiveEnabled,
+                        enabled = true,
                         onSelect = { selected ->
                             echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
                             onAnimationIntensityChange(selected)
@@ -3113,355 +3128,603 @@ fun EchoXSettingsSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             val uriHandler = LocalUriHandler.current
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.testTag("settings_open_source_credits")
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Code,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "Open Source Credits",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Surface(
-                    onClick = {
-                        runCatching {
-                            uriHandler.openUri("https://github.com/RetroMusicPlayer/RetroMusicPlayer")
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("credits_retro_music_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Retro Music Player",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "GPL-3.0",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Default Home screen layout, quick action pills, welcome banner, and Suggestions collage inspired by and adapted from Retro Music Player for Android.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(top = 2.dp)
-                        ) {
-                            Text(
-                                text = "github.com/RetroMusicPlayer/RetroMusicPlayer",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.OpenInNew,
-                                contentDescription = "Open Retro Music Player on GitHub",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(13.dp)
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    onClick = {
-                        runCatching {
-                            uriHandler.openUri("https://github.com/exteraSquad/exteraGram")
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("credits_exteragram_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "exteraGram (@exteraSquad)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "GPL v3+",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Extera player look, wavy seekbar physics, CIELAB cover palette & rhythm ambient glow adapted from exteraGram for Android (Copyright @exteraGram, 2022-2026).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("credits_koda_ivor_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Koda (Ivor)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Editorial UI",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Editorial two-tone magazine player look, morphing die-cut polygon artwork, italic serif headline & asymmetric PLAY/PAUSE word-pill layout inspired by and adapted from Koda by Ivor (com.ivor.ivormusic).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    onClick = {
-                        runCatching {
-                            uriHandler.openUri("https://github.com/isaiahscape/shift")
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("credits_shift_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Shift (isaiahscape)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "GPL-3.0",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Apple Music-style Shift player, Poster layout, swept word-by-word lyrics, and swipeable visual layout picker adapted from Shift. Upstream inspirations noted by Shift: ReChord (@dabestakoh) and BitChord (Kushagra Singh & contributors).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    onClick = {
-                        runCatching {
-                            uriHandler.openUri("https://github.com/realidkroo/Mochy-Music")
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("credits_mochy_music_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Mochy Music (@realidkroo)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "GPL-3.0",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Poster skin concept featuring the curved bottom rim artwork mask and curved seek arc with tangent-rotated timestamps.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("credits_auris_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Auris (OreoMuncher45)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Credits",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Text(
-                            text = "Lyrics loading shimmer skeleton placeholder concept used while fetching synced lyrics.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Text(
-                    text = "Built with AndroidX Media3, Jetpack Compose, Material 3, Room, Coil, Miuix, and Haze.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+            var creditsExpanded by rememberSaveable { mutableStateOf(false) }
+            val reducedMotionForCredits = rememberReducedMotion()
+            val creditsChevronRotation by animateFloatAsState(
+                targetValue = if (creditsExpanded) 180f else 0f,
+                animationSpec = if (reducedMotionForCredits) snap() else ExpressiveMotion.snappyTween(200),
+                label = "creditsChevronRotation"
+            )
 
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_credits_info_section")
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     onClick = {
-                        runCatching {
-                            uriHandler.openUri("https://www.gnu.org/licenses/gpl-3.0.html")
-                        }
+                        echoXHaptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
+                        creditsExpanded = !creditsExpanded
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .miuixCardChrome(cornerRadius = 18.dp)
                         .minimumInteractiveComponentSize()
-                        .testTag("settings_license_card")
+                        .testTag("settings_credits_info_toggle")
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Column(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "License",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = "Credits & Info",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "GNU General Public License v3.0 or later (GPL-3.0-or-later)",
+                                text = "My info, license & open source credits",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.Rounded.OpenInNew,
-                            contentDescription = "Open GPL v3 license",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = if (creditsExpanded) "Collapse credits and info" else "Expand credits and info",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.graphicsLayer {
+                                rotationZ = creditsChevronRotation
+                            }
                         )
                     }
                 }
 
-                Button(
-                    onClick = {
-                        runCatching {
-                            uriHandler.openUri("https://t.me/undyingterminal")
-                        }
-                    },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("settings_telegram_button")
+                AnimatedVisibility(
+                    visible = creditsExpanded,
+                    enter = expandVertically(
+                        animationSpec = if (reducedMotionForCredits) snap() else ExpressiveMotion.snappyTween(220)
+                    ) + fadeIn(
+                        animationSpec = if (reducedMotionForCredits) snap() else ExpressiveMotion.snappyTween(180)
+                    ),
+                    exit = shrinkVertically(
+                        animationSpec = if (reducedMotionForCredits) snap() else ExpressiveMotion.snappyTween(180)
+                    ) + fadeOut(
+                        animationSpec = if (reducedMotionForCredits) snap() else ExpressiveMotion.snappyTween(140)
+                    )
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "Join on Telegram (@undyingterminal)",
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        // My Info & Community
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("settings_my_info_section")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Person,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "My Info",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "BitFlow",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "v${BuildConfig.VERSION_NAME}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Created by @undyingterminal • Build ${BuildConfig.VERSION_CODE}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        uriHandler.openUri("https://t.me/undyingterminal")
+                                    }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("settings_telegram_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Join on Telegram (@undyingterminal)",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = {
+                                    runCatching {
+                                        uriHandler.openUri("https://www.gnu.org/licenses/gpl-3.0.html")
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("settings_license_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = "License",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "GNU General Public License v3.0 or later (GPL-3.0-or-later)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInNew,
+                                        contentDescription = "Open GPL v3 license",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // Open Source Credits
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.testTag("settings_open_source_credits")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Code,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Open Source Credits",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Surface(
+                                onClick = {
+                                    runCatching {
+                                        uriHandler.openUri("https://github.com/RetroMusicPlayer/RetroMusicPlayer")
+                                    }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("credits_retro_music_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Retro Music Player",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "GPL-3.0",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Default Home screen layout, quick action pills, welcome banner, and Suggestions collage inspired by and adapted from Retro Music Player for Android.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "github.com/RetroMusicPlayer/RetroMusicPlayer",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.OpenInNew,
+                                            contentDescription = "Open Retro Music Player on GitHub",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    runCatching {
+                                        uriHandler.openUri("https://github.com/exteraSquad/exteraGram")
+                                    }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("credits_exteragram_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "exteraGram (@exteraSquad)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "GPL v3+",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Extera player look, wavy seekbar physics, CIELAB cover palette & rhythm ambient glow adapted from exteraGram for Android (Copyright @exteraGram, 2022-2026).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = {
+                                    runCatching {
+                                        uriHandler.openUri("https://github.com/Ivorisnoob/Koda")
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("credits_koda_ivor_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Koda (Ivor / @Ivorisnoob)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "GPL-3.0",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Editorial two-tone magazine player look, morphing die-cut polygon artwork, italic serif headline & asymmetric PLAY/PAUSE word-pill layout inspired by and adapted from Koda by Ivor (com.ivor.ivormusic).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    runCatching {
+                                                        uriHandler.openUri("https://github.com/Ivorisnoob/Koda")
+                                                    }
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                                .testTag("credits_koda_github_link")
+                                        ) {
+                                            Text(
+                                                text = "github.com/Ivorisnoob/Koda",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = "Open Koda on GitHub",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    runCatching {
+                                                        uriHandler.openUri("https://github.com/Ivorisnoob")
+                                                    }
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                                .testTag("credits_koda_profile_link")
+                                        ) {
+                                            Text(
+                                                text = "@Ivorisnoob",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = "Open Ivor's GitHub profile",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    runCatching {
+                                                        uriHandler.openUri("https://ivorisnoob.lol")
+                                                    }
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                                .testTag("credits_koda_website_link")
+                                        ) {
+                                            Text(
+                                                text = "ivorisnoob.lol",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = "Open Ivor's website",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = {
+                                    runCatching {
+                                        uriHandler.openUri("https://github.com/isaiahscape/shift")
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("credits_shift_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Shift (isaiahscape)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "GPL-3.0",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Apple Music-style Shift player, Poster layout, swept word-by-word lyrics, and swipeable visual layout picker adapted from Shift. Upstream inspirations noted by Shift: ReChord (@dabestakoh) and BitChord (Kushagra Singh & contributors).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                onClick = {
+                                    runCatching {
+                                        uriHandler.openUri("https://github.com/realidkroo/Mochy-Music")
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("credits_mochy_music_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Mochy Music (@realidkroo)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "GPL-3.0",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Poster skin concept featuring the curved bottom rim artwork mask and curved seek arc with tangent-rotated timestamps.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                    .testTag("credits_auris_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Auris (OreoMuncher45)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "Credits",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Lyrics loading shimmer skeleton placeholder concept used while fetching synced lyrics.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Built with AndroidX Media3, Jetpack Compose, Material 3, Room, Coil, Miuix, and Haze.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -3477,44 +3740,6 @@ fun EchoXSettingsSheet(
                     .testTag("settings_app_version")
             )
         }
-    }
-
-    if (showMiuixEnableWarningDialog) {
-        AlertDialog(
-            onDismissRequest = { showMiuixEnableWarningDialog = false },
-            shape = RoundedCornerShape(22.dp),
-            title = {
-                Text(
-                    text = "Switch to Miuix UI?",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "All Material 3 Expressive Now Playing themes and layout customizations will be disabled until you toggle the Material 3 Expressive theme back on."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showMiuixEnableWarningDialog = false
-                        onMiuixUiEnabledChange(true)
-                    },
-                    modifier = Modifier.testTag("miuix_warning_confirm_button")
-                ) {
-                    Text("Enable Miuix UI")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showMiuixEnableWarningDialog = false },
-                    modifier = Modifier.testTag("miuix_warning_cancel_button")
-                ) {
-                    Text("Cancel")
-                }
-            },
-            modifier = Modifier.testTag("miuix_enable_warning_dialog")
-        )
     }
 
     if (showLayoutPickerDialog) {

@@ -160,10 +160,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.ListView
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -787,7 +788,10 @@ fun MiuixAccordNowPlayingOverlay(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (favoriteSong) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
+                                        painter = rememberSymbolPainter(
+                                            symbol = if (favoriteSong) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
+                                            weight = SymbolWeights.Medium
+                                        ),
                                         contentDescription = if (favoriteSong) "Remove from favorites" else "Add to favorites",
                                         tint = Color.White,
                                         modifier = Modifier.size(18.dp)
@@ -1432,7 +1436,10 @@ private fun LiveSystemVolumeBar(
         )
 
         Icon(
-            imageVector = MiuixIcons.VolumeUp,
+            painter = rememberSymbolPainter(
+                symbol = MiuixIcons.Symbol.VolumeUp,
+                weight = SymbolWeights.Medium
+            ),
             contentDescription = "Higher volume",
             tint = Color.White.copy(alpha = 0.68f),
             modifier = Modifier.size(19.dp)
@@ -1621,6 +1628,7 @@ private fun AccordLyricsListPanel(
                     verticalArrangement = Arrangement.spacedBy(22.dp),
                     modifier = Modifier
                         .fillMaxSize()
+                        .miuixScrollEndHaptic()
                         .lyricsEdgeFadeMask(topFade = 0.06f, bottomFade = 0.14f)
                 ) {
                     itemsIndexed(
@@ -1778,6 +1786,7 @@ private fun AccordQueuePanel(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxSize()
+            .miuixScrollEndHaptic()
             .testTag("miuix_queue_view")
     ) {
         itemsIndexed(

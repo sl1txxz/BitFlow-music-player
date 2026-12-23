@@ -1,8 +1,11 @@
 /*
- * Editorial Player Screen for EchoX.
+ * Editorial Player Screen for EchoX / BitFlow.
  *
  * Inspired by & adapted idiomatically in Kotlin + Jetpack Compose from:
- * Koda (com.ivor.ivormusic) by Ivor — Editorial Player (two-tone magazine look).
+ * Koda (com.ivor.ivormusic) by Ivor (@Ivorisnoob) — GNU GPL v3.0
+ * Repository: https://github.com/Ivorisnoob/Koda
+ * Profile:    https://github.com/Ivorisnoob
+ * Website:    https://ivorisnoob.lol
  */
 
 package com.example.ui.screens

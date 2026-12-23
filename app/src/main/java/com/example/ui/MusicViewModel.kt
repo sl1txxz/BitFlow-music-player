@@ -48,6 +48,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
+import com.example.ui.theme.MiuixBarStyle
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
@@ -140,6 +141,14 @@ data class MusicLibraryUiState(
     val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
     val cardStyleFullWidthSeekBar: Boolean = true,
     val miuixUiEnabled: Boolean = false,
+    val miuixKeyColorIndex: Int = 0,
+    val miuixPaletteStyle: Int = 0,
+    val miuixColorSpec: Int = 0,
+    val miuixEnableSquircle: Boolean = true,
+    val miuixEnableBlur: Boolean = true,
+    val miuixScrollEndHapticEnabled: Boolean = true,
+    val miuixTopBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
+    val miuixNavBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
     val preferencesLoaded: Boolean = false,
     val backgroundUsagePromptDismissed: Boolean = false,
     val backgroundStatusLoaded: Boolean = false,
@@ -402,6 +411,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             nowPlayingAccentMode = inter.prefs.nowPlayingAccentMode,
             cardStyleFullWidthSeekBar = inter.prefs.cardStyleFullWidthSeekBar,
             miuixUiEnabled = inter.prefs.miuixUiEnabled,
+            miuixKeyColorIndex = inter.prefs.miuixKeyColorIndex,
+            miuixPaletteStyle = inter.prefs.miuixPaletteStyle,
+            miuixColorSpec = inter.prefs.miuixColorSpec,
+            miuixEnableSquircle = inter.prefs.miuixEnableSquircle,
+            miuixEnableBlur = inter.prefs.miuixEnableBlur,
+            miuixScrollEndHapticEnabled = inter.prefs.miuixScrollEndHapticEnabled,
+            miuixTopBarStyle = inter.prefs.miuixTopBarStyle,
+            miuixNavBarStyle = inter.prefs.miuixNavBarStyle,
             preferencesLoaded = true,
             backgroundUsagePromptDismissed = inter.prefs.backgroundUsagePromptDismissed,
             backgroundStatusLoaded = bgStatus.backgroundStatusLoaded,
@@ -1199,6 +1216,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setMiuixUiEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setMiuixUiEnabled(enabled) }
+    }
+
+    fun setMiuixKeyColorIndex(index: Int) {
+        viewModelScope.launch { prefsRepository.setMiuixKeyColorIndex(index) }
+    }
+
+    fun setMiuixPaletteStyle(styleIndex: Int) {
+        viewModelScope.launch { prefsRepository.setMiuixPaletteStyle(styleIndex) }
+    }
+
+    fun setMiuixColorSpec(specIndex: Int) {
+        viewModelScope.launch { prefsRepository.setMiuixColorSpec(specIndex) }
+    }
+
+    fun setMiuixEnableSquircle(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setMiuixEnableSquircle(enabled) }
+    }
+
+    fun setMiuixEnableBlur(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setMiuixEnableBlur(enabled) }
+    }
+
+    fun setMiuixScrollEndHapticEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setMiuixScrollEndHapticEnabled(enabled) }
+    }
+
+    fun setMiuixTopBarStyle(style: MiuixBarStyle) {
+        viewModelScope.launch { prefsRepository.setMiuixTopBarStyle(style) }
+    }
+
+    fun setMiuixNavBarStyle(style: MiuixBarStyle) {
+        viewModelScope.launch { prefsRepository.setMiuixNavBarStyle(style) }
     }
 
     fun setNowPlayingLook(look: NowPlayingLook) {

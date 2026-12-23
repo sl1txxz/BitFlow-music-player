@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,7 +59,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -83,7 +81,16 @@ import com.example.ui.isTopLevelSelected
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXHaptics
+import com.example.ui.theme.LocalIsMiuixUi
+import com.example.ui.theme.LocalMiuixBackdrop
+import com.example.ui.theme.LocalMiuixBlurEnabled
+import com.example.ui.theme.LocalMiuixHazeState
+import com.example.ui.theme.LocalMiuixNavBarStyle
+import com.example.ui.theme.LocalMiuixScrollEndHapticEnabled
+import com.example.ui.theme.LocalMiuixSquircleEnabled
+import com.example.ui.theme.LocalMiuixTopBarStyle
 import com.example.ui.theme.MiSansFontFamily
+import com.example.ui.theme.MiuixBarStyle
 import com.example.ui.theme.rememberReducedMotion
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -91,14 +98,24 @@ import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlurEffect
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Forward
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.symbol.Forward
+import top.yukonga.miuix.kmp.icon.symbol.MiHome
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
 internal fun MiuixBottomNavigationBar(
@@ -114,41 +131,57 @@ internal fun MiuixBottomNavigationBar(
     val echoXHaptics = LocalEchoXHaptics.current
     val miuixColors = MiuixTheme.colorScheme
     val isDark = miuixColors.background.luminance() < 0.5f
+    val navBarStyle = LocalMiuixNavBarStyle.current
+    val blurEnabled = LocalMiuixBlurEnabled.current
+    val miuixBackdrop = LocalMiuixBackdrop.current
+    val useGlassBar = navBarStyle == MiuixBarStyle.GLASS && blurEnabled && (miuixBackdrop != null || hazeState != null)
 
     val selectedIndex = remember(tabs, currentRoute) {
         tabs.indexOfFirst { isTopLevelSelected(currentRoute, it.route) }.coerceAtLeast(0)
     }
 
     val pillShape = CircleShape
-    val pillHeight = 68.dp
+    val pillHeight = 66.dp
     val innerInset = 4.dp
-    val indicatorSize = pillHeight - innerInset * 2 // 60.dp true circle concentric with outer 34.dp radius
+    val indicatorHeight = pillHeight - innerInset * 2
 
     val glassBaseTint = if (isDark) {
-        Color(0xFF000000).copy(alpha = 0.24f)
+        Color(0xFF000000).copy(alpha = 0.28f)
     } else {
-        Color(0xFFFFFFFF).copy(alpha = 0.38f)
+        Color(0xFFFFFFFF).copy(alpha = 0.48f)
     }
-    val fallbackTint = if (isDark) {
-        Color(0xFF1A1B1D).copy(alpha = 0.88f)
+    val fallbackTint = if (useGlassBar) {
+        if (isDark) {
+            Color(0xFF1A1B1D).copy(alpha = 0.88f)
+        } else {
+            Color(0xFFF2F3F6).copy(alpha = 0.90f)
+        }
     } else {
-        Color(0xFFF2F3F6).copy(alpha = 0.90f)
+        miuixColors.surfaceContainer
     }
     val subtleHairline = if (isDark) {
-        Color.White.copy(alpha = 0.14f)
+        Color.White.copy(alpha = if (useGlassBar) 0.14f else 0.10f)
     } else {
         Color.Black.copy(alpha = 0.08f)
     }
     val indicatorColor = if (isDark) {
-        Color(0xFF28292A)
+        if (useGlassBar) Color(0xFF28292A).copy(alpha = 0.92f) else miuixColors.surfaceContainerHighest
     } else {
-        Color(0xFFFFFFFF).copy(alpha = 0.94f)
+        if (useGlassBar) Color(0xFFFFFFFF).copy(alpha = 0.95f) else miuixColors.surface
     }
-    val activeContentColor = if (isDark) Color.White else Color(0xFF111214)
-    val inactiveContentColor = if (isDark) {
-        Color.White.copy(alpha = 0.92f)
+    val activeContentColor = if (useGlassBar) {
+        if (isDark) Color.White else Color(0xFF111214)
     } else {
-        Color(0xFF1F2126).copy(alpha = 0.78f)
+        miuixColors.primary
+    }
+    val inactiveContentColor = if (useGlassBar) {
+        if (isDark) {
+            Color.White.copy(alpha = 0.90f)
+        } else {
+            Color(0xFF1F2126).copy(alpha = 0.78f)
+        }
+    } else {
+        miuixColors.onSurfaceVariantActions
     }
 
     val hazeStyle = remember(glassBaseTint, fallbackTint) {
@@ -180,12 +213,13 @@ internal fun MiuixBottomNavigationBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
-                .padding(horizontal = 24.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
-                    .width(232.dp)
+                    .widthIn(min = 248.dp, max = 336.dp)
+                    .fillMaxWidth()
                     .height(pillHeight)
                     .shadow(
                         elevation = if (isDark) 10.dp else 8.dp,
@@ -195,10 +229,26 @@ internal fun MiuixBottomNavigationBar(
                     )
                     .clip(pillShape)
                     .then(
-                        if (hazeState != null) {
-                            Modifier.hazeEffect(state = hazeState, style = hazeStyle)
-                        } else {
-                            Modifier.background(fallbackTint)
+                        when {
+                            useGlassBar && miuixBackdrop != null -> {
+                                Modifier.drawBackdrop(
+                                    backdrop = miuixBackdrop,
+                                    shape = { pillShape },
+                                    effects = {
+                                        textureBlurEffect(
+                                            blurRadiusX = 24.dp.toPx(),
+                                            blurRadiusY = 24.dp.toPx(),
+                                            colors = BlurColors(listOf(BlendColorEntry(glassBaseTint)))
+                                        )
+                                    }
+                                )
+                            }
+                            useGlassBar && hazeState != null -> {
+                                Modifier.hazeEffect(state = hazeState, style = hazeStyle)
+                            }
+                            else -> {
+                                Modifier.background(fallbackTint)
+                            }
                         }
                     )
                     .border(width = 0.5.dp, color = subtleHairline, shape = pillShape)
@@ -211,13 +261,9 @@ internal fun MiuixBottomNavigationBar(
                             .padding(innerInset)
                     ) {
                         val slotCount = tabs.size.coerceAtLeast(1)
-                        val maxTravel = (maxWidth - indicatorSize).coerceAtLeast(0.dp)
-                        val stepFraction = if (slotCount > 1) {
-                            selectedIndex.toFloat() / (slotCount - 1).toFloat()
-                        } else {
-                            0.5f
-                        }
-                        val indicatorTargetX = (maxTravel * stepFraction).coerceIn(0.dp, maxTravel)
+                        val indicatorWidth = (maxWidth / slotCount.toFloat()).coerceAtLeast(48.dp)
+                        val maxTravel = (maxWidth - indicatorWidth).coerceAtLeast(0.dp)
+                        val indicatorTargetX = (indicatorWidth * selectedIndex.toFloat()).coerceIn(0.dp, maxTravel)
                         val indicatorX by animateDpAsState(
                             targetValue = indicatorTargetX,
                             animationSpec = if (reducedMotion) {
@@ -231,11 +277,10 @@ internal fun MiuixBottomNavigationBar(
                             label = "miuixGlassPillIndicatorX"
                         )
 
-                        // Matte flat dark circular disc
                         Box(
                             modifier = Modifier
                                 .offset(x = indicatorX)
-                                .size(indicatorSize)
+                                .size(width = indicatorWidth, height = indicatorHeight)
                                 .clip(CircleShape)
                                 .background(indicatorColor)
                                 .testTag("miuix_nav_active_indicator")
@@ -243,15 +288,14 @@ internal fun MiuixBottomNavigationBar(
 
                         Row(
                             modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             tabs.forEachIndexed { idx, dest ->
                                 val selected = idx == selectedIndex
-                                val miuixIcon = when (dest.route) {
-                                    SonoraRoutes.ROUTE_HOME -> MiuixIcons.Home
-                                    SonoraRoutes.ROUTE_SEARCH -> MiuixIcons.Search
-                                    else -> MiuixIcons.Music
+                                val miuixSymbol = when (dest.route) {
+                                    SonoraRoutes.ROUTE_HOME -> MiuixIcons.Symbol.MiHome
+                                    SonoraRoutes.ROUTE_SEARCH -> MiuixIcons.Symbol.Search
+                                    else -> MiuixIcons.Symbol.Music1
                                 }
                                 val iconTint by animateColorAsState(
                                     targetValue = if (selected) activeContentColor else inactiveContentColor,
@@ -261,7 +305,8 @@ internal fun MiuixBottomNavigationBar(
 
                                 Box(
                                     modifier = Modifier
-                                        .size(indicatorSize)
+                                        .weight(1f)
+                                        .fillMaxHeight()
                                         .minimumInteractiveComponentSize()
                                         .clip(CircleShape)
                                         .clickable(
@@ -274,12 +319,33 @@ internal fun MiuixBottomNavigationBar(
                                         .testTag(dest.testTag),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = miuixIcon,
-                                        contentDescription = dest.label,
-                                        tint = iconTint,
-                                        modifier = Modifier.size(26.dp)
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                        modifier = Modifier.padding(horizontal = 6.dp)
+                                    ) {
+                                        Icon(
+                                            painter = rememberSymbolPainter(
+                                                symbol = miuixSymbol,
+                                                weight = if (selected) SymbolWeights.Demibold else SymbolWeights.Medium
+                                            ),
+                                            contentDescription = dest.label,
+                                            tint = iconTint,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = dest.label,
+                                            color = iconTint,
+                                            fontFamily = MiSansFontFamily,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("${dest.testTag}_label")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -311,6 +377,11 @@ internal fun MiuixMiniPlayerBar(
     val miuixColors = MiuixTheme.colorScheme
     val isDark = miuixColors.background.luminance() < 0.5f
     val customBg = LocalCustomBackgroundConfig.current
+    val navBarStyle = LocalMiuixNavBarStyle.current
+    val blurEnabled = LocalMiuixBlurEnabled.current
+    val squircleEnabled = LocalMiuixSquircleEnabled.current
+    val miuixBackdrop = LocalMiuixBackdrop.current
+    val useGlassBar = navBarStyle == MiuixBarStyle.GLASS && blurEnabled && (miuixBackdrop != null || hazeState != null)
 
     var artTint by remember(song.id) { mutableStateOf<Color?>(null) }
     LaunchedEffect(song.effectiveArtUri) {
@@ -333,11 +404,12 @@ internal fun MiuixMiniPlayerBar(
         }
         blendedBase.copy(alpha = targetAlpha)
     }
-    val fallbackCardColor = remember(blendedBase, isDark, customBg.isActive, customBg.cardOpacity) {
-        val fallbackAlpha = if (customBg.isActive) {
-            (customBg.cardOpacity + 0.24f).coerceIn(0.65f, 0.94f)
-        } else {
-            if (isDark) 0.88f else 0.92f
+    val fallbackCardColor = remember(blendedBase, isDark, customBg.isActive, customBg.cardOpacity, useGlassBar) {
+        val fallbackAlpha = when {
+            customBg.isActive -> (customBg.cardOpacity + 0.24f).coerceIn(0.65f, 0.94f)
+            !useGlassBar -> 0.98f
+            isDark -> 0.88f
+            else -> 0.92f
         }
         blendedBase.copy(alpha = fallbackAlpha)
     }
@@ -353,7 +425,8 @@ internal fun MiuixMiniPlayerBar(
         label = "miuixMiniFallback"
     )
 
-    val cardShape = RoundedCornerShape(18.dp)
+    val cardRadius = 18.dp
+    val cardShape = RoundedCornerShape(cardRadius)
     val cardHairline = if (isDark) {
         Color.White.copy(alpha = 0.12f)
     } else {
@@ -434,15 +507,43 @@ internal fun MiuixMiniPlayerBar(
                     ambientColor = Color.Black.copy(alpha = if (isDark) 0.40f else 0.14f),
                     spotColor = Color.Black.copy(alpha = if (isDark) 0.45f else 0.16f)
                 )
-                .clip(cardShape)
                 .then(
-                    if (hazeState != null) {
-                        Modifier.hazeEffect(state = hazeState, style = hazeStyle)
+                    if (squircleEnabled) {
+                        Modifier.squircleClip(cardRadius)
                     } else {
-                        Modifier.background(animatedFallback)
+                        Modifier.clip(cardShape)
                     }
                 )
-                .border(width = 0.5.dp, color = cardHairline, shape = cardShape)
+                .then(
+                    when {
+                        useGlassBar && miuixBackdrop != null -> {
+                            Modifier.drawBackdrop(
+                                backdrop = miuixBackdrop,
+                                shape = { cardShape },
+                                effects = {
+                                    textureBlurEffect(
+                                        blurRadiusX = 24.dp.toPx(),
+                                        blurRadiusY = 24.dp.toPx(),
+                                        colors = BlurColors(listOf(BlendColorEntry(animatedTint)))
+                                    )
+                                }
+                            )
+                        }
+                        useGlassBar && hazeState != null -> {
+                            Modifier.hazeEffect(state = hazeState, style = hazeStyle)
+                        }
+                        else -> {
+                            Modifier.background(animatedFallback)
+                        }
+                    }
+                )
+                .then(
+                    if (squircleEnabled) {
+                        Modifier.squircleBorder(width = 0.5.dp, color = cardHairline, cornerRadius = cardRadius)
+                    } else {
+                        Modifier.border(width = 0.5.dp, color = cardHairline, shape = cardShape)
+                    }
+                )
                 .horizontalSwipeToSkip(
                     state = miniSwipeState,
                     reducedMotion = reducedMotion,
@@ -522,7 +623,10 @@ internal fun MiuixMiniPlayerBar(
                                     label = "miuixMiniPlayIcon"
                                 ) { playing ->
                                     Icon(
-                                        imageVector = if (playing) MiuixIcons.Pause else MiuixIcons.Play,
+                                        painter = rememberSymbolPainter(
+                                            symbol = if (playing) MiuixIcons.Symbol.Pause else MiuixIcons.Symbol.Play,
+                                            weight = SymbolWeights.Medium
+                                        ),
                                         contentDescription = if (playing) "Pause" else "Play",
                                         tint = miuixColors.onPrimary,
                                         modifier = Modifier.size(20.dp)
@@ -551,7 +655,10 @@ internal fun MiuixMiniPlayerBar(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = MiuixIcons.Forward,
+                                    painter = rememberSymbolPainter(
+                                        symbol = MiuixIcons.Symbol.Forward,
+                                        weight = SymbolWeights.Medium
+                                    ),
                                     contentDescription = "Skip next",
                                     tint = primaryTextColor,
                                     modifier = Modifier.size(19.dp)
@@ -577,17 +684,150 @@ internal fun MiuixMiniPlayerBar(
 @Composable
 internal fun MiuixSettingsCardGroup(
     modifier: Modifier = Modifier,
-    cornerRadius: Int = 16,
+    cornerRadius: Int = 18,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
 ) {
+    val squircleEnabled = LocalMiuixSquircleEnabled.current
+    val blurEnabled = LocalMiuixBlurEnabled.current
+    val hazeState = LocalMiuixHazeState.current
+    val customBg = LocalCustomBackgroundConfig.current
+    val miuixColors = MiuixTheme.colorScheme
+    val surfaceColor = miuixColors.surfaceContainer
+    val shapeRadius = cornerRadius.dp
+    val hairline = miuixColors.dividerLine.copy(alpha = 0.55f)
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .then(
+            if (squircleEnabled) {
+                Modifier.squircleClip(shapeRadius)
+            } else {
+                Modifier.clip(RoundedCornerShape(shapeRadius))
+            }
+        )
+        .then(
+            if (blurEnabled && hazeState != null && customBg.isActive) {
+                val style = remember(surfaceColor, customBg.cardOpacity) {
+                    HazeStyle(
+                        backgroundColor = surfaceColor.copy(alpha = customBg.cardOpacity.coerceIn(0.35f, 0.90f)),
+                        tint = HazeTint(surfaceColor.copy(alpha = (customBg.cardOpacity * 0.65f).coerceIn(0.25f, 0.68f))),
+                        blurRadius = 22.dp,
+                        noiseFactor = 0f
+                    )
+                }
+                Modifier.hazeEffect(state = hazeState, style = style)
+            } else {
+                Modifier
+            }
+        )
+        .then(
+            if (squircleEnabled) {
+                Modifier.squircleBorder(width = 0.5.dp, color = hairline, cornerRadius = shapeRadius)
+            } else {
+                Modifier.border(width = 0.5.dp, color = hairline, shape = RoundedCornerShape(shapeRadius))
+            }
+        )
+
     MiuixCard(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = cornerRadius.dp,
+        modifier = cardModifier,
+        cornerRadius = shapeRadius,
         insideMargin = PaddingValues(14.dp),
         colors = MiuixCardDefaults.defaultColors(
-            color = MiuixTheme.colorScheme.surfaceContainer,
-            contentColor = MiuixTheme.colorScheme.onSurface
+            color = if (blurEnabled && hazeState != null && customBg.isActive) Color.Transparent else surfaceColor,
+            contentColor = miuixColors.onSurface
         ),
         content = content
     )
 }
+
+@Composable
+internal fun Modifier.miuixCardChrome(
+    cornerRadius: androidx.compose.ui.unit.Dp = 18.dp,
+    borderColor: Color? = null,
+    borderWidth: androidx.compose.ui.unit.Dp = 0.5.dp,
+    applyLiveBlur: Boolean = true
+): Modifier {
+    if (!LocalIsMiuixUi.current) return this
+    val squircleEnabled = LocalMiuixSquircleEnabled.current
+    val blurEnabled = LocalMiuixBlurEnabled.current
+    val hazeState = LocalMiuixHazeState.current
+    val customBg = LocalCustomBackgroundConfig.current
+    val miuixColors = MiuixTheme.colorScheme
+    val resolvedBorder = borderColor ?: miuixColors.dividerLine.copy(alpha = 0.5f)
+    val clipped = if (squircleEnabled) {
+        this.squircleClip(cornerRadius)
+    } else {
+        this.clip(RoundedCornerShape(cornerRadius))
+    }
+    val blurred = if (applyLiveBlur && blurEnabled && hazeState != null && customBg.isActive) {
+        val style = remember(miuixColors.surfaceContainer, customBg.cardOpacity) {
+            HazeStyle(
+                backgroundColor = miuixColors.surfaceContainer.copy(alpha = customBg.cardOpacity.coerceIn(0.35f, 0.92f)),
+                tint = HazeTint(miuixColors.surfaceContainer.copy(alpha = (customBg.cardOpacity * 0.65f).coerceIn(0.24f, 0.68f))),
+                blurRadius = 22.dp,
+                noiseFactor = 0f
+            )
+        }
+        clipped.hazeEffect(state = hazeState, style = style)
+    } else {
+        clipped
+    }
+    return if (squircleEnabled) {
+        blurred.squircleBorder(width = borderWidth, color = resolvedBorder, cornerRadius = cornerRadius)
+    } else {
+        blurred.border(width = borderWidth, color = resolvedBorder, shape = RoundedCornerShape(cornerRadius))
+    }
+}
+
+@Composable
+internal fun Modifier.miuixScrollEndHaptic(): Modifier {
+    val isMiuix = LocalIsMiuixUi.current
+    val enabled = LocalMiuixScrollEndHapticEnabled.current
+    return if (isMiuix && enabled) this.scrollEndHaptic() else this
+}
+
+@Composable
+internal fun Modifier.miuixTopBarChrome(
+    cornerRadius: androidx.compose.ui.unit.Dp = 0.dp
+): Modifier {
+    if (!LocalIsMiuixUi.current) return this
+    val topBarStyle = LocalMiuixTopBarStyle.current
+    val blurEnabled = LocalMiuixBlurEnabled.current
+    val miuixBackdrop = LocalMiuixBackdrop.current
+    val hazeState = LocalMiuixHazeState.current
+    val miuixColors = MiuixTheme.colorScheme
+    val useGlass = topBarStyle == MiuixBarStyle.GLASS && blurEnabled && (miuixBackdrop != null || hazeState != null)
+    val glassTint = miuixColors.surface.copy(alpha = 0.72f)
+    val shape = RoundedCornerShape(cornerRadius)
+    return when {
+        useGlass && miuixBackdrop != null -> {
+            this.drawBackdrop(
+                backdrop = miuixBackdrop,
+                shape = { shape },
+                effects = {
+                    textureBlurEffect(
+                        blurRadiusX = 20.dp.toPx(),
+                        blurRadiusY = 20.dp.toPx(),
+                        colors = BlurColors(listOf(BlendColorEntry(glassTint)))
+                    )
+                }
+            )
+        }
+        useGlass && hazeState != null -> {
+            val style = remember(glassTint, miuixColors.surface) {
+                HazeStyle(
+                    backgroundColor = miuixColors.surface.copy(alpha = 0.88f),
+                    tint = HazeTint(glassTint),
+                    blurRadius = 24.dp,
+                    noiseFactor = 0f
+                )
+            }
+            this.hazeEffect(state = hazeState, style = style)
+        }
+        topBarStyle == MiuixBarStyle.SOLID -> {
+            this.background(miuixColors.surface)
+        }
+        else -> this
+    }
+}
+
+

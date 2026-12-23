@@ -15,27 +15,90 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.TextStyles
+import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import top.yukonga.miuix.kmp.theme.defaultTextStyles
 
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+
 val LocalIsMiuixUi = staticCompositionLocalOf { false }
+val LocalMiuixSquircleEnabled = staticCompositionLocalOf { true }
+val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
+val LocalMiuixScrollEndHapticEnabled = staticCompositionLocalOf { true }
+val LocalMiuixTopBarStyle = staticCompositionLocalOf { MiuixBarStyle.GLASS }
+val LocalMiuixNavBarStyle = staticCompositionLocalOf { MiuixBarStyle.GLASS }
+val LocalMiuixHazeState = staticCompositionLocalOf<HazeState?> { null }
+val LocalMiuixBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+val MiuixKeyColors: List<Pair<String, Color>> = listOf(
+    "Blue" to Color(0xFF3482FF),
+    "Green" to Color(0xFF36D167),
+    "Purple" to Color(0xFF7C4DFF),
+    "Yellow" to Color(0xFFFFB21D),
+    "Orange" to Color(0xFFFF5722),
+    "Pink" to Color(0xFFE91E63),
+    "Teal" to Color(0xFF00BCD4)
+)
+
+val MiuixSpec2025SupportedPaletteStyles: Set<ThemePaletteStyle> = setOf(
+    ThemePaletteStyle.TonalSpot,
+    ThemePaletteStyle.Neutral,
+    ThemePaletteStyle.Vibrant,
+    ThemePaletteStyle.Expressive
+)
+
+fun miuixKeyColorFor(index: Int): Color? =
+    if (index <= 0) null else MiuixKeyColors.getOrNull(index - 1)?.second
+
+fun miuixColorSpecFor(index: Int): ThemeColorSpec =
+    ThemeColorSpec.entries.getOrNull(index) ?: ThemeColorSpec.Spec2021
+
+fun miuixPaletteStyleFor(index: Int): ThemePaletteStyle =
+    ThemePaletteStyle.entries.getOrNull(index) ?: ThemePaletteStyle.TonalSpot
+
+fun monetMiuixThemeController(
+    mode: ColorSchemeMode,
+    keyColor: Color?,
+    colorSpec: ThemeColorSpec,
+    paletteStyle: ThemePaletteStyle,
+    isDark: Boolean? = null
+): ThemeController = ThemeController(
+    colorSchemeMode = mode,
+    keyColor = keyColor,
+    colorSpec = colorSpec,
+    paletteStyle = paletteStyle,
+    isDark = isDark
+)
 
 private val MiuixShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
 fun EchoXMiuixTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
     dynamicColor: Boolean = true,
+    miuixKeyColorIndex: Int = 0,
+    miuixPaletteStyle: Int = 0,
+    miuixColorSpec: Int = 0,
+    miuixEnableSquircle: Boolean = true,
+    miuixEnableBlur: Boolean = true,
+    miuixScrollEndHapticEnabled: Boolean = true,
+    miuixTopBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
+    miuixNavBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
     customBackgroundActive: Boolean = false,
     customBackgroundCardOpacity: Float = 0.56f,
     animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
@@ -49,15 +112,26 @@ fun EchoXMiuixTheme(
         AppThemeMode.LIGHT -> false
         AppThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val useMonet = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val keyColor = miuixKeyColorFor(miuixKeyColorIndex)
+    val useMonet = dynamicColor && (keyColor != null || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
     val schemeMode = when (themeMode) {
         AppThemeMode.DARK -> if (useMonet) ColorSchemeMode.MonetDark else ColorSchemeMode.Dark
         AppThemeMode.LIGHT -> if (useMonet) ColorSchemeMode.MonetLight else ColorSchemeMode.Light
         AppThemeMode.SYSTEM -> if (useMonet) ColorSchemeMode.MonetSystem else ColorSchemeMode.System
     }
-    val controller = remember(schemeMode) {
-        ThemeController(colorSchemeMode = schemeMode)
+    val spec = miuixColorSpecFor(miuixColorSpec)
+    val style = miuixPaletteStyleFor(miuixPaletteStyle)
+
+    val controller = remember(schemeMode, keyColor, spec, style, isDark) {
+        ThemeController(
+            colorSchemeMode = schemeMode,
+            keyColor = keyColor,
+            colorSpec = spec,
+            paletteStyle = style,
+            isDark = if (themeMode == AppThemeMode.SYSTEM) isDark else null
+        )
     }
+
     val reducedMotion = remember(context) { isSystemReducedMotion(context) }
     val echoXHaptics = rememberEchoXHaptics(
         enabled = hapticsEnabled,
@@ -66,6 +140,12 @@ fun EchoXMiuixTheme(
     ExpressiveMotion.currentIntensity = animationIntensity
 
     val miuixTextStyles = remember { buildMiSansTextStyles() }
+    val shaderSupported = remember {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            runCatching { isRuntimeShaderSupported() }.getOrDefault(false)
+    }
+    val effectiveSquircle = miuixEnableSquircle && shaderSupported
+    val effectiveBlur = miuixEnableBlur && shaderSupported
 
     MiuixTheme(
         controller = controller,
@@ -88,8 +168,21 @@ fun EchoXMiuixTheme(
             )
         }
 
+        val rootBackdrop = if (effectiveBlur) {
+            rememberLayerBackdrop()
+        } else {
+            null
+        }
+
         CompositionLocalProvider(
             LocalIsMiuixUi provides true,
+            LocalSquircleEnabled provides effectiveSquircle,
+            LocalMiuixSquircleEnabled provides effectiveSquircle,
+            LocalMiuixBlurEnabled provides miuixEnableBlur,
+            LocalMiuixScrollEndHapticEnabled provides (miuixScrollEndHapticEnabled && hapticsEnabled),
+            LocalMiuixTopBarStyle provides miuixTopBarStyle,
+            LocalMiuixNavBarStyle provides miuixNavBarStyle,
+            LocalMiuixBackdrop provides rootBackdrop,
             LocalEchoXExtendedColors provides extendedColors,
             LocalReducedMotion provides reducedMotion,
             LocalAnimationIntensity provides animationIntensity,
@@ -149,7 +242,7 @@ private fun miuixToMaterialColorScheme(miuix: Colors, isDark: Boolean): ColorSch
             surface = miuix.surface,
             onSurface = miuix.onSurface,
             surfaceVariant = miuix.surfaceVariant,
-            onSurfaceVariant = miuix.onSurfaceSecondary,
+            onSurfaceVariant = miuix.onSurfaceVariantSummary,
             surfaceContainerLowest = miuix.background,
             surfaceContainerLow = miuix.surface,
             surfaceContainer = miuix.surfaceContainer,
@@ -181,7 +274,7 @@ private fun miuixToMaterialColorScheme(miuix: Colors, isDark: Boolean): ColorSch
             surface = miuix.surface,
             onSurface = miuix.onSurface,
             surfaceVariant = miuix.surfaceVariant,
-            onSurfaceVariant = miuix.onSurfaceSecondary,
+            onSurfaceVariant = miuix.onSurfaceVariantSummary,
             surfaceContainerLowest = miuix.surfaceContainerHighest,
             surfaceContainerLow = miuix.surfaceContainerHigh,
             surfaceContainer = miuix.surfaceContainer,

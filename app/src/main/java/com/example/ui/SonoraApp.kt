@@ -148,6 +148,7 @@ import com.example.ui.screens.MiuixAccordNowPlayingOverlay
 import com.example.ui.screens.MiuixPlayerCustomizeSheet
 import com.example.ui.screens.MiuixBottomNavigationBar
 import com.example.ui.screens.MiuixMiniPlayerBar
+import com.example.ui.screens.MiuixThemeSettingsPage
 import com.example.ui.screens.NowPlayingCustomizationDraft
 import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.SearchScreen
@@ -162,15 +163,22 @@ import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.EchoXMiuixTheme
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.LocalIsMiuixUi
+import com.example.ui.theme.LocalMiuixBackdrop
+import com.example.ui.theme.LocalMiuixHazeState
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
+import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.SonoraTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.symbol.MiHome
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 
 object SonoraRoutes {
     const val ROUTE_HOME = "home"
@@ -255,6 +263,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var nowPlayingLaunchOrigin by remember { mutableStateOf<Rect?>(null) }
     var expandFromSongOrigin by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
+    var showMiuixThemeSettings by rememberSaveable { mutableStateOf(false) }
     var showHomeLayoutSheet by remember { mutableStateOf(false) }
     var showMiuixCustomizeSheet by remember { mutableStateOf(false) }
     var showMiuixCopyPlayerDialog by remember { mutableStateOf(false) }
@@ -633,6 +642,13 @@ fun SonoraApp(viewModel: MusicViewModel) {
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
         val miuixHazeState = remember { HazeState() }
+        val miuixBackdrop = LocalMiuixBackdrop.current
+
+        LaunchedEffect(uiState.miuixUiEnabled) {
+            if (!uiState.miuixUiEnabled && showMiuixThemeSettings) {
+                showMiuixThemeSettings = false
+            }
+        }
 
         val hasMiniPlayer = playbackState.currentSong != null
         val miniPlayerHeightDp = if (hasMiniPlayer) 80.dp else 0.dp
@@ -687,7 +703,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
         CompositionLocalProvider(
             LocalPlaybackProgress provides viewModel.playbackProgress,
             LocalSongLaunchOriginRecorder provides recordSongOrigin,
-            LocalCustomBackgroundConfig provides customBgConfig
+            LocalCustomBackgroundConfig provides customBgConfig,
+            LocalMiuixHazeState provides (if (uiState.miuixUiEnabled) miuixHazeState else null)
         ) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -774,15 +791,6 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         railIconTilt.snapTo(0f)
                                     }
                                 }
-                                val railIcon = if (uiState.miuixUiEnabled) {
-                                    when (dest.route) {
-                                        SonoraRoutes.ROUTE_HOME -> MiuixIcons.Home
-                                        SonoraRoutes.ROUTE_SEARCH -> MiuixIcons.Search
-                                        else -> MiuixIcons.Music
-                                    }
-                                } else {
-                                    if (selected) dest.selectedIcon else dest.unselectedIcon
-                                }
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = {
@@ -790,15 +798,36 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         navigateTopLevel(dest.route)
                                     },
                                     icon = {
-                                        Icon(
-                                            imageVector = railIcon,
-                                            contentDescription = dest.label,
-                                            modifier = Modifier.graphicsLayer {
-                                                scaleX = railIconBounce.value
-                                                scaleY = railIconBounce.value
-                                                rotationZ = railIconTilt.value
+                                        if (uiState.miuixUiEnabled) {
+                                            val miuixSymbol = when (dest.route) {
+                                                SonoraRoutes.ROUTE_HOME -> MiuixIcons.Symbol.MiHome
+                                                SonoraRoutes.ROUTE_SEARCH -> MiuixIcons.Symbol.Search
+                                                else -> MiuixIcons.Symbol.Music1
                                             }
-                                        )
+                                            MiuixIcon(
+                                                painter = rememberSymbolPainter(
+                                                    symbol = miuixSymbol,
+                                                    weight = if (selected) SymbolWeights.Demibold else SymbolWeights.Medium
+                                                ),
+                                                contentDescription = dest.label,
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = railIconBounce.value
+                                                    scaleY = railIconBounce.value
+                                                    rotationZ = railIconTilt.value
+                                                }
+                                            )
+                                        } else {
+                                            val railIcon = if (selected) dest.selectedIcon else dest.unselectedIcon
+                                            Icon(
+                                                imageVector = railIcon,
+                                                contentDescription = dest.label,
+                                                modifier = Modifier.graphicsLayer {
+                                                    scaleX = railIconBounce.value
+                                                    scaleY = railIconBounce.value
+                                                    rotationZ = railIconTilt.value
+                                                }
+                                            )
+                                        }
                                     },
                                     label = { Text(dest.label) },
                                     colors = NavigationRailItemDefaults.colors(
@@ -919,6 +948,13 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 .then(
                                     if (uiState.miuixUiEnabled) {
                                         Modifier
+                                            .then(
+                                                if (miuixBackdrop != null && !customBgConfig.isActive) {
+                                                    Modifier.layerBackdrop(miuixBackdrop)
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                             .hazeSource(state = miuixHazeState, zIndex = 1f)
                                             .background(
                                                 if (customBgConfig.isActive) Color.Transparent
@@ -1199,7 +1235,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                             .padding(horizontal = 14.dp)
                                             .padding(bottom = if (isBottomNavVisible) (if (uiState.miuixUiEnabled) 8.dp else 0.dp) else 10.dp)
                                     ) {
-                                        if (uiState.miuixUiEnabled) {
+                                        if (uiState.miuixUiEnabled && uiState.miniPlayerStyle == MiniPlayerStyle.EXPRESSIVE) {
                                             MiuixMiniPlayerBar(
                                                 playbackState = playbackState,
                                                 onExpand = expandFromMiniPlayer,
@@ -1281,7 +1317,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     .padding(horizontal = 20.dp, vertical = 10.dp)
                                     .navigationBarsPadding()
                             ) {
-                                if (uiState.miuixUiEnabled) {
+                                if (uiState.miuixUiEnabled && uiState.miniPlayerStyle == MiniPlayerStyle.EXPRESSIVE) {
                                     MiuixMiniPlayerBar(
                                         playbackState = playbackState,
                                         onExpand = expandFromMiniPlayer,
@@ -1452,7 +1488,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     originRect = nowPlayingLaunchOrigin,
                     reducedMotion = reducedMotion
                 ) {
-                if (uiState.miuixUiEnabled) {
+                if (uiState.miuixUiEnabled && uiState.nowPlayingLook == NowPlayingLook.ACCORD) {
                     LiveEditPreviewStage(
                         isLiveEditing = showMiuixCustomizeSheet,
                         peekFullScreen = miuixPeekFullScreen,
@@ -1490,6 +1526,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             onResetAudioParams = viewModel::resetAudioParameters,
                             onSelectQueueIndex = viewModel::skipToQueueIndex,
                             onEditTrackMetadata = viewModel::editTrackMetadata,
+                            showPlayerLookSwitcher = true,
+                            onNowPlayingLookChange = viewModel::setNowPlayingLook,
                             onOpenCustomize = openMiuixCustomizeEditor,
                             backdropStyle = activeMiuixDraft.backdropStyle,
                             showAmbientGlow = activeMiuixDraft.showAmbientGlow,
@@ -1646,7 +1684,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 }
             }
 
-            if (showMiuixCustomizeSheet && uiState.miuixUiEnabled && !miuixPeekFullScreen) {
+            if (showMiuixCustomizeSheet && uiState.miuixUiEnabled && uiState.nowPlayingLook == NowPlayingLook.ACCORD && !miuixPeekFullScreen) {
                 val draftMiuix = miuixCustomizeDraft ?: NowPlayingCustomizationDraft(
                     nowPlayingLook = uiState.nowPlayingLook,
                     albumArtScale = uiState.albumArtScale,
@@ -1965,7 +2003,32 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             }
                         }
                     },
-                    onMiuixUiEnabledChange = viewModel::setMiuixUiEnabled
+                    onMiuixUiEnabledChange = viewModel::setMiuixUiEnabled,
+                    onOpenMiuixThemeSettings = {
+                        showSettingsSheet = false
+                        showMiuixThemeSettings = true
+                    }
+                )
+            }
+
+            if (showMiuixThemeSettings && uiState.miuixUiEnabled) {
+                MiuixThemeSettingsPage(
+                    uiState = uiState,
+                    onBack = {
+                        showMiuixThemeSettings = false
+                        showSettingsSheet = true
+                    },
+                    onThemeModeChange = viewModel::setThemeMode,
+                    onDynamicColorChange = viewModel::setDynamicColor,
+                    onKeyColorIndexChange = viewModel::setMiuixKeyColorIndex,
+                    onPaletteStyleChange = viewModel::setMiuixPaletteStyle,
+                    onColorSpecChange = viewModel::setMiuixColorSpec,
+                    onTopBarStyleChange = viewModel::setMiuixTopBarStyle,
+                    onNavBarStyleChange = viewModel::setMiuixNavBarStyle,
+                    onEnableSquircleChange = viewModel::setMiuixEnableSquircle,
+                    onEnableBlurChange = viewModel::setMiuixEnableBlur,
+                    onScrollEndHapticChange = viewModel::setMiuixScrollEndHapticEnabled,
+                    onAnimationIntensityChange = viewModel::setAnimationIntensity
                 )
             }
 
@@ -2283,6 +2346,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
         EchoXMiuixTheme(
             themeMode = uiState.themeMode,
             dynamicColor = uiState.dynamicColor,
+            miuixKeyColorIndex = uiState.miuixKeyColorIndex,
+            miuixPaletteStyle = uiState.miuixPaletteStyle,
+            miuixColorSpec = uiState.miuixColorSpec,
+            miuixEnableSquircle = uiState.miuixEnableSquircle,
+            miuixEnableBlur = uiState.miuixEnableBlur,
+            miuixScrollEndHapticEnabled = uiState.miuixScrollEndHapticEnabled,
+            miuixTopBarStyle = uiState.miuixTopBarStyle,
+            miuixNavBarStyle = uiState.miuixNavBarStyle,
             customBackgroundActive = customBgConfig.isActive,
             customBackgroundCardOpacity = customBgConfig.cardOpacity,
             animationIntensity = uiState.animationIntensity,

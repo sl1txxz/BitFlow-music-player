@@ -496,6 +496,11 @@ enum class NowPlayingAccentMode(val label: String) {
     OCEAN_TEAL("Ocean Teal")
 }
 
+enum class MiuixBarStyle(val label: String) {
+    GLASS("Glass"),
+    SOLID("Solid")
+}
+
 @Composable
 fun SonoraTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,

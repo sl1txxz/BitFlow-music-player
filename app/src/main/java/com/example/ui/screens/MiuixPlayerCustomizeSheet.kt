@@ -211,6 +211,7 @@ fun MiuixPlayerCustomizeSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .miuixScrollEndHaptic()
                     .verticalScroll(rememberScrollState())
                     .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp)
                     .testTag("miuix_player_customize_sheet"),
