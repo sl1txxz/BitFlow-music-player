@@ -70,7 +70,8 @@ enum class NowPlayingLyricsPlacement(val label: String) {
 enum class NowPlayingSeekBarStyle(val label: String) {
     WAVY("Wavy"),
     FLAT("Flat"),
-    THICK("Bold")
+    THICK("Bold"),
+    WAVEFORM("Waveform")
 }
 
 enum class NowPlayingPlayButtonShape(val label: String) {
@@ -163,11 +164,69 @@ data class UserPreferences(
     val homeSectionOrder: List<HomeSectionId> = HomeSectionId.defaultOrder,
     val hiddenHomeSections: Set<HomeSectionId> = emptySet(),
     val shakeToShuffleEnabled: Boolean = false,
-    val shakeToShuffleSensitivity: Float = DEFAULT_SHAKE_SENSITIVITY
-)
+    val shakeToShuffleSensitivity: Float = DEFAULT_SHAKE_SENSITIVITY,
+    val perPlayerSettings: Map<NowPlayingLook, NowPlayingLookSettings> = emptyMap(),
+    val blacklistedFolders: Set<String> = emptySet(),
+    val lrcFolderUri: String? = null,
+    val preferLocalLyrics: Boolean = false,
+    val firstTimeSetupCompleted: Boolean = false,
+    val hasPersistedPreferences: Boolean = false
+) {
+    /**
+     * Returns the saved settings profile for [look], falling back to the flat
+     * active fields so pre-migration instances always behave consistently.
+     */
+    fun settingsFor(look: NowPlayingLook): NowPlayingLookSettings =
+        perPlayerSettings[look] ?: NowPlayingLookSettings.fromUserPreferences(this)
+
+    fun withActiveLookSettingsMirrored(
+        active: NowPlayingLookSettings,
+        map: Map<NowPlayingLook, NowPlayingLookSettings>
+    ): UserPreferences {
+        val c = active.clamped()
+        return copy(
+            albumArtScale = c.albumArtScale,
+            albumArtHorizontalAlign = c.albumArtHorizontalAlign,
+            albumArtVerticalAlign = c.albumArtVerticalAlign,
+            controlsPlacement = c.controlsPlacement,
+            controlsAlignment = c.controlsAlignment,
+            buttonOrder = c.buttonOrder,
+            controlsAlpha = c.controlsAlpha,
+            lyricsPlacement = c.lyricsPlacement,
+            lyricsAlignment = c.lyricsAlignment,
+            artCornerRadiusDp = c.artCornerRadiusDp,
+            showArtShadow = c.showArtShadow,
+            titleAlignment = c.titleAlignment,
+            showLyricsPreview = c.showLyricsPreview,
+            showBottomDock = c.showBottomDock,
+            showSeekTimes = c.showSeekTimes,
+            showAmbientGlow = c.showAmbientGlow,
+            seekBarStyle = c.seekBarStyle,
+            controlScale = c.controlScale,
+            cardCornerRadiusDp = c.cardCornerRadiusDp,
+            elementSpacingDp = c.elementSpacingDp,
+            titleScale = c.titleScale,
+            showAlbumName = c.showAlbumName,
+            showTrackBadge = c.showTrackBadge,
+            showHeaderThemeToggle = c.showHeaderThemeToggle,
+            nowPlayingAccentMode = c.nowPlayingAccentMode,
+            cardStyleFullWidthSeekBar = c.cardStyleFullWidthSeekBar,
+            showRemainingTime = c.showRemainingTime,
+            playButtonShape = c.playButtonShape,
+            backdropStyle = c.backdropStyle,
+            showArtistName = c.showArtistName,
+            showFavoriteButton = c.showFavoriteButton,
+            showSecondaryControls = c.showSecondaryControls,
+            showVolumeSlider = c.showVolumeSlider,
+            lyricsTextScale = c.lyricsTextScale,
+            playPauseArtZoom = c.playPauseArtZoom,
+            perPlayerSettings = map
+        )
+    }
+}
 
 object SettingsBackupCodec {
-    private const val BACKUP_FORMAT_VERSION = 4
+    private const val BACKUP_FORMAT_VERSION = 6
 
     fun exportToJson(prefs: UserPreferences): String {
         return JSONObject().apply {
@@ -254,6 +313,17 @@ object SettingsBackupCodec {
             put("hiddenHomeSections", HomeSectionId.encodeHidden(prefs.hiddenHomeSections))
             put("shakeToShuffleEnabled", prefs.shakeToShuffleEnabled)
             put("shakeToShuffleSensitivity", prefs.shakeToShuffleSensitivity.toDouble())
+            val effectiveMap = if (prefs.perPlayerSettings.isNotEmpty()) {
+                val activeFallback = NowPlayingLookSettings.fromUserPreferences(prefs)
+                NowPlayingLook.entries.associateWith { look ->
+                    prefs.perPlayerSettings[look] ?: activeFallback
+                }
+            } else {
+                NowPlayingLookSettings.seedAll(NowPlayingLookSettings.fromUserPreferences(prefs))
+            }
+            put("perPlayerSettings", NowPlayingLookSettings.encodeMapToJson(effectiveMap))
+            put("blacklistedFolders", encodeStringSet(prefs.blacklistedFolders))
+            put("preferLocalLyrics", prefs.preferLocalLyrics)
         }.toString(2)
     }
 
@@ -361,7 +431,37 @@ object SettingsBackupCodec {
                 "shakeToShuffleSensitivity",
                 DEFAULT_SHAKE_SENSITIVITY.toDouble()
             ).toFloat().coerceIn(0f, 1f)
-        )
+        ).let { imported ->
+            val fallback = NowPlayingLookSettings.fromUserPreferences(imported)
+            val perPlayer = NowPlayingLookSettings.decodeMapFromJson(
+                obj.optJSONObject("perPlayerSettings"),
+                fallback = fallback
+            )
+            val activeProfile = perPlayer[imported.nowPlayingLook] ?: fallback
+            imported.copy(
+                blacklistedFolders = decodeStringSet(obj.optString("blacklistedFolders")),
+                preferLocalLyrics = obj.optBoolean("preferLocalLyrics", false)
+            ).withActiveLookSettingsMirrored(activeProfile, perPlayer)
+        }
+    }
+
+    internal fun encodeStringSet(values: Set<String>): String {
+        val arr = org.json.JSONArray()
+        values.map { it.trim() }.filter { it.isNotEmpty() }.sorted().forEach { arr.put(it) }
+        return arr.toString()
+    }
+
+    internal fun decodeStringSet(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }.getOrDefault(emptySet())
     }
 
     internal fun encodeLyricsOffsets(offsets: Map<Long, Long>): String {
@@ -475,6 +575,11 @@ class UserPreferencesRepository(private val context: Context) {
         val HIDDEN_HOME_SECTIONS = stringPreferencesKey("hidden_home_sections")
         val SHAKE_TO_SHUFFLE_ENABLED = booleanPreferencesKey("shake_to_shuffle_enabled")
         val SHAKE_TO_SHUFFLE_SENSITIVITY = floatPreferencesKey("shake_to_shuffle_sensitivity")
+        val PER_PLAYER_SETTINGS_JSON = stringPreferencesKey("per_player_settings_json")
+        val BLACKLISTED_FOLDERS_JSON = stringPreferencesKey("blacklisted_folders_json")
+        val LRC_FOLDER_URI = stringPreferencesKey("lrc_folder_uri")
+        val PREFER_LOCAL_LYRICS = booleanPreferencesKey("prefer_local_lyrics")
+        val FIRST_TIME_SETUP_COMPLETED = booleanPreferencesKey("first_time_setup_completed")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
@@ -487,6 +592,26 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setSortOrder(value: SortOrder) = edit { it[Keys.SORT_ORDER] = value.name }
     suspend fun setShuffleEnabled(value: Boolean) = edit { it[Keys.SHUFFLE_ENABLED] = value }
+    suspend fun setBlacklistedFolders(folders: Set<String>) = edit {
+        it[Keys.BLACKLISTED_FOLDERS_JSON] = SettingsBackupCodec.encodeStringSet(folders)
+    }
+    suspend fun setFolderBlacklisted(folderKey: String, blacklisted: Boolean) = edit { prefs ->
+        val normalized = folderKey.trim()
+        if (normalized.isEmpty()) return@edit
+        val current = SettingsBackupCodec.decodeStringSet(prefs[Keys.BLACKLISTED_FOLDERS_JSON]).toMutableSet()
+        if (blacklisted) current.add(normalized) else current.removeAll { it.equals(normalized, ignoreCase = true) }
+        prefs[Keys.BLACKLISTED_FOLDERS_JSON] = SettingsBackupCodec.encodeStringSet(current)
+    }
+    suspend fun setLrcFolderUri(uri: String?) = edit { prefs ->
+        val cleaned = uri?.trim().orEmpty()
+        if (cleaned.isEmpty()) prefs.remove(Keys.LRC_FOLDER_URI) else prefs[Keys.LRC_FOLDER_URI] = cleaned
+    }
+    suspend fun setPreferLocalLyrics(enabled: Boolean) = edit {
+        it[Keys.PREFER_LOCAL_LYRICS] = enabled
+    }
+    suspend fun setFirstTimeSetupCompleted(completed: Boolean) = edit {
+        it[Keys.FIRST_TIME_SETUP_COMPLETED] = completed
+    }
     suspend fun setRepeatMode(value: RepeatMode) = edit { it[Keys.REPEAT_MODE] = value.name }
     suspend fun setPlaybackSpeed(value: Float) = edit { it[Keys.PLAYBACK_SPEED] = value.coerceIn(0.5f, 2.0f) }
     suspend fun setPlaybackPitch(value: Float) = edit { it[Keys.PLAYBACK_PITCH] = value.coerceIn(0.5f, 2.0f) }
@@ -494,7 +619,13 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setThemeMode(value: AppThemeMode) = edit { it[Keys.THEME_MODE] = value.name }
     suspend fun setDynamicColor(value: Boolean) = edit { it[Keys.DYNAMIC_COLOR] = value }
     suspend fun setAlbumArtTheme(value: Boolean) = edit { it[Keys.ALBUM_ART_THEME] = value }
-    suspend fun setNowPlayingLook(value: NowPlayingLook) = edit { it[Keys.NOW_PLAYING_LOOK] = value.name }
+    suspend fun setNowPlayingLook(value: NowPlayingLook) = edit { prefs ->
+        val map = readPerPlayerMap(prefs)
+        val targetSettings = map[value] ?: NowPlayingLookSettings.defaults()
+        prefs[Keys.NOW_PLAYING_LOOK] = value.name
+        writePerPlayerMap(prefs, map)
+        mirrorLookSettingsToFlatKeys(prefs, targetSettings)
+    }
     suspend fun setMiniPlayerStyle(value: MiniPlayerStyle) = edit { it[Keys.MINI_PLAYER_STYLE] = value.name }
     suspend fun setNavigationStyle(value: NavigationStyle) = edit { it[Keys.NAVIGATION_STYLE] = value.name }
     suspend fun setHomeStyle(value: HomeStyle) = edit { it[Keys.HOME_STYLE] = value.name }
@@ -513,22 +644,54 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setHomeBannerDim(value: Float) = edit { it[Keys.HOME_BANNER_DIM] = value.coerceIn(0f, 0.85f) }
     suspend fun setPreferredLyricsSource(value: LyricsSource) = edit { it[Keys.PREFERRED_LYRICS_SOURCE] = value.name }
     suspend fun setAutoFetchLyrics(value: Boolean) = edit { it[Keys.AUTO_FETCH_LYRICS] = value }
-    suspend fun setAlbumArtScale(value: Float) = edit { it[Keys.ALBUM_ART_SCALE] = value.coerceIn(0.55f, 1.50f) }
-    suspend fun setControlsPlacement(value: NowPlayingControlsPlacement) = edit { it[Keys.CONTROLS_PLACEMENT] = value.name }
-    suspend fun setControlsAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.CONTROLS_ALIGNMENT] = value.name }
-    suspend fun setButtonOrder(value: NowPlayingButtonOrder) = edit { it[Keys.BUTTON_ORDER] = value.name }
-    suspend fun setControlsAlpha(value: Float) = edit { it[Keys.CONTROLS_ALPHA] = value.coerceIn(0.15f, 1.0f) }
-    suspend fun setLyricsPlacement(value: NowPlayingLyricsPlacement) = edit { it[Keys.LYRICS_PLACEMENT] = value.name }
-    suspend fun setLyricsAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.LYRICS_ALIGNMENT] = value.name }
-    suspend fun setArtCornerRadiusDp(value: Float) = edit { it[Keys.ART_CORNER_RADIUS_DP] = value.coerceIn(0f, 48f) }
-    suspend fun setShowArtShadow(value: Boolean) = edit { it[Keys.SHOW_ART_SHADOW] = value }
-    suspend fun setTitleAlignment(value: NowPlayingControlsAlignment) = edit { it[Keys.TITLE_ALIGNMENT] = value.name }
-    suspend fun setShowLyricsPreview(value: Boolean) = edit { it[Keys.SHOW_LYRICS_PREVIEW] = value }
-    suspend fun setShowBottomDock(value: Boolean) = edit { it[Keys.SHOW_BOTTOM_DOCK] = value }
-    suspend fun setShowSeekTimes(value: Boolean) = edit { it[Keys.SHOW_SEEK_TIMES] = value }
-    suspend fun setShowAmbientGlow(value: Boolean) = edit { it[Keys.SHOW_AMBIENT_GLOW] = value }
-    suspend fun setSeekBarStyle(value: NowPlayingSeekBarStyle) = edit { it[Keys.SEEK_BAR_STYLE] = value.name }
-    suspend fun setControlScale(value: Float) = edit { it[Keys.CONTROL_SCALE] = value.coerceIn(0.85f, 1.15f) }
+    suspend fun setAlbumArtScale(value: Float) = updateActivePlayerSettings {
+        it.copy(albumArtScale = value.coerceIn(0.55f, 1.50f))
+    }
+    suspend fun setControlsPlacement(value: NowPlayingControlsPlacement) = updateActivePlayerSettings {
+        it.copy(controlsPlacement = value)
+    }
+    suspend fun setControlsAlignment(value: NowPlayingControlsAlignment) = updateActivePlayerSettings {
+        it.copy(controlsAlignment = value)
+    }
+    suspend fun setButtonOrder(value: NowPlayingButtonOrder) = updateActivePlayerSettings {
+        it.copy(buttonOrder = value)
+    }
+    suspend fun setControlsAlpha(value: Float) = updateActivePlayerSettings {
+        it.copy(controlsAlpha = value.coerceIn(0.15f, 1.0f))
+    }
+    suspend fun setLyricsPlacement(value: NowPlayingLyricsPlacement) = updateActivePlayerSettings {
+        it.copy(lyricsPlacement = value)
+    }
+    suspend fun setLyricsAlignment(value: NowPlayingControlsAlignment) = updateActivePlayerSettings {
+        it.copy(lyricsAlignment = value)
+    }
+    suspend fun setArtCornerRadiusDp(value: Float) = updateActivePlayerSettings {
+        it.copy(artCornerRadiusDp = value.coerceIn(0f, 48f))
+    }
+    suspend fun setShowArtShadow(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showArtShadow = value)
+    }
+    suspend fun setTitleAlignment(value: NowPlayingControlsAlignment) = updateActivePlayerSettings {
+        it.copy(titleAlignment = value)
+    }
+    suspend fun setShowLyricsPreview(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showLyricsPreview = value)
+    }
+    suspend fun setShowBottomDock(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showBottomDock = value)
+    }
+    suspend fun setShowSeekTimes(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showSeekTimes = value)
+    }
+    suspend fun setShowAmbientGlow(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showAmbientGlow = value)
+    }
+    suspend fun setSeekBarStyle(value: NowPlayingSeekBarStyle) = updateActivePlayerSettings {
+        it.copy(seekBarStyle = value)
+    }
+    suspend fun setControlScale(value: Float) = updateActivePlayerSettings {
+        it.copy(controlScale = value.coerceIn(0.85f, 1.15f))
+    }
     suspend fun setCustomBackgroundUri(uri: String?) = edit {
         if (uri.isNullOrBlank()) it.remove(Keys.CUSTOM_BG_URI) else it[Keys.CUSTOM_BG_URI] = uri
     }
@@ -540,32 +703,66 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setAnimationIntensity(value: AnimationIntensity) = edit { it[Keys.ANIMATION_INTENSITY] = value.name }
     suspend fun setHapticsEnabled(value: Boolean) = edit { it[Keys.HAPTICS_ENABLED] = value }
     suspend fun setHapticStrength(value: HapticStrength) = edit { it[Keys.HAPTIC_STRENGTH] = value.name }
-    suspend fun setCardCornerRadiusDp(value: Float) = edit { it[Keys.CARD_CORNER_RADIUS_DP] = value.coerceIn(8f, 32f) }
-    suspend fun setElementSpacingDp(value: Float) = edit { it[Keys.ELEMENT_SPACING_DP] = value.coerceIn(4f, 22f) }
-    suspend fun setTitleScale(value: Float) = edit { it[Keys.TITLE_SCALE] = value.coerceIn(0.85f, 1.25f) }
-    suspend fun setShowAlbumName(value: Boolean) = edit { it[Keys.SHOW_ALBUM_NAME] = value }
-    suspend fun setShowTrackBadge(value: Boolean) = edit { it[Keys.SHOW_TRACK_BADGE] = value }
-    suspend fun setShowHeaderThemeToggle(value: Boolean) = edit { it[Keys.SHOW_HEADER_THEME_TOGGLE] = value }
-    suspend fun setNowPlayingAccentMode(value: NowPlayingAccentMode) = edit { it[Keys.NOW_PLAYING_ACCENT_MODE] = value.name }
-    suspend fun setCardStyleFullWidthSeekBar(value: Boolean) = edit { it[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = value }
+    suspend fun setCardCornerRadiusDp(value: Float) = updateActivePlayerSettings {
+        it.copy(cardCornerRadiusDp = value.coerceIn(8f, 32f))
+    }
+    suspend fun setElementSpacingDp(value: Float) = updateActivePlayerSettings {
+        it.copy(elementSpacingDp = value.coerceIn(4f, 22f))
+    }
+    suspend fun setTitleScale(value: Float) = updateActivePlayerSettings {
+        it.copy(titleScale = value.coerceIn(0.85f, 1.25f))
+    }
+    suspend fun setShowAlbumName(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showAlbumName = value)
+    }
+    suspend fun setShowTrackBadge(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showTrackBadge = value)
+    }
+    suspend fun setShowHeaderThemeToggle(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showHeaderThemeToggle = value)
+    }
+    suspend fun setNowPlayingAccentMode(value: NowPlayingAccentMode) = updateActivePlayerSettings {
+        it.copy(nowPlayingAccentMode = value)
+    }
+    suspend fun setCardStyleFullWidthSeekBar(value: Boolean) = updateActivePlayerSettings {
+        it.copy(cardStyleFullWidthSeekBar = value)
+    }
     suspend fun setMiuixUiEnabled(value: Boolean) = edit { it[Keys.MIUIX_UI_ENABLED] = value }
     suspend fun setBackgroundUsagePromptDismissed(value: Boolean) = edit {
         it[Keys.BACKGROUND_USAGE_PROMPT_DISMISSED] = value
     }
-    suspend fun setShowRemainingTime(value: Boolean) = edit { it[Keys.SHOW_REMAINING_TIME] = value }
-    suspend fun setPlayButtonShape(value: NowPlayingPlayButtonShape) = edit { it[Keys.PLAY_BUTTON_SHAPE] = value.name }
-    suspend fun setBackdropStyle(value: NowPlayingBackdropStyle) = edit { it[Keys.BACKDROP_STYLE] = value.name }
-    suspend fun setShowArtistName(value: Boolean) = edit { it[Keys.SHOW_ARTIST_NAME] = value }
-    suspend fun setShowFavoriteButton(value: Boolean) = edit { it[Keys.SHOW_FAVORITE_BUTTON] = value }
-    suspend fun setShowSecondaryControls(value: Boolean) = edit { it[Keys.SHOW_SECONDARY_CONTROLS] = value }
-    suspend fun setShowVolumeSlider(value: Boolean) = edit { it[Keys.SHOW_VOLUME_SLIDER] = value }
-    suspend fun setLyricsTextScale(value: Float) = edit { it[Keys.LYRICS_TEXT_SCALE] = value.coerceIn(0.85f, 1.35f) }
-    suspend fun setPlayPauseArtZoom(value: Boolean) = edit { it[Keys.PLAY_PAUSE_ART_ZOOM] = value }
-    suspend fun setAlbumArtHorizontalAlign(value: Float) = edit {
-        it[Keys.ALBUM_ART_HORIZONTAL_ALIGN] = value.coerceIn(-1f, 1f)
+    suspend fun setShowRemainingTime(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showRemainingTime = value)
     }
-    suspend fun setAlbumArtVerticalAlign(value: Float) = edit {
-        it[Keys.ALBUM_ART_VERTICAL_ALIGN] = value.coerceIn(-1f, 1f)
+    suspend fun setPlayButtonShape(value: NowPlayingPlayButtonShape) = updateActivePlayerSettings {
+        it.copy(playButtonShape = value)
+    }
+    suspend fun setBackdropStyle(value: NowPlayingBackdropStyle) = updateActivePlayerSettings {
+        it.copy(backdropStyle = value)
+    }
+    suspend fun setShowArtistName(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showArtistName = value)
+    }
+    suspend fun setShowFavoriteButton(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showFavoriteButton = value)
+    }
+    suspend fun setShowSecondaryControls(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showSecondaryControls = value)
+    }
+    suspend fun setShowVolumeSlider(value: Boolean) = updateActivePlayerSettings {
+        it.copy(showVolumeSlider = value)
+    }
+    suspend fun setLyricsTextScale(value: Float) = updateActivePlayerSettings {
+        it.copy(lyricsTextScale = value.coerceIn(0.85f, 1.35f))
+    }
+    suspend fun setPlayPauseArtZoom(value: Boolean) = updateActivePlayerSettings {
+        it.copy(playPauseArtZoom = value)
+    }
+    suspend fun setAlbumArtHorizontalAlign(value: Float) = updateActivePlayerSettings {
+        it.copy(albumArtHorizontalAlign = value.coerceIn(-1f, 1f))
+    }
+    suspend fun setAlbumArtVerticalAlign(value: Float) = updateActivePlayerSettings {
+        it.copy(albumArtVerticalAlign = value.coerceIn(-1f, 1f))
     }
     suspend fun setCustomHeaderGifUri(uri: String?) = edit {
         if (uri.isNullOrBlank()) it.remove(Keys.CUSTOM_HEADER_GIF_URI) else it[Keys.CUSTOM_HEADER_GIF_URI] = uri
@@ -609,44 +806,73 @@ class UserPreferencesRepository(private val context: Context) {
         it[Keys.SHAKE_TO_SHUFFLE_SENSITIVITY] = value.coerceIn(0f, 1f)
     }
 
+    suspend fun updateActivePlayerSettings(
+        transform: (NowPlayingLookSettings) -> NowPlayingLookSettings
+    ) = edit { prefs ->
+        val activeLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT)
+        val map = readPerPlayerMap(prefs).toMutableMap()
+        val updated = transform(map[activeLook] ?: NowPlayingLookSettings.defaults()).clamped()
+        map[activeLook] = updated
+        writePerPlayerMap(prefs, map)
+        mirrorLookSettingsToFlatKeys(prefs, updated)
+    }
+
+    suspend fun updatePlayerSettings(
+        targetLook: NowPlayingLook,
+        transform: (NowPlayingLookSettings) -> NowPlayingLookSettings
+    ) = edit { prefs ->
+        val activeLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT)
+        val map = readPerPlayerMap(prefs).toMutableMap()
+        val updated = transform(map[targetLook] ?: NowPlayingLookSettings.defaults()).clamped()
+        map[targetLook] = updated
+        writePerPlayerMap(prefs, map)
+        if (targetLook == activeLook) {
+            mirrorLookSettingsToFlatKeys(prefs, updated)
+        }
+    }
+
+    suspend fun applyMultiplePlayerSettings(
+        updates: Map<NowPlayingLook, NowPlayingLookSettings>
+    ) = edit { prefs ->
+        if (updates.isEmpty()) return@edit
+        val activeLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT)
+        val map = readPerPlayerMap(prefs).toMutableMap()
+        updates.forEach { (look, settings) ->
+            map[look] = settings.clamped()
+        }
+        writePerPlayerMap(prefs, map)
+        val activeUpdated = map[activeLook]
+        if (activeUpdated != null) {
+            mirrorLookSettingsToFlatKeys(prefs, activeUpdated)
+        }
+    }
+
+    suspend fun resetPlayerSettings(targetLook: NowPlayingLook) =
+        updatePlayerSettings(targetLook) { NowPlayingLookSettings.defaults() }
+
+    suspend fun copyPlayerSettings(
+        fromLook: NowPlayingLook,
+        toLook: NowPlayingLook,
+        overrideSource: NowPlayingLookSettings? = null
+    ) = edit { prefs ->
+        val activeLook = parseEnum(prefs[Keys.NOW_PLAYING_LOOK], NowPlayingLook.DEFAULT)
+        val map = readPerPlayerMap(prefs).toMutableMap()
+        val source = (overrideSource ?: map[fromLook] ?: NowPlayingLookSettings.defaults()).clamped()
+        map[toLook] = source
+        writePerPlayerMap(prefs, map)
+        if (toLook == activeLook) {
+            mirrorLookSettingsToFlatKeys(prefs, source)
+        }
+    }
+
     suspend fun applyNowPlayingCustomization(draft: com.example.ui.screens.NowPlayingCustomizationDraft) {
         edit { prefs ->
+            val map = readPerPlayerMap(prefs).toMutableMap()
+            val updated = NowPlayingLookSettings.fromDraft(draft)
+            map[draft.nowPlayingLook] = updated
             prefs[Keys.NOW_PLAYING_LOOK] = draft.nowPlayingLook.name
-            prefs[Keys.ALBUM_ART_SCALE] = draft.albumArtScale.coerceIn(0.55f, 1.50f)
-            prefs[Keys.ALBUM_ART_HORIZONTAL_ALIGN] = draft.albumArtHorizontalAlign.coerceIn(-1f, 1f)
-            prefs[Keys.ALBUM_ART_VERTICAL_ALIGN] = draft.albumArtVerticalAlign.coerceIn(-1f, 1f)
-            prefs[Keys.CONTROLS_PLACEMENT] = draft.controlsPlacement.name
-            prefs[Keys.CONTROLS_ALIGNMENT] = draft.controlsAlignment.name
-            prefs[Keys.BUTTON_ORDER] = draft.buttonOrder.name
-            prefs[Keys.CONTROLS_ALPHA] = draft.controlsAlpha.coerceIn(0.15f, 1.0f)
-            prefs[Keys.LYRICS_PLACEMENT] = draft.lyricsPlacement.name
-            prefs[Keys.LYRICS_ALIGNMENT] = draft.lyricsAlignment.name
-            prefs[Keys.ART_CORNER_RADIUS_DP] = draft.artCornerRadiusDp.coerceIn(0f, 48f)
-            prefs[Keys.SHOW_ART_SHADOW] = draft.showArtShadow
-            prefs[Keys.TITLE_ALIGNMENT] = draft.titleAlignment.name
-            prefs[Keys.SHOW_LYRICS_PREVIEW] = draft.showLyricsPreview
-            prefs[Keys.SHOW_BOTTOM_DOCK] = draft.showBottomDock
-            prefs[Keys.SHOW_SEEK_TIMES] = draft.showSeekTimes
-            prefs[Keys.SHOW_AMBIENT_GLOW] = draft.showAmbientGlow
-            prefs[Keys.SEEK_BAR_STYLE] = draft.seekBarStyle.name
-            prefs[Keys.CONTROL_SCALE] = draft.controlScale.coerceIn(0.85f, 1.15f)
-            prefs[Keys.CARD_CORNER_RADIUS_DP] = draft.cardCornerRadiusDp.coerceIn(8f, 32f)
-            prefs[Keys.ELEMENT_SPACING_DP] = draft.elementSpacingDp.coerceIn(4f, 22f)
-            prefs[Keys.TITLE_SCALE] = draft.titleScale.coerceIn(0.85f, 1.25f)
-            prefs[Keys.SHOW_ALBUM_NAME] = draft.showAlbumName
-            prefs[Keys.SHOW_TRACK_BADGE] = draft.showTrackBadge
-            prefs[Keys.SHOW_HEADER_THEME_TOGGLE] = draft.showHeaderThemeToggle
-            prefs[Keys.NOW_PLAYING_ACCENT_MODE] = draft.nowPlayingAccentMode.name
-            prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = draft.cardStyleFullWidthSeekBar
-            prefs[Keys.SHOW_REMAINING_TIME] = draft.showRemainingTime
-            prefs[Keys.PLAY_BUTTON_SHAPE] = draft.playButtonShape.name
-            prefs[Keys.BACKDROP_STYLE] = draft.backdropStyle.name
-            prefs[Keys.SHOW_ARTIST_NAME] = draft.showArtistName
-            prefs[Keys.SHOW_FAVORITE_BUTTON] = draft.showFavoriteButton
-            prefs[Keys.SHOW_SECONDARY_CONTROLS] = draft.showSecondaryControls
-            prefs[Keys.SHOW_VOLUME_SLIDER] = draft.showVolumeSlider
-            prefs[Keys.LYRICS_TEXT_SCALE] = draft.lyricsTextScale.coerceIn(0.85f, 1.35f)
-            prefs[Keys.PLAY_PAUSE_ART_ZOOM] = draft.playPauseArtZoom
+            writePerPlayerMap(prefs, map)
+            mirrorLookSettingsToFlatKeys(prefs, updated)
         }
     }
 
@@ -735,6 +961,23 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.HIDDEN_HOME_SECTIONS] = HomeSectionId.encodeHidden(snapshot.hiddenHomeSections)
             prefs[Keys.SHAKE_TO_SHUFFLE_ENABLED] = snapshot.shakeToShuffleEnabled
             prefs[Keys.SHAKE_TO_SHUFFLE_SENSITIVITY] = snapshot.shakeToShuffleSensitivity.coerceIn(0f, 1f)
+            val fallback = NowPlayingLookSettings.fromUserPreferences(snapshot)
+            val perPlayer = if (snapshot.perPlayerSettings.isNotEmpty()) {
+                NowPlayingLook.entries.associateWith { look ->
+                    (snapshot.perPlayerSettings[look] ?: fallback).clamped()
+                }
+            } else {
+                NowPlayingLookSettings.seedAll(fallback)
+            }
+            writePerPlayerMap(prefs, perPlayer)
+            mirrorLookSettingsToFlatKeys(prefs, perPlayer[snapshot.nowPlayingLook] ?: fallback)
+            prefs[Keys.BLACKLISTED_FOLDERS_JSON] = SettingsBackupCodec.encodeStringSet(snapshot.blacklistedFolders)
+            prefs[Keys.PREFER_LOCAL_LYRICS] = snapshot.preferLocalLyrics
+            if (snapshot.lrcFolderUri != null) {
+                if (snapshot.lrcFolderUri.isBlank()) prefs.remove(Keys.LRC_FOLDER_URI)
+                else prefs[Keys.LRC_FOLDER_URI] = snapshot.lrcFolderUri
+            }
+            prefs[Keys.FIRST_TIME_SETUP_COMPLETED] = true
         }
     }
 
@@ -844,7 +1087,141 @@ class UserPreferencesRepository(private val context: Context) {
             shakeToShuffleEnabled = prefs[Keys.SHAKE_TO_SHUFFLE_ENABLED] ?: false,
             shakeToShuffleSensitivity = (prefs[Keys.SHAKE_TO_SHUFFLE_SENSITIVITY] ?: DEFAULT_SHAKE_SENSITIVITY)
                 .coerceIn(0f, 1f)
+        ).let { mapped ->
+            val fallback = NowPlayingLookSettings.fromUserPreferences(mapped)
+            val perPlayer = NowPlayingLookSettings.decodeMap(
+                raw = prefs[Keys.PER_PLAYER_SETTINGS_JSON],
+                fallback = fallback
+            )
+            val activeProfile = perPlayer[mapped.nowPlayingLook] ?: fallback
+            mapped.copy(
+                blacklistedFolders = SettingsBackupCodec.decodeStringSet(prefs[Keys.BLACKLISTED_FOLDERS_JSON]),
+                lrcFolderUri = prefs[Keys.LRC_FOLDER_URI],
+                preferLocalLyrics = prefs[Keys.PREFER_LOCAL_LYRICS] ?: false,
+                firstTimeSetupCompleted = prefs[Keys.FIRST_TIME_SETUP_COMPLETED] ?: false,
+                hasPersistedPreferences = prefs.asMap().isNotEmpty()
+            ).withActiveLookSettingsMirrored(activeProfile, perPlayer)
+        }
+    }
+
+    private fun readPerPlayerMap(prefs: Preferences): Map<NowPlayingLook, NowPlayingLookSettings> {
+        val fallback = NowPlayingLookSettings(
+            albumArtScale = (prefs[Keys.ALBUM_ART_SCALE] ?: 1.0f).coerceIn(0.55f, 1.50f),
+            albumArtHorizontalAlign = (prefs[Keys.ALBUM_ART_HORIZONTAL_ALIGN] ?: 0f).coerceIn(-1f, 1f),
+            albumArtVerticalAlign = (prefs[Keys.ALBUM_ART_VERTICAL_ALIGN] ?: 0f).coerceIn(-1f, 1f),
+            controlsPlacement = parseEnum(
+                prefs[Keys.CONTROLS_PLACEMENT],
+                NowPlayingControlsPlacement.BELOW_SEEK_BAR
+            ),
+            controlsAlignment = parseEnum(
+                prefs[Keys.CONTROLS_ALIGNMENT],
+                NowPlayingControlsAlignment.CENTER
+            ),
+            buttonOrder = parseEnum(
+                prefs[Keys.BUTTON_ORDER],
+                NowPlayingButtonOrder.PREV_PLAY_NEXT
+            ),
+            controlsAlpha = (prefs[Keys.CONTROLS_ALPHA] ?: 1.0f).coerceIn(0.15f, 1.0f),
+            lyricsPlacement = parseEnum(
+                prefs[Keys.LYRICS_PLACEMENT],
+                NowPlayingLyricsPlacement.BELOW_SEEK_BAR
+            ),
+            lyricsAlignment = parseEnum(
+                prefs[Keys.LYRICS_ALIGNMENT],
+                NowPlayingControlsAlignment.LEFT
+            ),
+            artCornerRadiusDp = (prefs[Keys.ART_CORNER_RADIUS_DP] ?: 28f).coerceIn(0f, 48f),
+            showArtShadow = prefs[Keys.SHOW_ART_SHADOW] ?: true,
+            titleAlignment = parseEnum(
+                prefs[Keys.TITLE_ALIGNMENT],
+                NowPlayingControlsAlignment.CENTER
+            ),
+            showLyricsPreview = prefs[Keys.SHOW_LYRICS_PREVIEW] ?: true,
+            showBottomDock = prefs[Keys.SHOW_BOTTOM_DOCK] ?: true,
+            showSeekTimes = prefs[Keys.SHOW_SEEK_TIMES] ?: true,
+            showAmbientGlow = prefs[Keys.SHOW_AMBIENT_GLOW] ?: true,
+            seekBarStyle = parseEnum(prefs[Keys.SEEK_BAR_STYLE], NowPlayingSeekBarStyle.WAVY),
+            controlScale = (prefs[Keys.CONTROL_SCALE] ?: 1.0f).coerceIn(0.85f, 1.15f),
+            cardCornerRadiusDp = (prefs[Keys.CARD_CORNER_RADIUS_DP] ?: 22f).coerceIn(8f, 32f),
+            elementSpacingDp = (prefs[Keys.ELEMENT_SPACING_DP] ?: 10f).coerceIn(4f, 22f),
+            titleScale = (prefs[Keys.TITLE_SCALE] ?: 1.0f).coerceIn(0.85f, 1.25f),
+            showAlbumName = prefs[Keys.SHOW_ALBUM_NAME] ?: false,
+            showTrackBadge = prefs[Keys.SHOW_TRACK_BADGE] ?: false,
+            showHeaderThemeToggle = prefs[Keys.SHOW_HEADER_THEME_TOGGLE] ?: true,
+            nowPlayingAccentMode = parseEnum(
+                prefs[Keys.NOW_PLAYING_ACCENT_MODE],
+                NowPlayingAccentMode.ALBUM_ART
+            ),
+            cardStyleFullWidthSeekBar = prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] ?: true,
+            showRemainingTime = prefs[Keys.SHOW_REMAINING_TIME] ?: false,
+            playButtonShape = parseEnum(
+                prefs[Keys.PLAY_BUTTON_SHAPE],
+                NowPlayingPlayButtonShape.ROUNDED
+            ),
+            backdropStyle = parseEnum(
+                prefs[Keys.BACKDROP_STYLE],
+                NowPlayingBackdropStyle.GRADIENT
+            ),
+            showArtistName = prefs[Keys.SHOW_ARTIST_NAME] ?: true,
+            showFavoriteButton = prefs[Keys.SHOW_FAVORITE_BUTTON] ?: true,
+            showSecondaryControls = prefs[Keys.SHOW_SECONDARY_CONTROLS] ?: true,
+            showVolumeSlider = prefs[Keys.SHOW_VOLUME_SLIDER] ?: true,
+            lyricsTextScale = (prefs[Keys.LYRICS_TEXT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.35f),
+            playPauseArtZoom = prefs[Keys.PLAY_PAUSE_ART_ZOOM] ?: true
         )
+        return NowPlayingLookSettings.decodeMap(
+            raw = prefs[Keys.PER_PLAYER_SETTINGS_JSON],
+            fallback = fallback
+        )
+    }
+
+    private fun writePerPlayerMap(
+        mutablePrefs: androidx.datastore.preferences.core.MutablePreferences,
+        map: Map<NowPlayingLook, NowPlayingLookSettings>
+    ) {
+        mutablePrefs[Keys.PER_PLAYER_SETTINGS_JSON] = NowPlayingLookSettings.encodeMap(map)
+    }
+
+    private fun mirrorLookSettingsToFlatKeys(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        settings: NowPlayingLookSettings
+    ) {
+        val c = settings.clamped()
+        prefs[Keys.ALBUM_ART_SCALE] = c.albumArtScale
+        prefs[Keys.ALBUM_ART_HORIZONTAL_ALIGN] = c.albumArtHorizontalAlign
+        prefs[Keys.ALBUM_ART_VERTICAL_ALIGN] = c.albumArtVerticalAlign
+        prefs[Keys.CONTROLS_PLACEMENT] = c.controlsPlacement.name
+        prefs[Keys.CONTROLS_ALIGNMENT] = c.controlsAlignment.name
+        prefs[Keys.BUTTON_ORDER] = c.buttonOrder.name
+        prefs[Keys.CONTROLS_ALPHA] = c.controlsAlpha
+        prefs[Keys.LYRICS_PLACEMENT] = c.lyricsPlacement.name
+        prefs[Keys.LYRICS_ALIGNMENT] = c.lyricsAlignment.name
+        prefs[Keys.ART_CORNER_RADIUS_DP] = c.artCornerRadiusDp
+        prefs[Keys.SHOW_ART_SHADOW] = c.showArtShadow
+        prefs[Keys.TITLE_ALIGNMENT] = c.titleAlignment.name
+        prefs[Keys.SHOW_LYRICS_PREVIEW] = c.showLyricsPreview
+        prefs[Keys.SHOW_BOTTOM_DOCK] = c.showBottomDock
+        prefs[Keys.SHOW_SEEK_TIMES] = c.showSeekTimes
+        prefs[Keys.SHOW_AMBIENT_GLOW] = c.showAmbientGlow
+        prefs[Keys.SEEK_BAR_STYLE] = c.seekBarStyle.name
+        prefs[Keys.CONTROL_SCALE] = c.controlScale
+        prefs[Keys.CARD_CORNER_RADIUS_DP] = c.cardCornerRadiusDp
+        prefs[Keys.ELEMENT_SPACING_DP] = c.elementSpacingDp
+        prefs[Keys.TITLE_SCALE] = c.titleScale
+        prefs[Keys.SHOW_ALBUM_NAME] = c.showAlbumName
+        prefs[Keys.SHOW_TRACK_BADGE] = c.showTrackBadge
+        prefs[Keys.SHOW_HEADER_THEME_TOGGLE] = c.showHeaderThemeToggle
+        prefs[Keys.NOW_PLAYING_ACCENT_MODE] = c.nowPlayingAccentMode.name
+        prefs[Keys.CARD_STYLE_FULL_WIDTH_SEEK_BAR] = c.cardStyleFullWidthSeekBar
+        prefs[Keys.SHOW_REMAINING_TIME] = c.showRemainingTime
+        prefs[Keys.PLAY_BUTTON_SHAPE] = c.playButtonShape.name
+        prefs[Keys.BACKDROP_STYLE] = c.backdropStyle.name
+        prefs[Keys.SHOW_ARTIST_NAME] = c.showArtistName
+        prefs[Keys.SHOW_FAVORITE_BUTTON] = c.showFavoriteButton
+        prefs[Keys.SHOW_SECONDARY_CONTROLS] = c.showSecondaryControls
+        prefs[Keys.SHOW_VOLUME_SLIDER] = c.showVolumeSlider
+        prefs[Keys.LYRICS_TEXT_SCALE] = c.lyricsTextScale
+        prefs[Keys.PLAY_PAUSE_ART_ZOOM] = c.playPauseArtZoom
     }
 
     private inline fun <reified T : Enum<T>> parseEnum(raw: String?, default: T): T {

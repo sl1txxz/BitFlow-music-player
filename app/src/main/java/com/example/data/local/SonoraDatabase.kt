@@ -13,9 +13,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SongEntity::class,
         PlaylistEntity::class,
         PlaylistSongCrossRef::class,
-        LyricsEntity::class
+        LyricsEntity::class,
+        SmartPlaylistEntity::class,
+        WaveformEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class SonoraDatabase : RoomDatabase() {
@@ -41,16 +43,16 @@ abstract class SonoraDatabase : RoomDatabase() {
 
         @VisibleForTesting
         internal fun buildInPlaceUpgradeMigrations(): Array<Migration> {
-            return (1 until 7).map { startVersion ->
-                object : Migration(startVersion, 7) {
+            return (1 until 8).map { startVersion ->
+                object : Migration(startVersion, 8) {
                     override fun migrate(db: SupportSQLiteDatabase) {
-                        migrateInPlaceToV7(db)
+                        migrateInPlaceToV8(db)
                     }
                 }
             }.toTypedArray()
         }
 
-        private fun migrateInPlaceToV7(db: SupportSQLiteDatabase) {
+        private fun migrateInPlaceToV8(db: SupportSQLiteDatabase) {
             // 1. Preserve songs table and add any columns introduced across builds (through v7)
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS `songs` (" +
@@ -153,6 +155,30 @@ abstract class SonoraDatabase : RoomDatabase() {
                     "sourceName" to "TEXT NOT NULL DEFAULT ''",
                     "updatedAtMs" to "INTEGER NOT NULL DEFAULT 0"
                 )
+            )
+
+            // 5. Smart dynamic playlists table (v8)
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `smart_playlists` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`matchAll` INTEGER NOT NULL DEFAULT 1, " +
+                    "`rulesJson` TEXT NOT NULL DEFAULT '[]', " +
+                    "`sortField` TEXT NOT NULL DEFAULT 'DATE_ADDED', " +
+                    "`sortDescending` INTEGER NOT NULL DEFAULT 1, " +
+                    "`limitCount` INTEGER NOT NULL DEFAULT 0, " +
+                    "`createdAtMs` INTEGER NOT NULL DEFAULT 0)"
+            )
+
+            // 6. Cached audio waveforms table (v8)
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `waveforms` (" +
+                    "`songId` INTEGER NOT NULL, " +
+                    "`dateModifiedSec` INTEGER NOT NULL DEFAULT 0, " +
+                    "`sizeBytes` INTEGER NOT NULL DEFAULT 0, " +
+                    "`peaksBase64` TEXT NOT NULL, " +
+                    "`updatedAtMs` INTEGER NOT NULL DEFAULT 0, " +
+                    "PRIMARY KEY(`songId`))"
             )
         }
 

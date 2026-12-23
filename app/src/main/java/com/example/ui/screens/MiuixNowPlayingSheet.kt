@@ -156,6 +156,7 @@ import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.NowPlayingLook
 import com.example.ui.theme.extractAlbumArtPalette
 import com.example.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -258,10 +259,19 @@ fun MiuixAccordNowPlayingOverlay(
     }
 
     val dismissDragY = remember { Animatable(0f) }
+    var dismissDragAccumY by remember { mutableFloatStateOf(0f) }
+    var dismissDragJob by remember { mutableStateOf<Job?>(null) }
     var containerHeightPx by remember { mutableFloatStateOf(0f) }
-    val dismissThresholdPx = with(LocalDensity.current) { 112.dp.toPx() }
+    val densityForDismiss = LocalDensity.current
+    val dismissThresholdPx = with(densityForDismiss) { 112.dp.toPx() }
+    val minDismissFlickPx = with(densityForDismiss) { 24.dp.toPx() }
+    val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val currentReducedMotion by rememberUpdatedState(reducedMotion)
 
     LaunchedEffect(isExpanded, song.id) {
+        dismissDragJob?.cancel()
+        dismissDragJob = null
+        dismissDragAccumY = 0f
         if (isExpanded && dismissDragY.value != 0f) {
             dismissDragY.animateTo(
                 targetValue = 0f,
@@ -283,8 +293,11 @@ fun MiuixAccordNowPlayingOverlay(
         if (activeTab != MiuixPlayerTab.PLAYER) {
             activeTab = MiuixPlayerTab.PLAYER
         } else {
+            dismissDragJob?.cancel()
+            dismissDragJob = null
+            dismissDragAccumY = 0f
             scope.launch { dismissDragY.stop() }
-            onCollapse()
+            currentOnCollapse()
         }
     }
 
@@ -430,26 +443,51 @@ fun MiuixAccordNowPlayingOverlay(
                 orientation = Orientation.Vertical,
                 enabled = canSwipeCollapse,
                 state = rememberDraggableState { delta ->
-                    if (delta > 0f || dismissDragY.value > 0f) {
-                        val next = (dismissDragY.value + delta).coerceAtLeast(0f)
-                        scope.launch { dismissDragY.snapTo(next) }
+                    val next = (dismissDragAccumY + delta).coerceAtLeast(0f)
+                    if (next != dismissDragAccumY) {
+                        dismissDragAccumY = next
+                        dismissDragJob?.cancel()
+                        dismissDragJob = scope.launch { dismissDragY.snapTo(next) }
                     }
                 },
+                onDragStarted = {
+                    dismissDragJob?.cancel()
+                    dismissDragJob = null
+                    dismissDragAccumY = dismissDragY.value.coerceAtLeast(0f)
+                },
                 onDragStopped = { velocity ->
-                    if (dismissDragY.value > dismissThresholdPx || velocity > 1100f) {
+                    dismissDragJob?.cancel()
+                    dismissDragJob = null
+                    val finalY = dismissDragAccumY
+                    dismissDragAccumY = 0f
+                    if (
+                        shouldTriggerVerticalDismiss(
+                            offsetYPx = finalY,
+                            velocityYPxPerSec = velocity,
+                            thresholdPx = dismissThresholdPx,
+                            minFlickDistancePx = minDismissFlickPx,
+                            velocityThresholdPxPerSec = 1100f
+                        )
+                    ) {
                         val targetY = containerHeightPx.coerceAtLeast(dismissThresholdPx * 2f)
-                        scope.launch {
+                        dismissDragJob = scope.launch {
+                            if (dismissDragY.value != finalY) {
+                                dismissDragY.snapTo(finalY)
+                            }
                             dismissDragY.animateTo(
                                 targetValue = targetY,
-                                animationSpec = ExpressiveMotion.sheetCloseTween(180, reducedMotion = reducedMotion)
+                                animationSpec = ExpressiveMotion.sheetCloseTween(180, reducedMotion = currentReducedMotion)
                             )
-                            onCollapse()
+                            currentOnCollapse()
                         }
                     } else {
-                        scope.launch {
+                        dismissDragJob = scope.launch {
+                            if (dismissDragY.value != finalY) {
+                                dismissDragY.snapTo(finalY)
+                            }
                             dismissDragY.animateTo(
                                 targetValue = 0f,
-                                animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion)
+                                animationSpec = ExpressiveMotion.pillSpatialSpring(currentReducedMotion)
                             )
                         }
                     }
@@ -629,6 +667,7 @@ fun MiuixAccordNowPlayingOverlay(
                                             .horizontalSwipeToSkip(
                                                 state = artSwipeState,
                                                 reducedMotion = reducedMotion,
+                                                enabled = !isScrubbingSeek && !isScrubbingVolume,
                                                 onSkipNext = {
                                                     echoXHaptics.perform(EchoXHapticAction.TRACK_SKIP)
                                                     onSkipNext()

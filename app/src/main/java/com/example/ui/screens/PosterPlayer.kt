@@ -79,6 +79,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -258,6 +259,7 @@ internal fun PosterNowPlayingContent(
     onOpenMoreMenu: () -> Unit,
     moreDropdownContent: @Composable () -> Unit,
     onScrubStateChange: (Boolean) -> Unit,
+    onSubPaneOpenChange: (Boolean) -> Unit = {},
     onSeekTo: (Long) -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -287,6 +289,15 @@ internal fun PosterNowPlayingContent(
     val shownFraction = if (isScrubbing) scrubFraction else (liveProgress.positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
 
     var pane by rememberSaveable { mutableStateOf(PosterPane.MAIN) }
+    LaunchedEffect(pane) {
+        onSubPaneOpenChange(pane != PosterPane.MAIN)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onSubPaneOpenChange(false)
+            onScrubStateChange(false)
+        }
+    }
     BackHandler(enabled = pane != PosterPane.MAIN) {
         pane = PosterPane.MAIN
     }
@@ -420,6 +431,7 @@ internal fun PosterNowPlayingContent(
                                             .horizontalSwipeToSkip(
                                                 state = swipeState,
                                                 reducedMotion = reducedMotion,
+                                                enabled = !isScrubbing,
                                                 onSkipNext = onSkipNext,
                                                 onSkipPrevious = onSkipPrevious
                                             )
@@ -833,6 +845,8 @@ private fun PosterCurvedArtworkHero(
                         if (arc.project(down.position).second > touchTolerancePx * touchTolerancePx) {
                             return@awaitEachGesture
                         }
+                        // Claim touches starting on the curved seek arc so outer swipe/collapse gestures don't steal them.
+                        down.consume()
                         var dragging = false
                         var committed = false
                         try {

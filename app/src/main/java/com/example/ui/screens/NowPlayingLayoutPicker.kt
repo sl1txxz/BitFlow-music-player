@@ -109,7 +109,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private fun lookSubtitle(look: NowPlayingLook): String = when (look) {
+internal fun lookSubtitle(look: NowPlayingLook): String = when (look) {
     NowPlayingLook.DEFAULT -> "Album-tinted gradient, wavy seek bar & inline lyrics"
     NowPlayingLook.EXPRESSIVE -> "Rich palette wash with Playfair Display typography"
     NowPlayingLook.EXPRESSIVE_PLUS -> "Edge-to-edge full-bleed cover fading to pure black"
@@ -483,7 +483,7 @@ private fun NowPlayingLayoutPickerContent(
 }
 
 @Composable
-private fun LayoutMiniPreview(
+internal fun LayoutMiniPreview(
     look: NowPlayingLook,
     songTitle: String,
     songArtist: String,

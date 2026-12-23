@@ -28,7 +28,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.ui.components.ExpressiveConnectedButtonGroup
+import com.example.ui.components.PlayerProfileQuickActionsRow
+import com.example.ui.components.PlayerProfileSelectorRow
 import com.example.ui.theme.LocalIsMiuixUi
+import com.example.ui.theme.NowPlayingLook
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -73,6 +76,10 @@ fun MiuixPlayerCustomizeSheet(
     showLyricsPreview: Boolean = true,
     onShowLyricsPreviewChange: (Boolean) -> Unit = {},
     hasPendingChanges: Boolean? = null,
+    editingLook: NowPlayingLook = NowPlayingLook.ACCORD,
+    activeLook: NowPlayingLook = NowPlayingLook.ACCORD,
+    onSelectEditingLook: ((NowPlayingLook) -> Unit)? = null,
+    onCopyToClick: (() -> Unit)? = null,
     onApply: (() -> Unit)? = null,
     onReset: () -> Unit,
     onDismiss: () -> Unit
@@ -161,7 +168,7 @@ fun MiuixPlayerCustomizeSheet(
 
     Box(modifier = Modifier.fillMaxSize()) {
         LiveEditEditorDock(
-            title = "Customize Player",
+            title = if (onSelectEditingLook != null) "Customize ${editingLook.label}" else "Customize Player",
             hasPendingChanges = computedPendingChanges,
             containerColor = containerColor,
             textColor = textColor,
@@ -173,6 +180,26 @@ fun MiuixPlayerCustomizeSheet(
             onCancel = cancelAndRevert,
             onApply = {
                 if (onApply != null) onApply() else onDismiss()
+            },
+            headerTrailingContent = {
+                if (onCopyToClick != null) {
+                    PlayerProfileQuickActionsRow(
+                        onCopyToClick = onCopyToClick,
+                        onResetClick = onReset,
+                        accentColor = accentColor,
+                        copyTestTag = "miuix_customize_copy_player_button",
+                        resetTestTag = "miuix_customize_reset_button"
+                    )
+                } else {
+                    TextButton(
+                        onClick = onReset,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("miuix_customize_reset_button")
+                    ) {
+                        Text("Reset")
+                    }
+                }
             },
             cancelButtonTestTag = "miuix_customize_cancel_button",
             applyButtonTestTag = "miuix_customize_apply_button",
@@ -189,25 +216,25 @@ fun MiuixPlayerCustomizeSheet(
                     .testTag("miuix_player_customize_sheet"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Backdrop Style",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = mutedTextColor
+                if (onSelectEditingLook != null) {
+                    PlayerProfileSelectorRow(
+                        selectedLook = editingLook,
+                        activeLook = activeLook,
+                        onSelectLook = onSelectEditingLook,
+                        testTagPrefix = "miuix_editor",
+                        selectedContainerColor = accentColor,
+                        selectedContentColor = onAccentColor,
+                        unselectedContainerColor = containerColor,
+                        unselectedContentColor = textColor,
+                        activeDotColor = accentColor,
+                        borderColor = dividerColor
                     )
-                    TextButton(
-                        onClick = onReset,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("miuix_customize_reset_button")
-                    ) {
-                        Text("Reset")
-                    }
                 }
+                Text(
+                    text = "Backdrop Style",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = mutedTextColor
+                )
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingBackdropStyle.entries,
                     selectedItem = backdropStyle,

@@ -115,7 +115,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -172,6 +174,7 @@ import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLookSettings
 import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
@@ -179,10 +182,13 @@ import com.example.player.PlaybackProgress
 import com.example.player.PlaybackUiState
 import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
+import com.example.ui.components.CopyPlayerSettingsDialog
 import com.example.ui.components.CustomBackgroundLayer
 import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.LocalCustomBackgroundConfig
+import com.example.ui.components.PlayerProfileQuickActionsRow
+import com.example.ui.components.PlayerProfileSelectorRow
 import com.example.ui.components.formatDuration
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.EchoXHapticAction
@@ -205,6 +211,7 @@ import com.example.ui.theme.buildExpressiveNowPlayingPalette
 import com.example.ui.theme.extractAlbumArtPalette
 import com.example.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -559,6 +566,9 @@ fun NowPlayingOverlay(
     onToggleThemeMode: () -> Unit = {},
     onResetLayoutCustomization: () -> Unit = {},
     onApplyLayoutCustomization: ((NowPlayingCustomizationDraft) -> Unit)? = null,
+    perPlayerSettings: Map<NowPlayingLook, NowPlayingLookSettings> = emptyMap(),
+    onApplyAllPlayerCustomizations: ((Map<NowPlayingLook, NowPlayingLookSettings>) -> Unit)? = null,
+    onNotifyMessage: ((String) -> Unit)? = null,
     onCollapse: () -> Unit,
     onPrepareLyrics: () -> Unit = {},
     onLyricsQueryTitleChange: (String) -> Unit = {},
@@ -662,10 +672,19 @@ fun NowPlayingOverlay(
     }
 
     val dismissDragY = remember { Animatable(0f) }
+    var dismissDragAccumY by remember { mutableFloatStateOf(0f) }
+    var dismissDragJob by remember { mutableStateOf<Job?>(null) }
     var containerHeightPx by remember { mutableFloatStateOf(0f) }
-    val dismissThresholdPx = with(LocalDensity.current) { 108.dp.toPx() }
+    val densityForDismiss = LocalDensity.current
+    val dismissThresholdPx = with(densityForDismiss) { 108.dp.toPx() }
+    val minDismissFlickPx = with(densityForDismiss) { 24.dp.toPx() }
+    val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val currentReducedMotion by rememberUpdatedState(reducedMotion)
 
     LaunchedEffect(isExpanded, song.id) {
+        dismissDragJob?.cancel()
+        dismissDragJob = null
+        dismissDragAccumY = 0f
         if (isExpanded && dismissDragY.value != 0f) {
             dismissDragY.animateTo(
                 targetValue = 0f,
@@ -674,7 +693,10 @@ fun NowPlayingOverlay(
         }
     }
     LaunchedEffect(showLyricsPanel) {
-        if (showLyricsPanel && dismissDragY.value != 0f) {
+        if (showLyricsPanel && (dismissDragY.value != 0f || dismissDragAccumY != 0f)) {
+            dismissDragJob?.cancel()
+            dismissDragJob = null
+            dismissDragAccumY = 0f
             dismissDragY.snapTo(0f)
         }
     }
@@ -688,13 +710,20 @@ fun NowPlayingOverlay(
     )
     var audioMenuExpanded by remember { mutableStateOf(false) }
     var showCustomizeSheet by remember { mutableStateOf(false) }
-    var customizeDraft by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
-    var customizeInitialSnapshot by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
+    var showCopyPlayerDialog by remember { mutableStateOf(false) }
+    var editorTargetLook by remember { mutableStateOf(nowPlayingLook) }
+    var pendingActiveLook by remember { mutableStateOf<NowPlayingLook?>(null) }
+    var customizeDraftsMap by remember { mutableStateOf<Map<NowPlayingLook, NowPlayingCustomizationDraft>>(emptyMap()) }
+    var customizeInitialMap by remember { mutableStateOf<Map<NowPlayingLook, NowPlayingCustomizationDraft>>(emptyMap()) }
     var customizeDidReset by remember { mutableStateOf(false) }
     var peekFullScreen by remember { mutableStateOf(false) }
     var showEditTrackInfoDialog by remember { mutableStateOf(false) }
     var showLayoutPickerDialog by remember { mutableStateOf(false) }
     var isScrubbingSeekBar by remember { mutableStateOf(false) }
+    var playerSubPaneOpen by remember(nowPlayingLook) { mutableStateOf(false) }
+    LaunchedEffect(nowPlayingLook) {
+        isScrubbingSeekBar = false
+    }
 
     val committedSnapshot = NowPlayingCustomizationDraft(
         nowPlayingLook = nowPlayingLook,
@@ -735,135 +764,202 @@ fun NowPlayingOverlay(
         playPauseArtZoom = playPauseArtZoom
     )
 
+    val baselineForLook: (NowPlayingLook) -> NowPlayingCustomizationDraft = { look ->
+        val saved = perPlayerSettings[look]
+        if (saved != null) saved.toDraft(look) else committedSnapshot.copy(nowPlayingLook = look)
+    }
+
+    val liveDraft = if (showCustomizeSheet) {
+        customizeDraftsMap[editorTargetLook] ?: customizeInitialMap[editorTargetLook] ?: baselineForLook(editorTargetLook)
+    } else {
+        committedSnapshot
+    }
+
+    val selectEditorLook: (NowPlayingLook, Boolean) -> Unit = { look, switchActive ->
+        if (customizeInitialMap[look] == null) {
+            customizeInitialMap = customizeInitialMap + (look to baselineForLook(look))
+        }
+        val nextDraft = customizeDraftsMap[look] ?: customizeInitialMap[look] ?: baselineForLook(look)
+        customizeDraftsMap = customizeDraftsMap + (look to nextDraft)
+        editorTargetLook = look
+        if (switchActive) {
+            pendingActiveLook = look
+        }
+    }
+
     LaunchedEffect(nowPlayingLook) {
-        if (showCustomizeSheet) {
-            customizeDraft = customizeDraft?.copy(nowPlayingLook = nowPlayingLook)
+        if (!showCustomizeSheet) {
+            editorTargetLook = nowPlayingLook
         }
     }
     LaunchedEffect(isExpanded) {
         if (!isExpanded && showCustomizeSheet) {
             showCustomizeSheet = false
-            customizeDraft = null
-            customizeInitialSnapshot = null
+            showCopyPlayerDialog = false
+            customizeDraftsMap = emptyMap()
+            customizeInitialMap = emptyMap()
+            pendingActiveLook = null
             customizeDidReset = false
             peekFullScreen = false
         }
     }
 
-    val liveDraft = if (showCustomizeSheet) (customizeDraft ?: committedSnapshot) else committedSnapshot
-    val hasPendingCustomizeChanges = showCustomizeSheet &&
-        customizeInitialSnapshot != null &&
-        liveDraft.hasChangesComparedTo(customizeInitialSnapshot!!)
+    val hasPendingCustomizeChanges = showCustomizeSheet && (
+        (pendingActiveLook != null && pendingActiveLook != nowPlayingLook) ||
+            customizeDraftsMap.any { (look, draft) ->
+                val initial = customizeInitialMap[look] ?: baselineForLook(look)
+                draft.hasChangesComparedTo(initial)
+            }
+        )
 
     val openCustomizeEditor: () -> Unit = {
-        customizeInitialSnapshot = committedSnapshot
-        customizeDraft = committedSnapshot
+        val initialMap = NowPlayingLook.entries.associateWith { look ->
+            if (look == nowPlayingLook) committedSnapshot else baselineForLook(look)
+        }
+        customizeInitialMap = initialMap
+        customizeDraftsMap = mapOf(nowPlayingLook to (initialMap[nowPlayingLook] ?: committedSnapshot))
+        editorTargetLook = nowPlayingLook
+        pendingActiveLook = null
         customizeDidReset = false
         peekFullScreen = false
         showCustomizeSheet = true
     }
     val cancelCustomizeEditor: () -> Unit = {
         showCustomizeSheet = false
-        customizeDraft = null
-        customizeInitialSnapshot = null
+        showCopyPlayerDialog = false
+        customizeDraftsMap = emptyMap()
+        customizeInitialMap = emptyMap()
+        editorTargetLook = nowPlayingLook
+        pendingActiveLook = null
         customizeDidReset = false
         peekFullScreen = false
     }
     val applyCustomizeEditor: () -> Unit = {
-        val draftToApply = customizeDraft ?: committedSnapshot
-        val initial = customizeInitialSnapshot ?: committedSnapshot
-        if (onApplyLayoutCustomization != null) {
-            onApplyLayoutCustomization(draftToApply)
-        } else {
-            val resetBaseline = NowPlayingCustomizationDraft.resetKeepingLook(initial.nowPlayingLook)
-            if (customizeDidReset) {
-                onResetLayoutCustomization()
-                commitDraftDiffCallbacks(
-                    draft = draftToApply,
-                    baseline = resetBaseline,
-                    onNowPlayingLookChange = onNowPlayingLookChange,
-                    onAlbumArtScaleChange = onAlbumArtScaleChange,
-                    onAlbumArtHorizontalAlignChange = onAlbumArtHorizontalAlignChange,
-                    onAlbumArtVerticalAlignChange = onAlbumArtVerticalAlignChange,
-                    onControlsPlacementChange = onControlsPlacementChange,
-                    onControlsAlignmentChange = onControlsAlignmentChange,
-                    onButtonOrderChange = onButtonOrderChange,
-                    onControlsAlphaChange = onControlsAlphaChange,
-                    onLyricsPlacementChange = onLyricsPlacementChange,
-                    onLyricsAlignmentChange = onLyricsAlignmentChange,
-                    onArtCornerRadiusDpChange = onArtCornerRadiusDpChange,
-                    onShowArtShadowChange = onShowArtShadowChange,
-                    onTitleAlignmentChange = onTitleAlignmentChange,
-                    onShowLyricsPreviewChange = onShowLyricsPreviewChange,
-                    onShowBottomDockChange = onShowBottomDockChange,
-                    onShowSeekTimesChange = onShowSeekTimesChange,
-                    onShowAmbientGlowChange = onShowAmbientGlowChange,
-                    onSeekBarStyleChange = onSeekBarStyleChange,
-                    onControlScaleChange = onControlScaleChange,
-                    onCardCornerRadiusDpChange = onCardCornerRadiusDpChange,
-                    onElementSpacingDpChange = onElementSpacingDpChange,
-                    onTitleScaleChange = onTitleScaleChange,
-                    onShowAlbumNameChange = onShowAlbumNameChange,
-                    onShowTrackBadgeChange = onShowTrackBadgeChange,
-                    onShowHeaderThemeToggleChange = onShowHeaderThemeToggleChange,
-                    onNowPlayingAccentModeChange = onNowPlayingAccentModeChange,
-                    onCardStyleFullWidthSeekBarChange = onCardStyleFullWidthSeekBarChange,
-                    onShowRemainingTimeChange = onShowRemainingTimeChange,
-                    onPlayButtonShapeChange = onPlayButtonShapeChange,
-                    onBackdropStyleChange = onBackdropStyleChange,
-                    onShowArtistNameChange = onShowArtistNameChange,
-                    onShowFavoriteButtonChange = onShowFavoriteButtonChange,
-                    onShowSecondaryControlsChange = onShowSecondaryControlsChange,
-                    onShowVolumeSliderChange = onShowVolumeSliderChange,
-                    onLyricsTextScaleChange = onLyricsTextScaleChange,
-                    onPlayPauseArtZoomChange = onPlayPauseArtZoomChange
-                )
-            } else {
-                commitDraftDiffCallbacks(
-                    draft = draftToApply,
-                    baseline = initial,
-                    onNowPlayingLookChange = onNowPlayingLookChange,
-                    onAlbumArtScaleChange = onAlbumArtScaleChange,
-                    onAlbumArtHorizontalAlignChange = onAlbumArtHorizontalAlignChange,
-                    onAlbumArtVerticalAlignChange = onAlbumArtVerticalAlignChange,
-                    onControlsPlacementChange = onControlsPlacementChange,
-                    onControlsAlignmentChange = onControlsAlignmentChange,
-                    onButtonOrderChange = onButtonOrderChange,
-                    onControlsAlphaChange = onControlsAlphaChange,
-                    onLyricsPlacementChange = onLyricsPlacementChange,
-                    onLyricsAlignmentChange = onLyricsAlignmentChange,
-                    onArtCornerRadiusDpChange = onArtCornerRadiusDpChange,
-                    onShowArtShadowChange = onShowArtShadowChange,
-                    onTitleAlignmentChange = onTitleAlignmentChange,
-                    onShowLyricsPreviewChange = onShowLyricsPreviewChange,
-                    onShowBottomDockChange = onShowBottomDockChange,
-                    onShowSeekTimesChange = onShowSeekTimesChange,
-                    onShowAmbientGlowChange = onShowAmbientGlowChange,
-                    onSeekBarStyleChange = onSeekBarStyleChange,
-                    onControlScaleChange = onControlScaleChange,
-                    onCardCornerRadiusDpChange = onCardCornerRadiusDpChange,
-                    onElementSpacingDpChange = onElementSpacingDpChange,
-                    onTitleScaleChange = onTitleScaleChange,
-                    onShowAlbumNameChange = onShowAlbumNameChange,
-                    onShowTrackBadgeChange = onShowTrackBadgeChange,
-                    onShowHeaderThemeToggleChange = onShowHeaderThemeToggleChange,
-                    onNowPlayingAccentModeChange = onNowPlayingAccentModeChange,
-                    onCardStyleFullWidthSeekBarChange = onCardStyleFullWidthSeekBarChange,
-                    onShowRemainingTimeChange = onShowRemainingTimeChange,
-                    onPlayButtonShapeChange = onPlayButtonShapeChange,
-                    onBackdropStyleChange = onBackdropStyleChange,
-                    onShowArtistNameChange = onShowArtistNameChange,
-                    onShowFavoriteButtonChange = onShowFavoriteButtonChange,
-                    onShowSecondaryControlsChange = onShowSecondaryControlsChange,
-                    onShowVolumeSliderChange = onShowVolumeSliderChange,
-                    onLyricsTextScaleChange = onLyricsTextScaleChange,
-                    onPlayPauseArtZoomChange = onPlayPauseArtZoomChange
-                )
+        val changedSettings = buildMap<NowPlayingLook, NowPlayingLookSettings> {
+            customizeDraftsMap.forEach { (look, draft) ->
+                val initial = customizeInitialMap[look] ?: baselineForLook(look)
+                if (draft.hasChangesComparedTo(initial)) {
+                    put(look, NowPlayingLookSettings.fromDraft(draft))
+                }
             }
         }
+        val activeSwitch = pendingActiveLook?.takeIf { it != nowPlayingLook }
+
+        if (onApplyAllPlayerCustomizations != null) {
+            if (changedSettings.isNotEmpty()) {
+                onApplyAllPlayerCustomizations(changedSettings)
+            }
+            if (activeSwitch != null) {
+                onNowPlayingLookChange(activeSwitch)
+            }
+        } else {
+            val targetLook = activeSwitch ?: nowPlayingLook
+            val draftToApply = (customizeDraftsMap[targetLook] ?: liveDraft).copy(nowPlayingLook = targetLook)
+            val initial = customizeInitialMap[targetLook] ?: committedSnapshot
+            if (onApplyLayoutCustomization != null) {
+                onApplyLayoutCustomization(draftToApply)
+            } else {
+                val resetBaseline = NowPlayingCustomizationDraft.resetKeepingLook(initial.nowPlayingLook)
+                if (customizeDidReset && targetLook == editorTargetLook) {
+                    onResetLayoutCustomization()
+                    commitDraftDiffCallbacks(
+                        draft = draftToApply,
+                        baseline = resetBaseline,
+                        onNowPlayingLookChange = onNowPlayingLookChange,
+                        onAlbumArtScaleChange = onAlbumArtScaleChange,
+                        onAlbumArtHorizontalAlignChange = onAlbumArtHorizontalAlignChange,
+                        onAlbumArtVerticalAlignChange = onAlbumArtVerticalAlignChange,
+                        onControlsPlacementChange = onControlsPlacementChange,
+                        onControlsAlignmentChange = onControlsAlignmentChange,
+                        onButtonOrderChange = onButtonOrderChange,
+                        onControlsAlphaChange = onControlsAlphaChange,
+                        onLyricsPlacementChange = onLyricsPlacementChange,
+                        onLyricsAlignmentChange = onLyricsAlignmentChange,
+                        onArtCornerRadiusDpChange = onArtCornerRadiusDpChange,
+                        onShowArtShadowChange = onShowArtShadowChange,
+                        onTitleAlignmentChange = onTitleAlignmentChange,
+                        onShowLyricsPreviewChange = onShowLyricsPreviewChange,
+                        onShowBottomDockChange = onShowBottomDockChange,
+                        onShowSeekTimesChange = onShowSeekTimesChange,
+                        onShowAmbientGlowChange = onShowAmbientGlowChange,
+                        onSeekBarStyleChange = onSeekBarStyleChange,
+                        onControlScaleChange = onControlScaleChange,
+                        onCardCornerRadiusDpChange = onCardCornerRadiusDpChange,
+                        onElementSpacingDpChange = onElementSpacingDpChange,
+                        onTitleScaleChange = onTitleScaleChange,
+                        onShowAlbumNameChange = onShowAlbumNameChange,
+                        onShowTrackBadgeChange = onShowTrackBadgeChange,
+                        onShowHeaderThemeToggleChange = onShowHeaderThemeToggleChange,
+                        onNowPlayingAccentModeChange = onNowPlayingAccentModeChange,
+                        onCardStyleFullWidthSeekBarChange = onCardStyleFullWidthSeekBarChange,
+                        onShowRemainingTimeChange = onShowRemainingTimeChange,
+                        onPlayButtonShapeChange = onPlayButtonShapeChange,
+                        onBackdropStyleChange = onBackdropStyleChange,
+                        onShowArtistNameChange = onShowArtistNameChange,
+                        onShowFavoriteButtonChange = onShowFavoriteButtonChange,
+                        onShowSecondaryControlsChange = onShowSecondaryControlsChange,
+                        onShowVolumeSliderChange = onShowVolumeSliderChange,
+                        onLyricsTextScaleChange = onLyricsTextScaleChange,
+                        onPlayPauseArtZoomChange = onPlayPauseArtZoomChange
+                    )
+                } else {
+                    commitDraftDiffCallbacks(
+                        draft = draftToApply,
+                        baseline = initial,
+                        onNowPlayingLookChange = onNowPlayingLookChange,
+                        onAlbumArtScaleChange = onAlbumArtScaleChange,
+                        onAlbumArtHorizontalAlignChange = onAlbumArtHorizontalAlignChange,
+                        onAlbumArtVerticalAlignChange = onAlbumArtVerticalAlignChange,
+                        onControlsPlacementChange = onControlsPlacementChange,
+                        onControlsAlignmentChange = onControlsAlignmentChange,
+                        onButtonOrderChange = onButtonOrderChange,
+                        onControlsAlphaChange = onControlsAlphaChange,
+                        onLyricsPlacementChange = onLyricsPlacementChange,
+                        onLyricsAlignmentChange = onLyricsAlignmentChange,
+                        onArtCornerRadiusDpChange = onArtCornerRadiusDpChange,
+                        onShowArtShadowChange = onShowArtShadowChange,
+                        onTitleAlignmentChange = onTitleAlignmentChange,
+                        onShowLyricsPreviewChange = onShowLyricsPreviewChange,
+                        onShowBottomDockChange = onShowBottomDockChange,
+                        onShowSeekTimesChange = onShowSeekTimesChange,
+                        onShowAmbientGlowChange = onShowAmbientGlowChange,
+                        onSeekBarStyleChange = onSeekBarStyleChange,
+                        onControlScaleChange = onControlScaleChange,
+                        onCardCornerRadiusDpChange = onCardCornerRadiusDpChange,
+                        onElementSpacingDpChange = onElementSpacingDpChange,
+                        onTitleScaleChange = onTitleScaleChange,
+                        onShowAlbumNameChange = onShowAlbumNameChange,
+                        onShowTrackBadgeChange = onShowTrackBadgeChange,
+                        onShowHeaderThemeToggleChange = onShowHeaderThemeToggleChange,
+                        onNowPlayingAccentModeChange = onNowPlayingAccentModeChange,
+                        onCardStyleFullWidthSeekBarChange = onCardStyleFullWidthSeekBarChange,
+                        onShowRemainingTimeChange = onShowRemainingTimeChange,
+                        onPlayButtonShapeChange = onPlayButtonShapeChange,
+                        onBackdropStyleChange = onBackdropStyleChange,
+                        onShowArtistNameChange = onShowArtistNameChange,
+                        onShowFavoriteButtonChange = onShowFavoriteButtonChange,
+                        onShowSecondaryControlsChange = onShowSecondaryControlsChange,
+                        onShowVolumeSliderChange = onShowVolumeSliderChange,
+                        onLyricsTextScaleChange = onLyricsTextScaleChange,
+                        onPlayPauseArtZoomChange = onPlayPauseArtZoomChange
+                    )
+                }
+            }
+        }
+        if (changedSettings.isNotEmpty()) {
+            val summary = if (changedSettings.size == 1) {
+                "Saved ${changedSettings.keys.first().label} settings"
+            } else {
+                "Saved settings for ${changedSettings.size} players"
+            }
+            onNotifyMessage?.invoke(summary)
+        }
         showCustomizeSheet = false
-        customizeDraft = null
-        customizeInitialSnapshot = null
+        showCopyPlayerDialog = false
+        customizeDraftsMap = emptyMap()
+        customizeInitialMap = emptyMap()
+        editorTargetLook = activeSwitch ?: nowPlayingLook
+        pendingActiveLook = null
         customizeDidReset = false
         peekFullScreen = false
     }
@@ -872,8 +968,11 @@ fun NowPlayingOverlay(
         if (showLyricsPanel) {
             showLyricsPanel = false
         } else {
+            dismissDragJob?.cancel()
+            dismissDragJob = null
+            dismissDragAccumY = 0f
             scope.launch { dismissDragY.stop() }
-            onCollapse()
+            currentOnCollapse()
         }
     }
 
@@ -894,7 +993,7 @@ fun NowPlayingOverlay(
     val handleArtScaleCommit: (Float) -> Unit = { scale ->
         liveArtScale = scale
         if (showCustomizeSheet) {
-            customizeDraft = (customizeDraft ?: committedSnapshot).copy(albumArtScale = scale)
+            customizeDraftsMap = customizeDraftsMap + (editorTargetLook to liveDraft.copy(albumArtScale = scale))
         } else {
             onAlbumArtScaleChange(scale)
         }
@@ -1086,7 +1185,12 @@ fun NowPlayingOverlay(
     val swipeScale = 1f - dragProgress * 0.06f
     val swipeAlpha = 1f - dragProgress * 0.24f
     val swipeCorner = (dragProgress * 28f).dp
-    val canSwipeToCollapse = !showLyricsPanel && !isScrubbingSeekBar && !audioMenuExpanded && !showQueueSheet && !showCustomizeSheet
+    val canSwipeToCollapse = !showLyricsPanel &&
+        !playerSubPaneOpen &&
+        !isScrubbingSeekBar &&
+        !audioMenuExpanded &&
+        !showQueueSheet &&
+        !showCustomizeSheet
 
     val ambientGlowProgress = remember(song.id) { Animatable(if (reducedMotion) 1f else 0f) }
     val artworkSongPop = remember(song.id) { Animatable(if (reducedMotion) 1f else 0.89f) }
@@ -1149,7 +1253,7 @@ fun NowPlayingOverlay(
             showPlayerLookSwitcher = true,
             onNowPlayingLookChange = { look ->
                 if (showCustomizeSheet) {
-                    customizeDraft = (customizeDraft ?: committedSnapshot).copy(nowPlayingLook = look)
+                    selectEditorLook(look, true)
                 } else {
                     onNowPlayingLookChange(look)
                 }
@@ -1186,17 +1290,41 @@ fun NowPlayingOverlay(
                 orientation = Orientation.Vertical,
                 enabled = canSwipeToCollapse,
                 state = rememberDraggableState { delta ->
-                    val next = (dismissDragY.value + delta).coerceAtLeast(0f)
-                    scope.launch { dismissDragY.snapTo(next) }
+                    val next = (dismissDragAccumY + delta).coerceAtLeast(0f)
+                    if (next != dismissDragAccumY) {
+                        dismissDragAccumY = next
+                        dismissDragJob?.cancel()
+                        dismissDragJob = scope.launch { dismissDragY.snapTo(next) }
+                    }
+                },
+                onDragStarted = {
+                    dismissDragJob?.cancel()
+                    dismissDragJob = null
+                    dismissDragAccumY = dismissDragY.value.coerceAtLeast(0f)
                 },
                 onDragStopped = { velocity ->
-                    if (dismissDragY.value > dismissThresholdPx || velocity > 900f) {
-                        onCollapse()
+                    dismissDragJob?.cancel()
+                    dismissDragJob = null
+                    val finalY = dismissDragAccumY
+                    dismissDragAccumY = 0f
+                    if (
+                        shouldTriggerVerticalDismiss(
+                            offsetYPx = finalY,
+                            velocityYPxPerSec = velocity,
+                            thresholdPx = dismissThresholdPx,
+                            minFlickDistancePx = minDismissFlickPx,
+                            velocityThresholdPxPerSec = 900f
+                        )
+                    ) {
+                        currentOnCollapse()
                     } else {
-                        scope.launch {
+                        dismissDragJob = scope.launch {
+                            if (dismissDragY.value != finalY) {
+                                dismissDragY.snapTo(finalY)
+                            }
                             dismissDragY.animateTo(
                                 targetValue = 0f,
-                                animationSpec = ExpressiveMotion.miniBounceSpring(reducedMotion)
+                                animationSpec = ExpressiveMotion.miniBounceSpring(currentReducedMotion)
                             )
                         }
                     }
@@ -1472,7 +1600,7 @@ fun NowPlayingOverlay(
                                 selectedLook = liveDraft.nowPlayingLook,
                                 onSelect = { look ->
                                     if (showCustomizeSheet) {
-                                        customizeDraft = (customizeDraft ?: committedSnapshot).copy(nowPlayingLook = look)
+                                        selectEditorLook(look, true)
                                     } else {
                                         onNowPlayingLookChange(look)
                                     }
@@ -1713,6 +1841,7 @@ fun NowPlayingOverlay(
                         onOpenMoreMenu = { audioMenuExpanded = true },
                         moreDropdownContent = playerMoreMenu,
                         onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSubPaneOpenChange = { playerSubPaneOpen = it },
                         onSeekTo = onSeekTo,
                         onToggleFavorite = { onToggleFavorite(song) },
                         onToggleShuffle = onToggleShuffle,
@@ -1749,6 +1878,7 @@ fun NowPlayingOverlay(
                         onOpenMoreMenu = { audioMenuExpanded = true },
                         moreDropdownContent = playerMoreMenu,
                         onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSubPaneOpenChange = { playerSubPaneOpen = it },
                         onSeekTo = onSeekTo,
                         onToggleFavorite = { onToggleFavorite(song) },
                         onToggleShuffle = onToggleShuffle,
@@ -1787,6 +1917,7 @@ fun NowPlayingOverlay(
                         onOpenMoreMenu = { audioMenuExpanded = true },
                         moreDropdownContent = playerMoreMenu,
                         onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSubPaneOpenChange = { playerSubPaneOpen = it },
                         onSeekTo = onSeekTo,
                         onToggleFavorite = { onToggleFavorite(song) },
                         onToggleShuffle = onToggleShuffle,
@@ -1832,6 +1963,7 @@ fun NowPlayingOverlay(
                         onOpenMoreMenu = { audioMenuExpanded = true },
                         moreDropdownContent = playerMoreMenu,
                         onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSubPaneOpenChange = { playerSubPaneOpen = it },
                         onSeekTo = onSeekTo,
                         onToggleFavorite = { onToggleFavorite(song) },
                         onToggleShuffle = onToggleShuffle,
@@ -2243,6 +2375,7 @@ fun NowPlayingOverlay(
                                 .horizontalSwipeToSkip(
                                     state = expressiveArtSwipe,
                                     reducedMotion = reducedMotion,
+                                    enabled = !isScrubbingSeekBar,
                                     onSkipNext = rawSkipNext,
                                     onSkipPrevious = rawSkipPrevious
                                 ),
@@ -2497,6 +2630,7 @@ fun NowPlayingOverlay(
                                 .horizontalSwipeToSkip(
                                     state = defaultArtSwipe,
                                     reducedMotion = reducedMotion,
+                                    enabled = !isScrubbingSeekBar,
                                     onSkipNext = rawSkipNext,
                                     onSkipPrevious = rawSkipPrevious
                                 ),
@@ -2754,13 +2888,14 @@ fun NowPlayingOverlay(
         var sectionElementsY by remember { mutableIntStateOf(0) }
 
         val updateDraft: ((NowPlayingCustomizationDraft) -> NowPlayingCustomizationDraft) -> Unit = { transform ->
-            val updated = transform(customizeDraft ?: committedSnapshot)
-            customizeDraft = updated
+            val current = customizeDraftsMap[editorTargetLook] ?: baselineForLook(editorTargetLook)
+            val updated = transform(current).copy(nowPlayingLook = editorTargetLook)
+            customizeDraftsMap = customizeDraftsMap + (editorTargetLook to updated)
             liveArtScale = updated.albumArtScale.coerceIn(0.55f, 1.50f)
         }
 
         LiveEditEditorDock(
-            title = "Customize Art & Buttons",
+            title = "Customize ${editorTargetLook.label}",
             hasPendingChanges = hasPendingCustomizeChanges,
             containerColor = menuContainerColor,
             textColor = menuTextColor,
@@ -2772,17 +2907,16 @@ fun NowPlayingOverlay(
             onCancel = cancelCustomizeEditor,
             onApply = applyCustomizeEditor,
             headerTrailingContent = {
-                TextButton(
-                    onClick = {
+                PlayerProfileQuickActionsRow(
+                    onCopyToClick = { showCopyPlayerDialog = true },
+                    onResetClick = {
                         customizeDidReset = true
-                        updateDraft { NowPlayingCustomizationDraft.resetKeepingLook(it.nowPlayingLook) }
+                        updateDraft { NowPlayingCustomizationDraft.resetKeepingLook(editorTargetLook) }
                     },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("customize_reset_button")
-                ) {
-                    Text("Reset", color = menuAccentColor, fontWeight = FontWeight.SemiBold)
-                }
+                    accentColor = menuAccentColor,
+                    copyTestTag = "customize_copy_player_button",
+                    resetTestTag = "customize_reset_button"
+                )
             }
         ) {
             Column(
@@ -2793,6 +2927,19 @@ fun NowPlayingOverlay(
                     .testTag("now_playing_customize_sheet"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                PlayerProfileSelectorRow(
+                    selectedLook = editorTargetLook,
+                    activeLook = pendingActiveLook ?: nowPlayingLook,
+                    onSelectLook = { look -> selectEditorLook(look, false) },
+                    testTagPrefix = "np_editor",
+                    selectedContainerColor = menuAccentColor,
+                    selectedContentColor = menuOnAccentColor,
+                    unselectedContainerColor = menuUnselectedBg,
+                    unselectedContentColor = menuTextColor,
+                    activeDotColor = menuAccentColor,
+                    borderColor = menuBorderColor
+                )
+
                 // Album Art Size placed first so it's visible immediately in live preview dock
                 Column(
                     modifier = Modifier.onGloballyPositioned { sectionArtworkY = it.positionInParent().y.roundToInt() }
@@ -2966,7 +3113,7 @@ fun NowPlayingOverlay(
                     )
                     ExpressiveLookSelectorGrid(
                         selectedLook = liveDraft.nowPlayingLook,
-                        onSelect = { look -> updateDraft { it.copy(nowPlayingLook = look) } },
+                        onSelect = { look -> selectEditorLook(look, true) },
                         testTagProvider = { look -> "np_customize_look_${look.name.lowercase()}" },
                         selectedContainerColor = menuAccentColor,
                         selectedContentColor = menuOnAccentColor,
@@ -3649,12 +3796,29 @@ fun NowPlayingOverlay(
             albumArtPalette = albumArtPalette,
             onApply = { look ->
                 if (showCustomizeSheet) {
-                    customizeDraft = (customizeDraft ?: committedSnapshot).copy(nowPlayingLook = look)
+                    selectEditorLook(look, true)
                 } else {
                     onNowPlayingLookChange(look)
                 }
             },
             onDismiss = { showLayoutPickerDialog = false }
+        )
+    }
+
+    if (showCopyPlayerDialog) {
+        CopyPlayerSettingsDialog(
+            sourceLook = editorTargetLook,
+            activeLook = pendingActiveLook ?: nowPlayingLook,
+            onSelectTarget = { targetLook ->
+                val copied = liveDraft.copy(nowPlayingLook = targetLook)
+                if (customizeInitialMap[targetLook] == null) {
+                    customizeInitialMap = customizeInitialMap + (targetLook to baselineForLook(targetLook))
+                }
+                customizeDraftsMap = customizeDraftsMap + (targetLook to copied)
+                showCopyPlayerDialog = false
+                onNotifyMessage?.invoke("Copied ${editorTargetLook.label} settings to ${targetLook.label} — tap Apply to save")
+            },
+            onDismiss = { showCopyPlayerDialog = false }
         )
     }
 
@@ -3845,12 +4009,15 @@ internal fun Modifier.pinchToResizeArtwork(
             val pressedCount = event.changes.count { it.pressed }
             if (pressedCount >= 2) {
                 val zoom = event.calculateZoom()
-                if (zoom != 1f) {
+                if (zoom != 1f || didPinch) {
                     didPinch = true
                     latestScale = (latestScale * zoom).coerceIn(0.55f, 1.50f)
                     onScaleChange(latestScale)
                     event.changes.forEach { if (it.pressed) it.consume() }
                 }
+            } else if (didPinch) {
+                // Consume trailing single-finger motion while lifting off a pinch so it never triggers a track swipe.
+                event.changes.forEach { if (it.pressed) it.consume() }
             }
         } while (event.changes.any { it.pressed })
 
@@ -3862,18 +4029,64 @@ internal fun Modifier.pinchToResizeArtwork(
     }
 }
 
+/**
+ * Pure decision helper for horizontal swipe-to-skip gestures.
+ * Returns `1` for Skip Next (left), `-1` for Skip Previous (right), or `0` to snap back.
+ */
+internal fun resolveHorizontalSwipeSkipDecision(
+    offsetPx: Float,
+    velocityPxPerSec: Float,
+    thresholdPx: Float,
+    minFlickDistancePx: Float,
+    velocityThresholdPxPerSec: Float = 650f,
+    reverseCancelVelocityPxPerSec: Float = 250f
+): Int {
+    val safeThreshold = thresholdPx.coerceAtLeast(1f)
+    val safeMinFlick = minFlickDistancePx.coerceIn(0f, safeThreshold)
+    val flickNext = velocityPxPerSec < -velocityThresholdPxPerSec && offsetPx <= -safeMinFlick
+    val dragNext = velocityPxPerSec <= reverseCancelVelocityPxPerSec && offsetPx <= -safeThreshold
+    val flickPrev = velocityPxPerSec > velocityThresholdPxPerSec && offsetPx >= safeMinFlick
+    val dragPrev = velocityPxPerSec >= -reverseCancelVelocityPxPerSec && offsetPx >= safeThreshold
+    return when {
+        (flickNext || dragNext) && !flickPrev -> 1
+        (flickPrev || dragPrev) && !flickNext -> -1
+        else -> 0
+    }
+}
+
+/**
+ * Pure decision helper for vertical swipe-to-collapse gestures.
+ */
+internal fun shouldTriggerVerticalDismiss(
+    offsetYPx: Float,
+    velocityYPxPerSec: Float,
+    thresholdPx: Float,
+    minFlickDistancePx: Float,
+    velocityThresholdPxPerSec: Float = 900f
+): Boolean {
+    val safeThreshold = thresholdPx.coerceAtLeast(1f)
+    val safeMinFlick = minFlickDistancePx.coerceIn(0f, safeThreshold)
+    return offsetYPx >= safeThreshold || (velocityYPxPerSec > velocityThresholdPxPerSec && offsetYPx >= safeMinFlick)
+}
+
 internal class HorizontalSwipeSkipState(
     val offsetX: Animatable<Float, AnimationVector1D>,
     val thresholdPx: Float,
     val maxOffsetPx: Float
 ) {
+    private val safeThresholdPx: Float = thresholdPx.coerceAtLeast(1f)
+    internal var activeOwner: Any? = null
+    internal var dragAccumX: Float = 0f
+    internal var dragJob: Job? = null
+    internal var crossedThreshold: Boolean = false
+
     val progress: Float
-        get() = (abs(offsetX.value) / thresholdPx).coerceIn(0f, 1f)
+        get() = (abs(offsetX.value) / safeThresholdPx).coerceIn(0f, 1f)
     val isSwipingNext: Boolean by derivedStateOf {
-        offsetX.value < -thresholdPx * 0.22f
+        offsetX.value < -safeThresholdPx * 0.22f
     }
     val isSwipingPrevious: Boolean by derivedStateOf {
-        offsetX.value > thresholdPx * 0.22f
+        offsetX.value > safeThresholdPx * 0.22f
     }
 }
 
@@ -3883,8 +4096,8 @@ internal fun rememberHorizontalSwipeSkipState(
     maxDragDp: Dp = 116.dp
 ): HorizontalSwipeSkipState {
     val density = LocalDensity.current
-    val thresholdPx = with(density) { thresholdDp.toPx() }
-    val maxOffsetPx = with(density) { maxDragDp.toPx() }
+    val thresholdPx = with(density) { thresholdDp.toPx() }.coerceAtLeast(1f)
+    val maxOffsetPx = with(density) { maxDragDp.toPx() }.coerceAtLeast(thresholdPx)
     val offsetX = remember { Animatable(0f) }
     return remember(thresholdPx, maxOffsetPx) {
         HorizontalSwipeSkipState(
@@ -3904,42 +4117,89 @@ internal fun Modifier.horizontalSwipeToSkip(
     onSkipPrevious: () -> Unit
 ): Modifier {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val echoXHaptics = LocalEchoXHaptics.current
-    val crossedThreshold = remember { mutableStateOf(false) }
-    val draggableState = rememberDraggableState { delta ->
-        val next = (state.offsetX.value + delta).coerceIn(-state.maxOffsetPx, state.maxOffsetPx)
-        val isPast = kotlin.math.abs(next) >= state.thresholdPx
-        if (isPast && !crossedThreshold.value) {
-            crossedThreshold.value = true
-            echoXHaptics.perform(EchoXHapticAction.TAB_SWITCH)
-        } else if (!isPast && crossedThreshold.value) {
-            crossedThreshold.value = false
+    val ownerToken = remember { Any() }
+    val currentState by rememberUpdatedState(state)
+    val currentReducedMotion by rememberUpdatedState(reducedMotion)
+    val currentOnSkipNext by rememberUpdatedState(onSkipNext)
+    val currentOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
+    val minFlickDistancePx = remember(density, state.thresholdPx) {
+        minOf(with(density) { 18.dp.toPx() }, state.thresholdPx * 0.28f)
+    }
+
+    DisposableEffect(state, ownerToken) {
+        onDispose {
+            if (state.activeOwner === ownerToken) {
+                state.activeOwner = null
+                state.crossedThreshold = false
+                state.dragAccumX = 0f
+                state.dragJob?.cancel()
+                state.dragJob = scope.launch { state.offsetX.snapTo(0f) }
+            }
         }
-        scope.launch { state.offsetX.snapTo(next) }
+    }
+
+    val draggableState = rememberDraggableState { delta ->
+        val activeState = currentState
+        if (activeState.activeOwner !== ownerToken) return@rememberDraggableState
+        val next = (activeState.dragAccumX + delta).coerceIn(-activeState.maxOffsetPx, activeState.maxOffsetPx)
+        activeState.dragAccumX = next
+        val isPast = abs(next) >= activeState.thresholdPx
+        if (isPast && !activeState.crossedThreshold) {
+            activeState.crossedThreshold = true
+            echoXHaptics.perform(EchoXHapticAction.TAB_SWITCH)
+        } else if (!isPast && activeState.crossedThreshold) {
+            activeState.crossedThreshold = false
+        }
+        activeState.dragJob?.cancel()
+        activeState.dragJob = scope.launch { activeState.offsetX.snapTo(next) }
     }
     return this.draggable(
         orientation = Orientation.Horizontal,
         enabled = enabled,
         state = draggableState,
+        onDragStarted = {
+            val activeState = currentState
+            activeState.activeOwner = ownerToken
+            activeState.dragJob?.cancel()
+            activeState.dragJob = null
+            activeState.dragAccumX = activeState.offsetX.value.coerceIn(-activeState.maxOffsetPx, activeState.maxOffsetPx)
+            activeState.crossedThreshold = abs(activeState.dragAccumX) >= activeState.thresholdPx
+        },
         onDragStopped = { velocity ->
-            crossedThreshold.value = false
-            val current = state.offsetX.value
-            val triggerNext = velocity < -650f || (velocity <= 250f && current <= -state.thresholdPx)
-            val triggerPrev = velocity > 650f || (velocity >= -250f && current >= state.thresholdPx)
-            when {
-                triggerNext -> {
+            val activeState = currentState
+            if (activeState.activeOwner !== ownerToken) return@draggable
+            activeState.activeOwner = null
+            activeState.dragJob?.cancel()
+            activeState.dragJob = null
+            activeState.crossedThreshold = false
+            val finalOffset = activeState.dragAccumX
+            activeState.dragAccumX = 0f
+            when (
+                resolveHorizontalSwipeSkipDecision(
+                    offsetPx = finalOffset,
+                    velocityPxPerSec = velocity,
+                    thresholdPx = activeState.thresholdPx,
+                    minFlickDistancePx = minFlickDistancePx
+                )
+            ) {
+                1 -> {
                     echoXHaptics.perform(EchoXHapticAction.SWIPE_TRIGGER)
-                    onSkipNext()
+                    currentOnSkipNext()
                 }
-                triggerPrev -> {
+                -1 -> {
                     echoXHaptics.perform(EchoXHapticAction.SWIPE_TRIGGER)
-                    onSkipPrevious()
+                    currentOnSkipPrevious()
                 }
             }
-            scope.launch {
-                state.offsetX.animateTo(
+            activeState.dragJob = scope.launch {
+                if (activeState.offsetX.value != finalOffset) {
+                    activeState.offsetX.snapTo(finalOffset)
+                }
+                activeState.offsetX.animateTo(
                     targetValue = 0f,
-                    animationSpec = ExpressiveMotion.pillSpatialSpring(reducedMotion)
+                    animationSpec = ExpressiveMotion.pillSpatialSpring(currentReducedMotion)
                 )
             }
         }
@@ -4522,6 +4782,8 @@ internal fun SquigglySeekBar(
     seekBarStyle: NowPlayingSeekBarStyle = NowPlayingSeekBarStyle.WAVY
 ) {
     val reducedMotion = rememberReducedMotion()
+    val waveformPeaks = com.example.ui.components.LocalWaveformPeaks.current
+    val isWaveform = seekBarStyle == NowPlayingSeekBarStyle.WAVEFORM
     val useWave = seekBarStyle == NowPlayingSeekBarStyle.WAVY
     val amplitudeState = animateFloatAsState(
         targetValue = if (useWave && isPlaying && !isScrubbing) 1f else 0f,
@@ -4537,6 +4799,8 @@ internal fun SquigglySeekBar(
         targetValue = when {
             seekBarStyle == NowPlayingSeekBarStyle.THICK && isScrubbing -> 8.dp
             seekBarStyle == NowPlayingSeekBarStyle.THICK -> 6.dp
+            isWaveform && isScrubbing -> 5.dp
+            isWaveform -> 3.dp
             isScrubbing -> 6.dp
             else -> 4.dp
         },
@@ -4612,60 +4876,102 @@ internal fun SquigglySeekBar(
             val thumbX = horizontalPad + usableWidth * progress.coerceIn(0f, 1f)
             val trackRightEnd = size.width - horizontalPad
 
-            // Inactive flat track on right of vertical thumb bar (with gap matching M3 Expressive slider)
-            val inactiveStart = thumbX + thumbHalfWidth + trackGap
-            if (trackRightEnd > inactiveStart) {
-                drawLine(
-                    color = inactiveColor,
-                    start = Offset(inactiveStart, centerY),
-                    end = Offset(trackRightEnd, centerY),
-                    strokeWidth = strokePx,
-                    cap = StrokeCap.Round
-                )
-                // Stop-indicator dot at the far right end of the track
-                drawCircle(
-                    color = activeColor,
-                    radius = strokePx / 2f,
-                    center = Offset(trackRightEnd, centerY)
-                )
-            }
+            if (isWaveform) {
+                val peaks = if (waveformPeaks.isNotEmpty()) {
+                    waveformPeaks
+                } else {
+                    com.example.data.audio.WaveformRepository.placeholderWaveform(1L)
+                }
+                val targetBarPitch = 4.5.dp.toPx()
+                val renderBarCount = (usableWidth / targetBarPitch).toInt().coerceIn(24, peaks.size)
+                val stepPx = usableWidth / renderBarCount.coerceAtLeast(1)
+                val barStrokePx = (stepPx * 0.56f).coerceIn(1.8.dp.toPx(), 3.4.dp.toPx())
+                val maxBarHalfH = (size.height * 0.40f).coerceAtLeast(6.dp.toPx())
+                val minBarHalfH = 2.dp.toPx()
+                val playedColor = activeColor
+                val unplayedColor = inactiveColor.copy(alpha = (inactiveColor.alpha * 1.15f).coerceIn(0.26f, 0.72f))
 
-            // Active segment: wavy when playing, damped flat straight bar when paused or scrubbing
-            val activeStart = horizontalPad
-            val activeEnd = (thumbX - thumbHalfWidth - 2.dp.toPx()).coerceAtLeast(activeStart)
-            val amplitude = 4.5.dp.toPx() * amplitudeState.value
-            val wavelength = 34.dp.toPx()
-            val effectivePhase = wavePhaseState?.value ?: 0f
-
-            if (activeEnd > activeStart) {
-                if (amplitude <= 0.15f) {
+                for (i in 0 until renderBarCount) {
+                    val sampleIdx = ((i.toFloat() / renderBarCount.coerceAtLeast(1)) * peaks.size)
+                        .toInt()
+                        .coerceIn(0, peaks.lastIndex)
+                    val amp = peaks[sampleIdx].coerceIn(0.14f, 1f)
+                    val x = horizontalPad + i * stepPx + stepPx * 0.5f
+                    if (kotlin.math.abs(x - thumbX) < thumbHalfWidth + 1.5.dp.toPx()) continue
+                    val distFactor = if (isScrubbing) {
+                        val dist = kotlin.math.abs(x - thumbX)
+                        val boost = (1f - (dist / 22.dp.toPx())).coerceIn(0f, 1f)
+                        1f + boost * 0.22f
+                    } else {
+                        1f
+                    }
+                    val halfH = (minBarHalfH + (maxBarHalfH - minBarHalfH) * amp * distFactor)
+                        .coerceAtMost(size.height * 0.46f)
+                    val barColor = if (x <= thumbX) playedColor else unplayedColor
                     drawLine(
-                        color = activeColor,
-                        start = Offset(activeStart, centerY),
-                        end = Offset(activeEnd, centerY),
+                        color = barColor,
+                        start = Offset(x, centerY - halfH),
+                        end = Offset(x, centerY + halfH),
+                        strokeWidth = barStrokePx,
+                        cap = StrokeCap.Round
+                    )
+                }
+            } else {
+                // Inactive flat track on right of vertical thumb bar (with gap matching M3 Expressive slider)
+                val inactiveStart = thumbX + thumbHalfWidth + trackGap
+                if (trackRightEnd > inactiveStart) {
+                    drawLine(
+                        color = inactiveColor,
+                        start = Offset(inactiveStart, centerY),
+                        end = Offset(trackRightEnd, centerY),
                         strokeWidth = strokePx,
                         cap = StrokeCap.Round
                     )
-                } else {
-                    wavePath.rewind()
-                    var x = activeStart
-                    val step = 2.dp.toPx()
-                    val startY = centerY + sin(((x - activeStart) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
-                    wavePath.moveTo(x, startY)
-                    while (x < activeEnd) {
-                        x = (x + step).coerceAtMost(activeEnd)
-                        val y = centerY + sin(((x - activeStart) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
-                        wavePath.lineTo(x, y)
-                    }
-                    drawPath(
-                        path = wavePath,
+                    // Stop-indicator dot at the far right end of the track
+                    drawCircle(
                         color = activeColor,
-                        style = Stroke(
-                            width = strokePx,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
+                        radius = strokePx / 2f,
+                        center = Offset(trackRightEnd, centerY)
                     )
+                }
+
+                // Active segment: wavy when playing, damped flat straight bar when paused or scrubbing
+                val activeStart = horizontalPad
+                val activeEnd = (thumbX - thumbHalfWidth - 2.dp.toPx()).coerceAtLeast(activeStart)
+                val amplitude = 4.5.dp.toPx() * amplitudeState.value
+                val wavelength = 34.dp.toPx()
+                val effectivePhase = wavePhaseState?.value ?: 0f
+
+                if (activeEnd > activeStart) {
+                    if (amplitude <= 0.15f) {
+                        drawLine(
+                            color = activeColor,
+                            start = Offset(activeStart, centerY),
+                            end = Offset(activeEnd, centerY),
+                            strokeWidth = strokePx,
+                            cap = StrokeCap.Round
+                        )
+                    } else {
+                        wavePath.rewind()
+                        var x = activeStart
+                        val step = 2.dp.toPx()
+                        val startY = centerY + sin(((x - activeStart) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
+                        wavePath.moveTo(x, startY)
+                        while (x < activeEnd) {
+                            x = (x + step).coerceAtMost(activeEnd)
+                            val y = centerY + sin(((x - activeStart) / wavelength) * 2f * PI.toFloat() - effectivePhase) * amplitude
+                            wavePath.lineTo(x, y)
+                        }
+                        drawPath(
+                            path = wavePath,
+                            color = activeColor,
+                            style = Stroke(
+                                width = strokePx,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
                 }
             }
 

@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -86,6 +88,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,6 +127,7 @@ import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLookSettings
 import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
@@ -131,9 +135,12 @@ import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ContextualSelectionTopBarHost
+import com.example.ui.components.CopyPlayerSettingsDialog
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.ExpressiveLoadingIndicator
 import com.example.ui.components.LocalCustomBackgroundConfig
+import com.example.ui.components.PlayerProfileQuickActionsRow
+import com.example.ui.components.PlayerProfileSelectorRow
 import com.example.ui.components.SongListItem
 import com.example.ui.theme.AnimationIntensity
 import com.example.ui.theme.AppThemeMode
@@ -193,7 +200,12 @@ fun LibraryScreen(
     onOpenArtist: (ArtistGroup) -> Unit,
     onOpenSmartCollection: (SmartCollectionType) -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit,
-    onCreatePlaylist: (String) -> Unit
+    onCreatePlaylist: (String) -> Unit,
+    customSmartPlaylists: List<com.example.data.smart.SmartPlaylistDefinition> = emptyList(),
+    onOpenFolderBrowser: () -> Unit = {},
+    onOpenSmartPlaylist: (com.example.data.smart.SmartPlaylistDefinition) -> Unit = {},
+    onCreateSmartPlaylist: () -> Unit = {},
+    onImportM3uPlaylist: () -> Unit = {}
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
     val isMiuix = LocalIsMiuixUi.current
@@ -241,6 +253,19 @@ fun LibraryScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenFolderBrowser,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_folders_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = "Browse folders",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
                     IconButton(
                         onClick = {
                             if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
@@ -432,9 +457,13 @@ fun LibraryScreen(
                     LibraryTab.PLAYLISTS -> {
                         PlaylistsTabPanel(
                             uiState = uiState,
+                            customSmartPlaylists = customSmartPlaylists,
                             bottomContentPadding = bottomContentPadding,
                             onCreatePlaylistClick = { showCreatePlaylistDialog = true },
+                            onCreateSmartPlaylistClick = onCreateSmartPlaylist,
+                            onImportM3uClick = onImportM3uPlaylist,
                             onOpenSmartCollection = onOpenSmartCollection,
+                            onOpenSmartPlaylist = onOpenSmartPlaylist,
                             onOpenPlaylist = onOpenPlaylist
                         )
                     }
@@ -460,11 +489,18 @@ fun LibraryScreen(
 @Composable
 private fun PlaylistsTabPanel(
     uiState: MusicLibraryUiState,
+    customSmartPlaylists: List<com.example.data.smart.SmartPlaylistDefinition>,
     bottomContentPadding: Dp,
     onCreatePlaylistClick: () -> Unit,
+    onCreateSmartPlaylistClick: () -> Unit,
+    onImportM3uClick: () -> Unit,
     onOpenSmartCollection: (SmartCollectionType) -> Unit,
+    onOpenSmartPlaylist: (com.example.data.smart.SmartPlaylistDefinition) -> Unit,
     onOpenPlaylist: (PlaylistSummary) -> Unit
 ) {
+    val allSmartPlaylists = remember(customSmartPlaylists) {
+        com.example.data.smart.SmartPlaylistDefinition.BUILT_IN_PRESETS + customSmartPlaylists
+    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -509,6 +545,84 @@ private fun PlaylistsTabPanel(
             }
         }
 
+        item(key = "smart_dynamic_playlists") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Smart", style = MaterialTheme.typography.titleMedium)
+                    TextButton(
+                        onClick = onCreateSmartPlaylistClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("create_smart_playlist_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("New Smart")
+                    }
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("smart_playlists_row")
+                ) {
+                    items(
+                        items = allSmartPlaylists,
+                        key = { "smart_${it.id}_${it.name}" }
+                    ) { def ->
+                        val count = remember(uiState.allSongs, def) {
+                            com.example.data.smart.SmartPlaylistEvaluator.evaluate(def, uiState.allSongs).size
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .widthIn(min = 140.dp, max = 180.dp)
+                                .clickable { onOpenSmartPlaylist(def) }
+                                .testTag("smart_playlist_card_${def.name.lowercase().replace(' ', '_')}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = def.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "$count track${if (count == 1) "" else "s"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item(key = "playlists_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -516,13 +630,23 @@ private fun PlaylistsTabPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Playlists", style = MaterialTheme.typography.titleMedium)
-                FilledTonalButton(
-                    onClick = onCreatePlaylistClick,
-                    modifier = Modifier.testTag("create_playlist_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("New")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onImportM3uClick,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("import_m3u_button")
+                    ) {
+                        Text("Import .m3u")
+                    }
+                    FilledTonalButton(
+                        onClick = onCreatePlaylistClick,
+                        modifier = Modifier.testTag("create_playlist_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("New")
+                    }
                 }
             }
         }
@@ -903,7 +1027,15 @@ fun EchoXSettingsSheet(
     onOpenEqualizer: () -> Unit = {},
     onOpenHomeLayout: () -> Unit = {},
     onShakeToShuffleEnabledChange: (Boolean) -> Unit = {},
-    onShakeToShuffleSensitivityChange: (Float) -> Unit = {}
+    onShakeToShuffleSensitivityChange: (Float) -> Unit = {},
+    onUpdatePlayerSettings: ((NowPlayingLook, (NowPlayingLookSettings) -> NowPlayingLookSettings) -> Unit)? = null,
+    onResetPlayerSettings: ((NowPlayingLook) -> Unit)? = null,
+    onCopyPlayerSettings: ((NowPlayingLook, NowPlayingLook) -> Unit)? = null,
+    onOpenHiddenFolders: () -> Unit = {},
+    onOpenLyricsManager: () -> Unit = {},
+    onTogglePreferLocalLyrics: (Boolean) -> Unit = {},
+    onImportM3uPlaylist: () -> Unit = {},
+    onReplayFirstTimeSetup: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
@@ -913,6 +1045,62 @@ fun EchoXSettingsSheet(
     var showMiuixEnableWarningDialog by remember { mutableStateOf(false) }
     var showLayoutPickerDialog by remember { mutableStateOf(false) }
     var showHomeProfileDialog by remember { mutableStateOf(false) }
+    var showCopyPlayerDialog by remember { mutableStateOf(false) }
+    var editingPlayerLook by rememberSaveable { mutableStateOf(uiState.nowPlayingLook) }
+    LaunchedEffect(uiState.nowPlayingLook) {
+        editingPlayerLook = uiState.nowPlayingLook
+    }
+    val editingSettings = uiState.settingsFor(editingPlayerLook)
+    val updateEditingPlayer: ((NowPlayingLookSettings) -> NowPlayingLookSettings) -> Unit = { transform ->
+        if (onUpdatePlayerSettings != null) {
+            onUpdatePlayerSettings(editingPlayerLook, transform)
+        } else {
+            val current = editingSettings
+            val updated = transform(current)
+            if (updated.albumArtScale != current.albumArtScale) onAlbumArtScaleChange(updated.albumArtScale)
+            if (updated.albumArtHorizontalAlign != current.albumArtHorizontalAlign) onAlbumArtHorizontalAlignChange(updated.albumArtHorizontalAlign)
+            if (updated.albumArtVerticalAlign != current.albumArtVerticalAlign) onAlbumArtVerticalAlignChange(updated.albumArtVerticalAlign)
+            if (updated.controlsPlacement != current.controlsPlacement) onControlsPlacementChange(updated.controlsPlacement)
+            if (updated.controlsAlignment != current.controlsAlignment) onControlsAlignmentChange(updated.controlsAlignment)
+            if (updated.buttonOrder != current.buttonOrder) onButtonOrderChange(updated.buttonOrder)
+            if (updated.controlsAlpha != current.controlsAlpha) onControlsAlphaChange(updated.controlsAlpha)
+            if (updated.lyricsPlacement != current.lyricsPlacement) onLyricsPlacementChange(updated.lyricsPlacement)
+            if (updated.lyricsAlignment != current.lyricsAlignment) onLyricsAlignmentChange(updated.lyricsAlignment)
+            if (updated.artCornerRadiusDp != current.artCornerRadiusDp) onArtCornerRadiusDpChange(updated.artCornerRadiusDp)
+            if (updated.showArtShadow != current.showArtShadow) onShowArtShadowChange(updated.showArtShadow)
+            if (updated.titleAlignment != current.titleAlignment) onTitleAlignmentChange(updated.titleAlignment)
+            if (updated.showLyricsPreview != current.showLyricsPreview) onShowLyricsPreviewChange(updated.showLyricsPreview)
+            if (updated.showBottomDock != current.showBottomDock) onShowBottomDockChange(updated.showBottomDock)
+            if (updated.showSeekTimes != current.showSeekTimes) onShowSeekTimesChange(updated.showSeekTimes)
+            if (updated.showAmbientGlow != current.showAmbientGlow) onShowAmbientGlowChange(updated.showAmbientGlow)
+            if (updated.seekBarStyle != current.seekBarStyle) onSeekBarStyleChange(updated.seekBarStyle)
+            if (updated.controlScale != current.controlScale) onControlScaleChange(updated.controlScale)
+            if (updated.cardCornerRadiusDp != current.cardCornerRadiusDp) onCardCornerRadiusDpChange(updated.cardCornerRadiusDp)
+            if (updated.elementSpacingDp != current.elementSpacingDp) onElementSpacingDpChange(updated.elementSpacingDp)
+            if (updated.titleScale != current.titleScale) onTitleScaleChange(updated.titleScale)
+            if (updated.showAlbumName != current.showAlbumName) onShowAlbumNameChange(updated.showAlbumName)
+            if (updated.showTrackBadge != current.showTrackBadge) onShowTrackBadgeChange(updated.showTrackBadge)
+            if (updated.showHeaderThemeToggle != current.showHeaderThemeToggle) onShowHeaderThemeToggleChange(updated.showHeaderThemeToggle)
+            if (updated.nowPlayingAccentMode != current.nowPlayingAccentMode) onNowPlayingAccentModeChange(updated.nowPlayingAccentMode)
+            if (updated.cardStyleFullWidthSeekBar != current.cardStyleFullWidthSeekBar) onCardStyleFullWidthSeekBarChange(updated.cardStyleFullWidthSeekBar)
+            if (updated.showRemainingTime != current.showRemainingTime) onShowRemainingTimeChange(updated.showRemainingTime)
+            if (updated.playButtonShape != current.playButtonShape) onPlayButtonShapeChange(updated.playButtonShape)
+            if (updated.backdropStyle != current.backdropStyle) onBackdropStyleChange(updated.backdropStyle)
+            if (updated.showArtistName != current.showArtistName) onShowArtistNameChange(updated.showArtistName)
+            if (updated.showFavoriteButton != current.showFavoriteButton) onShowFavoriteButtonChange(updated.showFavoriteButton)
+            if (updated.showSecondaryControls != current.showSecondaryControls) onShowSecondaryControlsChange(updated.showSecondaryControls)
+            if (updated.showVolumeSlider != current.showVolumeSlider) onShowVolumeSliderChange(updated.showVolumeSlider)
+            if (updated.lyricsTextScale != current.lyricsTextScale) onLyricsTextScaleChange(updated.lyricsTextScale)
+            if (updated.playPauseArtZoom != current.playPauseArtZoom) onPlayPauseArtZoomChange(updated.playPauseArtZoom)
+        }
+    }
+    val resetEditingPlayer: () -> Unit = {
+        if (onResetPlayerSettings != null) {
+            onResetPlayerSettings(editingPlayerLook)
+        } else {
+            onResetPlayerLayout()
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1701,27 +1889,41 @@ fun EchoXSettingsSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column {
                             Text("Now Playing Layout", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            if (!m3ExpressiveEnabled) {
-                                Text(
-                                    text = "Disabled while Miuix UI is enabled",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                            val editingStatus = if (editingPlayerLook == uiState.nowPlayingLook) {
+                                "Editing ${editingPlayerLook.label} (Active)"
+                            } else {
+                                "Editing ${editingPlayerLook.label}"
                             }
+                            Text(
+                                text = if (!m3ExpressiveEnabled) "Disabled while Miuix UI is enabled" else editingStatus,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("settings_editing_player_status")
+                            )
                         }
                     }
-                    TextButton(
-                        onClick = onResetPlayerLayout,
-                        enabled = m3ExpressiveEnabled,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text("Reset")
-                    }
+                    PlayerProfileQuickActionsRow(
+                        onCopyToClick = { showCopyPlayerDialog = true },
+                        onResetClick = resetEditingPlayer,
+                        enabled = m3ExpressiveEnabled
+                    )
                 }
+
+                PlayerProfileSelectorRow(
+                    selectedLook = editingPlayerLook,
+                    activeLook = uiState.nowPlayingLook,
+                    onSelectLook = { editingPlayerLook = it },
+                    enabled = true,
+                    testTagPrefix = "settings"
+                )
 
                 Column {
                     Row(
@@ -1730,17 +1932,17 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Album Art Size", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
+                            text = "${(editingSettings.albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.albumArtScale.coerceIn(0.55f, 1.50f),
+                        value = editingSettings.albumArtScale.coerceIn(0.55f, 1.50f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
-                            onAlbumArtScaleChange(stepped)
+                            updateEditingPlayer { it.copy(albumArtScale = stepped) }
                         },
                         valueRange = 0.55f..1.50f,
                         modifier = Modifier
@@ -1752,9 +1954,9 @@ fun EchoXSettingsSheet(
                 Text("Controls Position", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsPlacement.entries,
-                    selectedItem = uiState.controlsPlacement,
+                    selectedItem = editingSettings.controlsPlacement,
                     labelProvider = { it.label },
-                    onSelect = onControlsPlacementChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(controlsPlacement = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_placement_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1766,9 +1968,9 @@ fun EchoXSettingsSheet(
                 Text("Controls Alignment", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsAlignment.entries,
-                    selectedItem = uiState.controlsAlignment,
+                    selectedItem = editingSettings.controlsAlignment,
                     labelProvider = { it.label },
-                    onSelect = onControlsAlignmentChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(controlsAlignment = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1780,7 +1982,7 @@ fun EchoXSettingsSheet(
                 Text("Button Order", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingButtonOrder.entries,
-                    selectedItem = uiState.buttonOrder,
+                    selectedItem = editingSettings.buttonOrder,
                     labelProvider = {
                         when (it) {
                             NowPlayingButtonOrder.PREV_PLAY_NEXT -> "Prev | Play | Next"
@@ -1788,7 +1990,7 @@ fun EchoXSettingsSheet(
                             NowPlayingButtonOrder.NEXT_PLAY_PREV -> "Next | Play | Prev"
                         }
                     },
-                    onSelect = onButtonOrderChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(buttonOrder = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_order_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1800,9 +2002,9 @@ fun EchoXSettingsSheet(
                 Text("Lyrics Preview Position", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingLyricsPlacement.entries,
-                    selectedItem = uiState.lyricsPlacement,
+                    selectedItem = editingSettings.lyricsPlacement,
                     labelProvider = { it.label },
-                    onSelect = onLyricsPlacementChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(lyricsPlacement = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_lyrics_placement_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1814,9 +2016,9 @@ fun EchoXSettingsSheet(
                 Text("Lyrics Preview Alignment", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsAlignment.entries,
-                    selectedItem = uiState.lyricsAlignment,
+                    selectedItem = editingSettings.lyricsAlignment,
                     labelProvider = { it.label },
-                    onSelect = onLyricsAlignmentChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(lyricsAlignment = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_lyrics_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1825,7 +2027,7 @@ fun EchoXSettingsSheet(
                     unselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
 
-                val transparencyPct = ((1f - uiState.controlsAlpha.coerceIn(0.15f, 1.0f)) * 100f).roundToInt()
+                val transparencyPct = ((1f - editingSettings.controlsAlpha.coerceIn(0.15f, 1.0f)) * 100f).roundToInt()
                 Column {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1839,11 +2041,12 @@ fun EchoXSettingsSheet(
                         )
                     }
                     Slider(
-                        value = 1f - uiState.controlsAlpha.coerceIn(0.15f, 1.0f),
+                        value = 1f - editingSettings.controlsAlpha.coerceIn(0.15f, 1.0f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { transparency ->
                             val alpha = (1f - transparency).coerceIn(0.15f, 1.0f)
-                            onControlsAlphaChange(((alpha * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f))
+                            val stepped = ((alpha * 20f).roundToInt() / 20f).coerceIn(0.15f, 1.0f)
+                            updateEditingPlayer { it.copy(controlsAlpha = stepped) }
                         },
                         valueRange = 0f..0.85f,
                         modifier = Modifier
@@ -1859,17 +2062,17 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Control Button Size", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${(uiState.controlScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()}%",
+                            text = "${(editingSettings.controlScale.coerceIn(0.85f, 1.15f) * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.controlScale.coerceIn(0.85f, 1.15f),
+                        value = editingSettings.controlScale.coerceIn(0.85f, 1.15f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.15f)
-                            onControlScaleChange(stepped)
+                            updateEditingPlayer { it.copy(controlScale = stepped) }
                         },
                         valueRange = 0.85f..1.15f,
                         modifier = Modifier
@@ -1885,17 +2088,17 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Artwork Corner Radius", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${uiState.artCornerRadiusDp.roundToInt()} dp",
+                            text = "${editingSettings.artCornerRadiusDp.roundToInt()} dp",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.artCornerRadiusDp.coerceIn(0f, 48f),
+                        value = editingSettings.artCornerRadiusDp.coerceIn(0f, 48f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
-                            val snapped = (raw / 2f).roundToInt() * 2f
-                            onArtCornerRadiusDpChange(snapped.coerceIn(0f, 48f))
+                            val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(0f, 48f)
+                            updateEditingPlayer { it.copy(artCornerRadiusDp = snapped) }
                         },
                         valueRange = 0f..48f,
                         modifier = Modifier
@@ -1907,9 +2110,9 @@ fun EchoXSettingsSheet(
                 Text("Title Alignment", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingControlsAlignment.entries,
-                    selectedItem = uiState.titleAlignment,
+                    selectedItem = editingSettings.titleAlignment,
                     labelProvider = { it.label },
-                    onSelect = onTitleAlignmentChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(titleAlignment = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_title_align_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1921,9 +2124,9 @@ fun EchoXSettingsSheet(
                 Text("Seek Bar Style", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingSeekBarStyle.entries,
-                    selectedItem = uiState.seekBarStyle,
+                    selectedItem = editingSettings.seekBarStyle,
                     labelProvider = { it.label },
-                    onSelect = onSeekBarStyleChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(seekBarStyle = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_seek_style_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1935,9 +2138,9 @@ fun EchoXSettingsSheet(
                 Text("Color Accent Palette", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingAccentMode.entries,
-                    selectedItem = uiState.nowPlayingAccentMode,
+                    selectedItem = editingSettings.nowPlayingAccentMode,
                     labelProvider = { it.label },
-                    onSelect = onNowPlayingAccentModeChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(nowPlayingAccentMode = v) } },
                     enabled = m3ExpressiveEnabled,
                     testTagProvider = { "settings_accent_mode_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1953,17 +2156,17 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Card Corner Radius", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${uiState.cardCornerRadiusDp.roundToInt()} dp",
+                            text = "${editingSettings.cardCornerRadiusDp.roundToInt()} dp",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.cardCornerRadiusDp.coerceIn(8f, 32f),
+                        value = editingSettings.cardCornerRadiusDp.coerceIn(8f, 32f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
-                            val snapped = (raw / 2f).roundToInt() * 2f
-                            onCardCornerRadiusDpChange(snapped.coerceIn(8f, 32f))
+                            val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(8f, 32f)
+                            updateEditingPlayer { it.copy(cardCornerRadiusDp = snapped) }
                         },
                         valueRange = 8f..32f,
                         modifier = Modifier
@@ -1979,17 +2182,17 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Element Spacing", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${uiState.elementSpacingDp.roundToInt()} dp",
+                            text = "${editingSettings.elementSpacingDp.roundToInt()} dp",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.elementSpacingDp.coerceIn(4f, 22f),
+                        value = editingSettings.elementSpacingDp.coerceIn(4f, 22f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
-                            val snapped = (raw / 2f).roundToInt() * 2f
-                            onElementSpacingDpChange(snapped.coerceIn(4f, 22f))
+                            val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(4f, 22f)
+                            updateEditingPlayer { it.copy(elementSpacingDp = snapped) }
                         },
                         valueRange = 4f..22f,
                         modifier = Modifier
@@ -2005,17 +2208,17 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Title Size", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${(uiState.titleScale.coerceIn(0.85f, 1.25f) * 100f).roundToInt()}%",
+                            text = "${(editingSettings.titleScale.coerceIn(0.85f, 1.25f) * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.titleScale.coerceIn(0.85f, 1.25f),
+                        value = editingSettings.titleScale.coerceIn(0.85f, 1.25f),
                         enabled = m3ExpressiveEnabled,
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.25f)
-                            onTitleScaleChange(stepped)
+                            updateEditingPlayer { it.copy(titleScale = stepped) }
                         },
                         valueRange = 0.85f..1.25f,
                         modifier = Modifier
@@ -2026,72 +2229,72 @@ fun EchoXSettingsSheet(
 
                 SettingsSwitchRow(
                     label = "Chunky Card Progress Bar",
-                    checked = uiState.cardStyleFullWidthSeekBar,
+                    checked = editingSettings.cardStyleFullWidthSeekBar,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_card_seek_bar_switch",
-                    onCheckedChange = onCardStyleFullWidthSeekBarChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(cardStyleFullWidthSeekBar = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Album Name",
-                    checked = uiState.showAlbumName,
+                    checked = editingSettings.showAlbumName,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_album_name_switch",
-                    onCheckedChange = onShowAlbumNameChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showAlbumName = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Format & Size Badge",
-                    checked = uiState.showTrackBadge,
+                    checked = editingSettings.showTrackBadge,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_track_badge_switch",
-                    onCheckedChange = onShowTrackBadgeChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showTrackBadge = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Header Theme Toggle",
-                    checked = uiState.showHeaderThemeToggle,
+                    checked = editingSettings.showHeaderThemeToggle,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_header_theme_switch",
-                    onCheckedChange = onShowHeaderThemeToggleChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showHeaderThemeToggle = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Artwork Shadow",
-                    checked = uiState.showArtShadow,
+                    checked = editingSettings.showArtShadow,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_art_shadow_switch",
-                    onCheckedChange = onShowArtShadowChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showArtShadow = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Seek Timestamps",
-                    checked = uiState.showSeekTimes,
+                    checked = editingSettings.showSeekTimes,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_seek_times_switch",
-                    onCheckedChange = onShowSeekTimesChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showSeekTimes = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Lyrics Preview",
-                    checked = uiState.showLyricsPreview,
+                    checked = editingSettings.showLyricsPreview,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_lyrics_preview_switch",
-                    onCheckedChange = onShowLyricsPreviewChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showLyricsPreview = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Bottom Action Dock",
-                    checked = uiState.showBottomDock,
+                    checked = editingSettings.showBottomDock,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_bottom_dock_switch",
-                    onCheckedChange = onShowBottomDockChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showBottomDock = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Ambient Glow",
-                    checked = uiState.showAmbientGlow,
+                    checked = editingSettings.showAmbientGlow,
                     enabled = m3ExpressiveEnabled,
                     testTag = "settings_np_ambient_glow_switch",
-                    onCheckedChange = onShowAmbientGlowChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showAmbientGlow = v) } }
                 )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Universal Player Customizations (applies to Miuix UI Accord Player AND M3 Expressive themes)
+            // Per-player extended customizations (works for Miuix UI Accord & M3 Expressive themes)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2105,25 +2308,25 @@ fun EchoXSettingsSheet(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Applies to both the Miuix UI Accord player and Material 3 Expressive themes",
+                            text = "Currently editing ${editingPlayerLook.label} profile",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextButton(
-                        onClick = onResetPlayerLayout,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Text("Reset")
-                    }
+                    PlayerProfileQuickActionsRow(
+                        onCopyToClick = { showCopyPlayerDialog = true },
+                        onResetClick = resetEditingPlayer,
+                        copyTestTag = "settings_accord_copy_player_button",
+                        resetTestTag = "settings_accord_reset_player_button"
+                    )
                 }
 
                 Text("Backdrop Style", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingBackdropStyle.entries,
-                    selectedItem = uiState.backdropStyle,
+                    selectedItem = editingSettings.backdropStyle,
                     labelProvider = { it.label },
-                    onSelect = onBackdropStyleChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(backdropStyle = v) } },
                     testTagProvider = { "settings_backdrop_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2134,9 +2337,9 @@ fun EchoXSettingsSheet(
                 Text("Play Button Shape", style = MaterialTheme.typography.bodyMedium)
                 ExpressiveConnectedButtonGroup(
                     items = NowPlayingPlayButtonShape.entries,
-                    selectedItem = uiState.playButtonShape,
+                    selectedItem = editingSettings.playButtonShape,
                     labelProvider = { it.label },
-                    onSelect = onPlayButtonShapeChange,
+                    onSelect = { v -> updateEditingPlayer { it.copy(playButtonShape = v) } },
                     testTagProvider = { "settings_play_shape_${it.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2151,16 +2354,16 @@ fun EchoXSettingsSheet(
                     ) {
                         Text("Lyrics Text Size", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "${(uiState.lyricsTextScale.coerceIn(0.85f, 1.35f) * 100f).roundToInt()}%",
+                            text = "${(editingSettings.lyricsTextScale.coerceIn(0.85f, 1.35f) * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                     Slider(
-                        value = uiState.lyricsTextScale.coerceIn(0.85f, 1.35f),
+                        value = editingSettings.lyricsTextScale.coerceIn(0.85f, 1.35f),
                         onValueChange = { raw ->
                             val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.35f)
-                            onLyricsTextScaleChange(stepped)
+                            updateEditingPlayer { it.copy(lyricsTextScale = stepped) }
                         },
                         valueRange = 0.85f..1.35f,
                         modifier = Modifier
@@ -2171,39 +2374,39 @@ fun EchoXSettingsSheet(
 
                 SettingsSwitchRow(
                     label = "Show Remaining Time (-m:ss)",
-                    checked = uiState.showRemainingTime,
+                    checked = editingSettings.showRemainingTime,
                     testTag = "settings_np_remaining_time_switch",
-                    onCheckedChange = onShowRemainingTimeChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showRemainingTime = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Artist Name",
-                    checked = uiState.showArtistName,
+                    checked = editingSettings.showArtistName,
                     testTag = "settings_np_artist_name_switch",
-                    onCheckedChange = onShowArtistNameChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showArtistName = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Favorite Button",
-                    checked = uiState.showFavoriteButton,
+                    checked = editingSettings.showFavoriteButton,
                     testTag = "settings_np_favorite_button_switch",
-                    onCheckedChange = onShowFavoriteButtonChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showFavoriteButton = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Shuffle & Repeat",
-                    checked = uiState.showSecondaryControls,
+                    checked = editingSettings.showSecondaryControls,
                     testTag = "settings_np_secondary_controls_switch",
-                    onCheckedChange = onShowSecondaryControlsChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showSecondaryControls = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Show Accord Volume Slider",
-                    checked = uiState.showVolumeSlider,
+                    checked = editingSettings.showVolumeSlider,
                     testTag = "settings_np_volume_slider_switch",
-                    onCheckedChange = onShowVolumeSliderChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(showVolumeSlider = v) } }
                 )
                 SettingsSwitchRow(
                     label = "Play/Pause Artwork Zoom",
-                    checked = uiState.playPauseArtZoom,
+                    checked = editingSettings.playPauseArtZoom,
                     testTag = "settings_np_art_zoom_switch",
-                    onCheckedChange = onPlayPauseArtZoomChange
+                    onCheckedChange = { v -> updateEditingPlayer { it.copy(playPauseArtZoom = v) } }
                 )
 
                 if (uiState.miuixUiEnabled) {
@@ -2214,16 +2417,16 @@ fun EchoXSettingsSheet(
                         ) {
                             Text("Accord Album Art Size", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "${(uiState.albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
+                                text = "${(editingSettings.albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Slider(
-                            value = uiState.albumArtScale.coerceIn(0.55f, 1.50f),
+                            value = editingSettings.albumArtScale.coerceIn(0.55f, 1.50f),
                             onValueChange = { raw ->
                                 val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
-                                onAlbumArtScaleChange(stepped)
+                                updateEditingPlayer { it.copy(albumArtScale = stepped) }
                             },
                             valueRange = 0.55f..1.50f,
                             modifier = Modifier
@@ -2238,16 +2441,16 @@ fun EchoXSettingsSheet(
                         ) {
                             Text("Album Art Horizontal Alignment", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = formatArtAlignLabel(uiState.albumArtHorizontalAlign, "Left", "Right"),
+                                text = formatArtAlignLabel(editingSettings.albumArtHorizontalAlign, "Left", "Right"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Slider(
-                            value = uiState.albumArtHorizontalAlign.coerceIn(-1f, 1f),
+                            value = editingSettings.albumArtHorizontalAlign.coerceIn(-1f, 1f),
                             onValueChange = { raw ->
                                 val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
-                                onAlbumArtHorizontalAlignChange(stepped)
+                                updateEditingPlayer { it.copy(albumArtHorizontalAlign = stepped) }
                             },
                             valueRange = -1f..1f,
                             modifier = Modifier
@@ -2262,16 +2465,16 @@ fun EchoXSettingsSheet(
                         ) {
                             Text("Album Art Vertical Alignment", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = formatArtAlignLabel(uiState.albumArtVerticalAlign, "Top", "Bottom"),
+                                text = formatArtAlignLabel(editingSettings.albumArtVerticalAlign, "Top", "Bottom"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Slider(
-                            value = uiState.albumArtVerticalAlign.coerceIn(-1f, 1f),
+                            value = editingSettings.albumArtVerticalAlign.coerceIn(-1f, 1f),
                             onValueChange = { raw ->
                                 val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
-                                onAlbumArtVerticalAlignChange(stepped)
+                                updateEditingPlayer { it.copy(albumArtVerticalAlign = stepped) }
                             },
                             valueRange = -1f..1f,
                             modifier = Modifier
@@ -2286,15 +2489,16 @@ fun EchoXSettingsSheet(
                         ) {
                             Text("Accord Artwork Corner Radius", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                text = "${uiState.artCornerRadiusDp.roundToInt()} dp",
+                                text = "${editingSettings.artCornerRadiusDp.roundToInt()} dp",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
                         Slider(
-                            value = uiState.artCornerRadiusDp.coerceIn(0f, 48f),
+                            value = editingSettings.artCornerRadiusDp.coerceIn(0f, 48f),
                             onValueChange = { raw ->
-                                onArtCornerRadiusDpChange(((raw / 2f).roundToInt() * 2f).coerceIn(0f, 48f))
+                                val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(0f, 48f)
+                                updateEditingPlayer { it.copy(artCornerRadiusDp = snapped) }
                             },
                             valueRange = 0f..48f,
                             modifier = Modifier
@@ -2304,39 +2508,39 @@ fun EchoXSettingsSheet(
                     }
                     SettingsSwitchRow(
                         label = "Show Album Name",
-                        checked = uiState.showAlbumName,
+                        checked = editingSettings.showAlbumName,
                         testTag = "settings_miuix_album_name_switch",
-                        onCheckedChange = onShowAlbumNameChange
+                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showAlbumName = v) } }
                     )
                     SettingsSwitchRow(
                         label = "Artwork Shadow",
-                        checked = uiState.showArtShadow,
+                        checked = editingSettings.showArtShadow,
                         testTag = "settings_miuix_art_shadow_switch",
-                        onCheckedChange = onShowArtShadowChange
+                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showArtShadow = v) } }
                     )
                     SettingsSwitchRow(
                         label = "Show Seek Timestamps",
-                        checked = uiState.showSeekTimes,
+                        checked = editingSettings.showSeekTimes,
                         testTag = "settings_miuix_seek_times_switch",
-                        onCheckedChange = onShowSeekTimesChange
+                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showSeekTimes = v) } }
                     )
                     SettingsSwitchRow(
                         label = "Show Bottom Action Dock",
-                        checked = uiState.showBottomDock,
+                        checked = editingSettings.showBottomDock,
                         testTag = "settings_miuix_bottom_dock_switch",
-                        onCheckedChange = onShowBottomDockChange
+                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showBottomDock = v) } }
                     )
                     SettingsSwitchRow(
                         label = "Show Ambient Glow",
-                        checked = uiState.showAmbientGlow,
+                        checked = editingSettings.showAmbientGlow,
                         testTag = "settings_miuix_ambient_glow_switch",
-                        onCheckedChange = onShowAmbientGlowChange
+                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showAmbientGlow = v) } }
                     )
                     SettingsSwitchRow(
                         label = "Show Lyrics Preview",
-                        checked = uiState.showLyricsPreview,
+                        checked = editingSettings.showLyricsPreview,
                         testTag = "settings_miuix_lyrics_preview_switch",
-                        onCheckedChange = onShowLyricsPreviewChange
+                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showLyricsPreview = v) } }
                     )
                 }
             }
@@ -2564,6 +2768,30 @@ fun EchoXSettingsSheet(
                         Text("Import files")
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onOpenHiddenFolders,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_hidden_folders_button")
+                    ) {
+                        val hiddenCount = uiState.blacklistedFolders.size
+                        Text(if (hiddenCount > 0) "Hidden Folders ($hiddenCount)" else "Hidden Folders")
+                    }
+                    OutlinedButton(
+                        onClick = onImportM3uPlaylist,
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_import_m3u_button")
+                    ) {
+                        Text("Import .m3u")
+                    }
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -2718,6 +2946,25 @@ fun EchoXSettingsSheet(
                         modifier = Modifier.testTag("settings_auto_lyrics_switch")
                     )
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Prefer local & embedded lyrics", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Check .lrc files and audio tags before online lookup",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = uiState.preferLocalLyrics,
+                        onCheckedChange = onTogglePreferLocalLyrics,
+                        modifier = Modifier.testTag("settings_prefer_local_lyrics_switch")
+                    )
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -2730,6 +2977,17 @@ fun EchoXSettingsSheet(
                             modifier = Modifier.testTag("settings_lyrics_${src.name.lowercase()}")
                         )
                     }
+                }
+                FilledTonalButton(
+                    onClick = onOpenLyricsManager,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_open_lyrics_manager_button")
+                ) {
+                    Icon(Icons.Rounded.Lyrics, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Batch Fetch, Export .lrc & Cache Manager")
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2838,6 +3096,17 @@ fun EchoXSettingsSheet(
                         Spacer(Modifier.width(6.dp))
                         Text("Restore")
                     }
+                }
+                OutlinedButton(
+                    onClick = onReplayFirstTimeSetup,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_replay_setup_button")
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Re-run First-Time Setup")
                 }
             }
 
@@ -3273,6 +3542,18 @@ fun EchoXSettingsSheet(
             onBannerBlurRadiusChange = onHomeBannerBlurRadiusChange,
             onBannerDimChange = onHomeBannerDimChange,
             onDismiss = { showHomeProfileDialog = false }
+        )
+    }
+
+    if (showCopyPlayerDialog) {
+        CopyPlayerSettingsDialog(
+            sourceLook = editingPlayerLook,
+            activeLook = uiState.nowPlayingLook,
+            onSelectTarget = { targetLook ->
+                onCopyPlayerSettings?.invoke(editingPlayerLook, targetLook)
+                showCopyPlayerDialog = false
+            },
+            onDismiss = { showCopyPlayerDialog = false }
         )
     }
 }

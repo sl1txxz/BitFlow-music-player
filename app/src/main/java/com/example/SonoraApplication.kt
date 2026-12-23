@@ -8,6 +8,7 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.data.audio.WaveformRepository
 import com.example.data.local.SonoraDatabase
 import com.example.data.lyrics.LyricsRepository
 import com.example.data.preferences.UserPreferencesRepository
@@ -29,6 +30,9 @@ class SonoraApplication : Application(), ImageLoaderFactory {
     lateinit var lyricsRepository: LyricsRepository
         private set
 
+    lateinit var waveformRepository: WaveformRepository
+        private set
+
     lateinit var playbackController: PlaybackController
         private set
 
@@ -43,6 +47,7 @@ class SonoraApplication : Application(), ImageLoaderFactory {
             preferencesRepository = preferencesRepository
         )
         lyricsRepository = LyricsRepository(database.musicDao())
+        waveformRepository = WaveformRepository(this, database.musicDao())
         playbackController = PlaybackController(this, musicRepository)
     }
 

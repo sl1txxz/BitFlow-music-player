@@ -87,6 +87,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -249,6 +250,7 @@ internal fun EditorialNowPlayingContent(
     onOpenMoreMenu: () -> Unit,
     moreDropdownContent: @Composable () -> Unit,
     onScrubStateChange: (Boolean) -> Unit,
+    onSubPaneOpenChange: (Boolean) -> Unit = {},
     onSeekTo: (Long) -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -299,7 +301,14 @@ internal fun EditorialNowPlayingContent(
     var mode by rememberSaveable { mutableStateOf(EditorialPlayerMode.COVER) }
 
     LaunchedEffect(mode, song.id) {
+        onSubPaneOpenChange(mode != EditorialPlayerMode.COVER)
         if (mode == EditorialPlayerMode.LYRICS) onPrepareLyrics()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onSubPaneOpenChange(false)
+            onScrubStateChange(false)
+        }
     }
 
     BackHandler(enabled = mode != EditorialPlayerMode.COVER) {
@@ -556,6 +565,7 @@ private fun EditorialMainView(
                         Modifier.horizontalSwipeToSkip(
                             state = artSwipeState,
                             reducedMotion = reducedMotion,
+                            enabled = !isScrubbing,
                             onSkipNext = onSkipNext,
                             onSkipPrevious = onSkipPrevious
                         )
@@ -670,6 +680,7 @@ private fun EditorialMainView(
                 .horizontalSwipeToSkip(
                     state = artSwipeState,
                     reducedMotion = reducedMotion,
+                    enabled = !showLyrics && !isScrubbing,
                     onSkipNext = onSkipNext,
                     onSkipPrevious = onSkipPrevious
                 )

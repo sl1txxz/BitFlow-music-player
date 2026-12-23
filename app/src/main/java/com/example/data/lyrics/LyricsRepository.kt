@@ -599,6 +599,48 @@ class LyricsRepository internal constructor(
         }
     }
 
+    fun observeAllCachedLyrics(): kotlinx.coroutines.flow.Flow<List<LyricsEntity>> =
+        dao.observeAllLyrics()
+
+    suspend fun getAllCachedLyricsSnapshot(): List<LyricsEntity> = withContext(Dispatchers.IO) {
+        dao.getAllLyricsSnapshot()
+    }
+
+    suspend fun deleteCachedLyricsByKey(trackKey: String) = withContext(Dispatchers.IO) {
+        dao.deleteLyrics(trackKey)
+    }
+
+    suspend fun clearAllCachedLyrics() = withContext(Dispatchers.IO) {
+        dao.clearAllLyrics()
+    }
+
+    suspend fun saveLocalLyricsResult(
+        title: String,
+        artist: String,
+        local: LocalLyricsResult
+    ): LyricsContent = withContext(Dispatchers.IO) {
+        val trackKey = buildLyricsTrackKey(title, artist)
+        val entity = LyricsEntity(
+            trackKey = trackKey,
+            title = title.trim(),
+            artist = artist.trim(),
+            plainLyrics = local.plainLyrics,
+            syncedLrc = local.syncedLrc,
+            sourceName = local.sourceName
+        )
+        dao.upsertLyrics(entity)
+        LyricsContent(
+            trackKey = trackKey,
+            title = entity.title,
+            artist = entity.artist,
+            plainLyrics = local.plainLyrics,
+            syncedLines = parseLrc(local.syncedLrc),
+            sourceName = local.sourceName,
+            fromCache = false
+        )
+    }
+
+
     suspend fun fetchLyrics(
         title: String,
         artist: String,

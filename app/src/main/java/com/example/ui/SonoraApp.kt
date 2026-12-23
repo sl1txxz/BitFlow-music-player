@@ -92,9 +92,13 @@ import com.example.ui.theme.rememberReducedMotion
 import com.example.widget.EchoXControlsWidgetProvider
 import com.example.widget.EchoXLyricsWidgetProvider
 import com.example.widget.EchoXWidgetProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -134,6 +138,7 @@ import com.example.ui.screens.ArtistDetailScreen
 import com.example.ui.screens.CollectionSongsDetailScreen
 import com.example.ui.screens.EchoXSettingsSheet
 import com.example.ui.screens.ExteraMiniPlayerBar
+import com.example.ui.screens.FirstTimeSetupScreen
 import com.example.ui.screens.HomeLayoutCustomizeSheet
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -236,6 +241,10 @@ fun SonoraApp(viewModel: MusicViewModel) {
     val playbackStateState = viewModel.playbackState.collectAsStateWithLifecycle()
     val lyricsStateState = viewModel.lyricsState.collectAsStateWithLifecycle()
     val cachedLyricsCountState = viewModel.cachedLyricsCount.collectAsStateWithLifecycle()
+    val cachedLyricsListState = viewModel.cachedLyricsList.collectAsStateWithLifecycle()
+    val customSmartPlaylistsState = viewModel.customSmartPlaylists.collectAsStateWithLifecycle()
+    val lyricsBatchProgressState = viewModel.lyricsBatchProgress.collectAsStateWithLifecycle()
+    val currentWaveformPeaksState = viewModel.currentWaveformPeaks.collectAsStateWithLifecycle()
     val uiState by uiStateState
     val playbackState by playbackStateState
 
@@ -248,11 +257,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
     var showSettingsSheet by remember { mutableStateOf(false) }
     var showHomeLayoutSheet by remember { mutableStateOf(false) }
     var showMiuixCustomizeSheet by remember { mutableStateOf(false) }
+    var showMiuixCopyPlayerDialog by remember { mutableStateOf(false) }
     var miuixCustomizeDraft by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
     var miuixInitialSnapshot by remember { mutableStateOf<NowPlayingCustomizationDraft?>(null) }
     var miuixPeekFullScreen by remember { mutableStateOf(false) }
     var showEqualizerSheet by remember { mutableStateOf(false) }
     var showMiniQueueSheet by remember { mutableStateOf(false) }
+    var showFolderBrowserSheet by remember { mutableStateOf(false) }
+    var showHiddenFoldersSheet by remember { mutableStateOf(false) }
+    var showLyricsManagerSheet by remember { mutableStateOf(false) }
+    var showSmartBuilderSheet by remember { mutableStateOf(false) }
+    var editingSmartPlaylist by remember { mutableStateOf<com.example.data.smart.SmartPlaylistDefinition?>(null) }
+    var activeSmartPlaylistDetail by remember { mutableStateOf<com.example.data.smart.SmartPlaylistDefinition?>(null) }
     var songToAddToPlaylist by remember { mutableStateOf<SongEntity?>(null) }
     var songsToAddToPlaylist by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
     var songsPendingDelete by remember { mutableStateOf<List<SongEntity>>(emptyList()) }
@@ -260,6 +276,38 @@ fun SonoraApp(viewModel: MusicViewModel) {
     val songSelectionState = remember { SongSelectionState() }
     val haptics = LocalHapticFeedback.current
     var startupUiSettled by remember { mutableStateOf(false) }
+    var showFirstTimeSetupSession by rememberSaveable { mutableStateOf(false) }
+    var isSetupReplayMode by rememberSaveable { mutableStateOf(false) }
+    var setupAutoEvaluated by rememberSaveable { mutableStateOf(false) }
+    var setupBackupRestored by rememberSaveable { mutableStateOf(false) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshBackgroundStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(
+        uiState.preferencesLoaded,
+        uiState.firstTimeSetupCompleted,
+        uiState.hasExistingUserFootprint
+    ) {
+        if (uiState.preferencesLoaded && !setupAutoEvaluated) {
+            setupAutoEvaluated = true
+            if (!uiState.firstTimeSetupCompleted && !uiState.hasExistingUserFootprint) {
+                isSetupReplayMode = false
+                setupBackupRestored = false
+                showFirstTimeSetupSession = true
+            }
+        }
+    }
 
     ObserveShakeToShuffle(
         enabled = uiState.shakeToShuffleEnabled && uiState.allSongsCount > 0,
@@ -344,7 +392,25 @@ fun SonoraApp(viewModel: MusicViewModel) {
     val restoreSettingsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let { viewModel.restoreSettingsFromUri(it) }
+        uri?.let {
+            viewModel.restoreSettingsFromUri(it) {
+                if (showFirstTimeSetupSession) {
+                    setupBackupRestored = true
+                }
+            }
+        }
+    }
+
+    val importM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.importM3uPlaylist(it) }
+    }
+
+    val pickLrcFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        treeUri?.let { viewModel.setLrcFolderUri(it) }
     }
 
     val pickBackgroundLauncher = rememberLauncherForActivityResult(
@@ -547,7 +613,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
         val playbackState by playbackStateState
         val lyricsState by lyricsStateState
         val cachedLyricsCount by cachedLyricsCountState
+        val cachedLyricsList by cachedLyricsListState
+        val customSmartPlaylists by customSmartPlaylistsState
+        val lyricsBatchProgress by lyricsBatchProgressState
+        val currentWaveformPeaks by currentWaveformPeaksState
         val customBgConfig by customBgConfigState
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.example.ui.components.LocalWaveformPeaks provides currentWaveformPeaks
+        ) {
         val isDarkTheme by isDarkThemeState
         val onToggleThemeMode by onToggleThemeModeState
         val requestAudioPermission by requestAudioPermissionState
@@ -953,7 +1026,24 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onOpenPlaylist = { playlist ->
                                         navController.navigate(SonoraRoutes.playlistDetail(playlist.id))
                                     },
-                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) }
+                                    onCreatePlaylist = { name -> viewModel.createPlaylist(name) },
+                                    customSmartPlaylists = customSmartPlaylists,
+                                    onOpenFolderBrowser = { showFolderBrowserSheet = true },
+                                    onOpenSmartPlaylist = { def -> activeSmartPlaylistDetail = def },
+                                    onCreateSmartPlaylist = {
+                                        editingSmartPlaylist = null
+                                        showSmartBuilderSheet = true
+                                    },
+                                    onImportM3uPlaylist = {
+                                        importM3uLauncher.launch(
+                                            arrayOf(
+                                                "audio/x-mpegurl",
+                                                "application/vnd.apple.mpegurl",
+                                                "text/plain",
+                                                "*/*"
+                                            )
+                                        )
+                                    }
                                 )
                             }
 
@@ -1513,6 +1603,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         onToggleThemeMode = onToggleThemeMode,
                         onResetLayoutCustomization = viewModel::resetNowPlayingCustomization,
                         onApplyLayoutCustomization = viewModel::applyNowPlayingCustomization,
+                        perPlayerSettings = uiState.perPlayerSettings,
+                        onApplyAllPlayerCustomizations = viewModel::applyNowPlayingCustomizations,
+                        onNotifyMessage = viewModel::emitUiMessage,
                         onCollapse = collapseNowPlaying,
                         onPrepareLyrics = viewModel::ensureLyricsLoadedForCurrentSong,
                         onLyricsQueryTitleChange = viewModel::setLyricsQueryTitle,
@@ -1635,8 +1728,20 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     showLyricsPreview = draftMiuix.showLyricsPreview,
                     onShowLyricsPreviewChange = { v -> updateMiuixDraft { it.copy(showLyricsPreview = v) } },
                     hasPendingChanges = miuixHasPending,
+                    editingLook = draftMiuix.nowPlayingLook,
+                    activeLook = uiState.nowPlayingLook,
+                    onSelectEditingLook = { look ->
+                        val saved = uiState.settingsFor(look)
+                        val updated = saved.toDraft(look)
+                        miuixCustomizeDraft = updated
+                        miuixInitialSnapshot = updated
+                    },
+                    onCopyToClick = { showMiuixCopyPlayerDialog = true },
                     onApply = {
-                        viewModel.applyNowPlayingCustomization(draftMiuix)
+                        viewModel.applyNowPlayingCustomizations(
+                            mapOf(draftMiuix.nowPlayingLook to com.example.data.preferences.NowPlayingLookSettings.fromDraft(draftMiuix))
+                        )
+                        viewModel.emitUiMessage("Saved ${draftMiuix.nowPlayingLook.label} settings")
                         showMiuixCustomizeSheet = false
                         miuixCustomizeDraft = null
                         miuixInitialSnapshot = null
@@ -1652,6 +1757,21 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         miuixPeekFullScreen = false
                     }
                 )
+                if (showMiuixCopyPlayerDialog) {
+                    com.example.ui.components.CopyPlayerSettingsDialog(
+                        sourceLook = draftMiuix.nowPlayingLook,
+                        activeLook = uiState.nowPlayingLook,
+                        onSelectTarget = { targetLook ->
+                            viewModel.copyPlayerSettings(
+                                fromLook = draftMiuix.nowPlayingLook,
+                                toLook = targetLook,
+                                overrideSource = com.example.data.preferences.NowPlayingLookSettings.fromDraft(draftMiuix)
+                            )
+                            showMiuixCopyPlayerDialog = false
+                        },
+                        onDismiss = { showMiuixCopyPlayerDialog = false }
+                    )
+                }
             }
             if (showMiuixCustomizeSheet && uiState.miuixUiEnabled && miuixPeekFullScreen) {
                 BackHandler {
@@ -1768,6 +1888,34 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     },
                     onShakeToShuffleEnabledChange = viewModel::setShakeToShuffleEnabled,
                     onShakeToShuffleSensitivityChange = viewModel::setShakeToShuffleSensitivity,
+                    onUpdatePlayerSettings = viewModel::updatePlayerSettings,
+                    onResetPlayerSettings = viewModel::resetPlayerSettings,
+                    onCopyPlayerSettings = { fromLook, toLook ->
+                        viewModel.copyPlayerSettings(fromLook, toLook)
+                    },
+                    onOpenHiddenFolders = {
+                        showHiddenFoldersSheet = true
+                    },
+                    onOpenLyricsManager = {
+                        showLyricsManagerSheet = true
+                    },
+                    onTogglePreferLocalLyrics = viewModel::setPreferLocalLyrics,
+                    onImportM3uPlaylist = {
+                        importM3uLauncher.launch(
+                            arrayOf(
+                                "audio/x-mpegurl",
+                                "application/vnd.apple.mpegurl",
+                                "text/plain",
+                                "*/*"
+                            )
+                        )
+                    },
+                    onReplayFirstTimeSetup = {
+                        showSettingsSheet = false
+                        isSetupReplayMode = true
+                        setupBackupRestored = false
+                        showFirstTimeSetupSession = true
+                    },
                     onPinHomeWidget = {
                         val launched = EchoXWidgetProvider.requestPinWidget(context)
                         EchoXWidgetProvider.updateAllWidgets(
@@ -1821,7 +1969,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 )
             }
 
-            if (startupUiSettled &&
+            if (!showFirstTimeSetupSession &&
+                startupUiSettled &&
                 uiState.preferencesLoaded &&
                 uiState.backgroundStatusLoaded &&
                 !uiState.backgroundUsagePromptDismissed &&
@@ -1934,7 +2083,197 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     onDismiss = { songToEditMetadata = null }
                 )
             }
+
+            if (showFolderBrowserSheet) {
+                com.example.ui.screens.FolderBrowserSheet(
+                    songs = uiState.allSongs,
+                    onDismiss = { showFolderBrowserSheet = false },
+                    onSongClick = { song, queue ->
+                        showFolderBrowserSheet = false
+                        openSongWithMotion(song, queue)
+                    },
+                    onPlayAll = { tracks ->
+                        showFolderBrowserSheet = false
+                        viewModel.playAll(tracks)
+                    },
+                    onShuffleAll = { tracks ->
+                        showFolderBrowserSheet = false
+                        viewModel.shuffleAll(tracks)
+                    },
+                    onHideFolder = { folder ->
+                        viewModel.setFolderBlacklisted(folder, true)
+                    },
+                    onBatchFetchLyrics = { tracks ->
+                        showFolderBrowserSheet = false
+                        showLyricsManagerSheet = true
+                        viewModel.startBatchFetchLyrics(tracks, upgradePlainToSynced = false)
+                    },
+                    onOpenBlacklistSettings = {
+                        showFolderBrowserSheet = false
+                        showHiddenFoldersSheet = true
+                    }
+                )
             }
+
+            if (showHiddenFoldersSheet) {
+                com.example.ui.screens.HiddenFoldersSheet(
+                    allSongsUnfiltered = uiState.allSongsUnfiltered,
+                    blacklistedFolders = uiState.blacklistedFolders,
+                    onDismiss = { showHiddenFoldersSheet = false },
+                    onToggleFolderBlacklisted = { folder, blacklisted ->
+                        viewModel.setFolderBlacklisted(folder, blacklisted)
+                    }
+                )
+            }
+
+            if (showLyricsManagerSheet) {
+                com.example.ui.screens.LyricsCacheManagerSheet(
+                    cachedLyrics = cachedLyricsList,
+                    lrcFolderUri = uiState.lrcFolderUri,
+                    preferLocalLyrics = uiState.preferLocalLyrics,
+                    batchProgress = lyricsBatchProgress,
+                    onDismiss = { showLyricsManagerSheet = false },
+                    onTogglePreferLocalLyrics = viewModel::setPreferLocalLyrics,
+                    onPickLrcFolder = { pickLrcFolderLauncher.launch(null) },
+                    onClearLrcFolder = { viewModel.setLrcFolderUri(null) },
+                    onStartBatchFetchAll = { upgradePlain ->
+                        viewModel.startBatchFetchLyrics(
+                            songs = uiState.allSongs,
+                            upgradePlainToSynced = upgradePlain
+                        )
+                    },
+                    onCancelBatchFetch = viewModel::cancelBatchFetchLyrics,
+                    onExportAllSyncedLrc = viewModel::exportAllSyncedLrcToFolder,
+                    onDeleteCachedEntry = viewModel::deleteCachedLyricsEntry,
+                    onClearAllCachedLyrics = viewModel::clearAllCachedLyrics
+                )
+            }
+
+            if (showSmartBuilderSheet) {
+                com.example.ui.screens.SmartPlaylistRuleBuilderSheet(
+                    allSongs = uiState.allSongs,
+                    initial = editingSmartPlaylist,
+                    onDismiss = {
+                        showSmartBuilderSheet = false
+                        editingSmartPlaylist = null
+                    },
+                    onSave = { saved ->
+                        viewModel.saveSmartPlaylist(saved)
+                        showSmartBuilderSheet = false
+                        editingSmartPlaylist = null
+                    }
+                )
+            }
+
+            activeSmartPlaylistDetail?.let { def ->
+                val resolvedDef = customSmartPlaylists.firstOrNull { it.id == def.id } ?: def
+                val evaluatedSongs = remember(uiState.allSongs, resolvedDef) {
+                    com.example.data.smart.SmartPlaylistEvaluator.evaluate(resolvedDef, uiState.allSongs)
+                }
+                com.example.ui.screens.SmartPlaylistDetailSheet(
+                    definition = resolvedDef,
+                    songs = evaluatedSongs,
+                    onDismiss = { activeSmartPlaylistDetail = null },
+                    onPlayAll = { tracks ->
+                        activeSmartPlaylistDetail = null
+                        viewModel.playAll(tracks)
+                    },
+                    onShuffleAll = { tracks ->
+                        activeSmartPlaylistDetail = null
+                        viewModel.shuffleAll(tracks)
+                    },
+                    onSongClick = { song, queue ->
+                        activeSmartPlaylistDetail = null
+                        openSongWithMotion(song, queue)
+                    },
+                    onBatchFetchLyrics = { tracks ->
+                        activeSmartPlaylistDetail = null
+                        showLyricsManagerSheet = true
+                        viewModel.startBatchFetchLyrics(tracks, upgradePlainToSynced = false)
+                    },
+                    onEdit = if (!resolvedDef.isBuiltIn) {
+                        {
+                            editingSmartPlaylist = resolvedDef
+                            activeSmartPlaylistDetail = null
+                            showSmartBuilderSheet = true
+                        }
+                    } else null,
+                    onDelete = if (!resolvedDef.isBuiltIn) {
+                        {
+                            viewModel.deleteSmartPlaylist(resolvedDef)
+                            activeSmartPlaylistDetail = null
+                        }
+                    } else null
+                )
+            }
+
+            if (showFirstTimeSetupSession) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    FirstTimeSetupScreen(
+                        uiState = uiState,
+                        backupRestoredInSetup = setupBackupRestored,
+                        isReplayMode = isSetupReplayMode,
+                        onRestoreBackup = {
+                            restoreSettingsLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        onRequestAudioPermission = requestAudioPermission,
+                        onRescanMusic = { viewModel.syncDeviceMusic() },
+                        onImportFolder = launchFolderPicker,
+                        onImportFiles = launchFilesPicker,
+                        onImportM3u = {
+                            importM3uLauncher.launch(
+                                arrayOf(
+                                    "audio/x-mpegurl",
+                                    "application/vnd.apple.mpegurl",
+                                    "text/plain",
+                                    "*/*"
+                                )
+                            )
+                        },
+                        onToggleFolderBlacklist = viewModel::setFolderBlacklisted,
+                        onThemeModeChange = viewModel::setThemeMode,
+                        onDynamicColorChange = viewModel::setDynamicColor,
+                        onAlbumArtThemeChange = viewModel::setAlbumArtTheme,
+                        onMiuixUiEnabledChange = viewModel::setMiuixUiEnabled,
+                        onSeekBarStyleChange = viewModel::setSeekBarStyle,
+                        onMiniPlayerStyleChange = viewModel::setMiniPlayerStyle,
+                        onHomeUserNameChange = viewModel::setHomeUserName,
+                        onPickAvatar = launchHomeAvatarPicker,
+                        onClearAvatar = viewModel::clearHomeUserAvatar,
+                        onHomeStyleChange = viewModel::setHomeStyle,
+                        onAutoFetchLyricsChange = viewModel::setAutoFetchLyrics,
+                        onSelectLyricsSource = viewModel::setPreferredLyricsSource,
+                        onPreferLocalLyricsChange = viewModel::setPreferLocalLyrics,
+                        onPickLrcFolder = { pickLrcFolderLauncher.launch(null) },
+                        onClearLrcFolder = { viewModel.setLrcFolderUri(null) },
+                        onLyricsRomanizationChange = viewModel::setLyricsRomanizationEnabled,
+                        onApplyEqPreset = viewModel::applySetupEqPreset,
+                        onShakeToShuffleChange = viewModel::setShakeToShuffleEnabled,
+                        onHapticsEnabledChange = viewModel::setHapticsEnabled,
+                        onRequestBackgroundReadiness = requestBackgroundUsage,
+                        onOpenBatterySettings = { BackgroundPlaybackHelper.openBatterySettings(context) },
+                        onFinish = {
+                            viewModel.completeFirstTimeSetup()
+                            showFirstTimeSetupSession = false
+                            setupBackupRestored = false
+                        },
+                        onSkip = {
+                            viewModel.completeFirstTimeSetup()
+                            showFirstTimeSetupSession = false
+                            setupBackupRestored = false
+                        }
+                    )
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 84.dp)
+                    )
+                }
+            }
+            }
+        }
         }
         }
         }

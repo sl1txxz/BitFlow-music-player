@@ -21,6 +21,7 @@ import com.example.data.preferences.NowPlayingBackdropStyle
 import com.example.data.preferences.NowPlayingButtonOrder
 import com.example.data.preferences.NowPlayingControlsAlignment
 import com.example.data.preferences.NowPlayingControlsPlacement
+import com.example.data.preferences.NowPlayingLookSettings
 import com.example.data.preferences.NowPlayingLyricsPlacement
 import com.example.data.preferences.NowPlayingPlayButtonShape
 import com.example.data.preferences.NowPlayingSeekBarStyle
@@ -65,6 +66,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -164,8 +166,55 @@ data class MusicLibraryUiState(
     val homeSectionOrder: List<HomeSectionId> = HomeSectionId.defaultOrder,
     val hiddenHomeSections: Set<HomeSectionId> = emptySet(),
     val shakeToShuffleEnabled: Boolean = false,
-    val shakeToShuffleSensitivity: Float = DEFAULT_SHAKE_SENSITIVITY
-)
+    val shakeToShuffleSensitivity: Float = DEFAULT_SHAKE_SENSITIVITY,
+    val perPlayerSettings: Map<NowPlayingLook, NowPlayingLookSettings> = emptyMap(),
+    val allSongsUnfiltered: List<SongEntity> = emptyList(),
+    val blacklistedFolders: Set<String> = emptySet(),
+    val lrcFolderUri: String? = null,
+    val preferLocalLyrics: Boolean = false,
+    val firstTimeSetupCompleted: Boolean = false,
+    val hasExistingUserFootprint: Boolean = false
+) {
+    /** Returns the saved customization profile for [look], falling back to flat active fields. */
+    fun settingsFor(look: NowPlayingLook): NowPlayingLookSettings =
+        perPlayerSettings[look] ?: NowPlayingLookSettings(
+            albumArtScale = albumArtScale,
+            albumArtHorizontalAlign = albumArtHorizontalAlign,
+            albumArtVerticalAlign = albumArtVerticalAlign,
+            controlsPlacement = controlsPlacement,
+            controlsAlignment = controlsAlignment,
+            buttonOrder = buttonOrder,
+            controlsAlpha = controlsAlpha,
+            lyricsPlacement = lyricsPlacement,
+            lyricsAlignment = lyricsAlignment,
+            artCornerRadiusDp = artCornerRadiusDp,
+            showArtShadow = showArtShadow,
+            titleAlignment = titleAlignment,
+            showLyricsPreview = showLyricsPreview,
+            showBottomDock = showBottomDock,
+            showSeekTimes = showSeekTimes,
+            showAmbientGlow = showAmbientGlow,
+            seekBarStyle = seekBarStyle,
+            controlScale = controlScale,
+            cardCornerRadiusDp = cardCornerRadiusDp,
+            elementSpacingDp = elementSpacingDp,
+            titleScale = titleScale,
+            showAlbumName = showAlbumName,
+            showTrackBadge = showTrackBadge,
+            showHeaderThemeToggle = showHeaderThemeToggle,
+            nowPlayingAccentMode = nowPlayingAccentMode,
+            cardStyleFullWidthSeekBar = cardStyleFullWidthSeekBar,
+            showRemainingTime = showRemainingTime,
+            playButtonShape = playButtonShape,
+            backdropStyle = backdropStyle,
+            showArtistName = showArtistName,
+            showFavoriteButton = showFavoriteButton,
+            showSecondaryControls = showSecondaryControls,
+            showVolumeSlider = showVolumeSlider,
+            lyricsTextScale = lyricsTextScale,
+            playPauseArtZoom = playPauseArtZoom
+        ).clamped()
+}
 
 data class LyricsUiState(
     val songId: Long? = null,
@@ -182,6 +231,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as SonoraApplication
     private val repository = app.musicRepository
     private val lyricsRepository = app.lyricsRepository
+    private val waveformRepository = app.waveformRepository
     private val prefsRepository = app.preferencesRepository
     private val playbackController = app.playbackController
 
@@ -203,8 +253,26 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var lyricsRequestToken: Long = 0L
     private var activeTrackEpoch: Long = 0L
 
+    private val _lyricsBatchProgress = MutableStateFlow(com.example.ui.screens.LyricsBatchProgress())
+    val lyricsBatchProgress: StateFlow<com.example.ui.screens.LyricsBatchProgress> = _lyricsBatchProgress.asStateFlow()
+    private var batchLyricsJob: Job? = null
+
+    private val _currentWaveformPeaks = MutableStateFlow(
+        com.example.data.audio.WaveformRepository.placeholderWaveform(1L)
+    )
+    val currentWaveformPeaks: StateFlow<List<Float>> = _currentWaveformPeaks.asStateFlow()
+
     val cachedLyricsCount: StateFlow<Int> = repository.observeLyricsCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val cachedLyricsList: StateFlow<List<com.example.data.local.LyricsEntity>> =
+        lyricsRepository.observeAllCachedLyrics()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val customSmartPlaylists: StateFlow<List<com.example.data.smart.SmartPlaylistDefinition>> =
+        repository.observeSmartPlaylists()
+            .map { entities -> entities.map { com.example.data.smart.SmartPlaylistDefinition.fromEntity(it) } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _events = MutableSharedFlow<String>()
     val events: SharedFlow<String> = _events.asSharedFlow()
@@ -212,31 +280,42 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val playbackState: StateFlow<PlaybackUiState> = playbackController.state
     val playbackProgress: StateFlow<PlaybackProgress> = playbackController.progressState
 
-    private val libraryGroupsFlow = repository.allSongs
+    private val blacklistedFoldersFlow = prefsRepository.preferencesFlow
+        .map { it.blacklistedFolders.map { f -> f.trim().lowercase() }.toSet() }
         .distinctUntilChanged()
-        .map { songs ->
-            val thirtyDaysAgoSec = (System.currentTimeMillis() / 1000L) - (30L * 24L * 3600L)
-            val recentOrdered = songs.sortedByDescending { it.dateAddedSec }
-            val recentInWindow = recentOrdered.filter { it.dateAddedSec >= thirtyDaysAgoSec }
-            GroupedLibrarySnapshot(
-                songs = songs,
-                albums = buildAlbums(songs),
-                artists = buildArtists(songs),
-                recentSongs = if (recentInWindow.isNotEmpty()) recentInWindow else recentOrdered,
-                mostPlayedSongs = songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount },
-                historySongs = songs.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }
-            )
+
+    private val libraryGroupsFlow = combine(
+        repository.allSongs.distinctUntilChanged(),
+        blacklistedFoldersFlow
+    ) { rawSongs, hiddenSet ->
+        val songs = if (hiddenSet.isEmpty()) {
+            rawSongs
+        } else {
+            rawSongs.filter { it.folderName.trim().lowercase() !in hiddenSet }
         }
-        .flowOn(Dispatchers.Default)
+        val thirtyDaysAgoSec = (System.currentTimeMillis() / 1000L) - (30L * 24L * 3600L)
+        val recentOrdered = songs.sortedByDescending { it.dateAddedSec }
+        val recentInWindow = recentOrdered.filter { it.dateAddedSec >= thirtyDaysAgoSec }
+        GroupedLibrarySnapshot(
+            songs = songs,
+            albums = buildAlbums(songs),
+            artists = buildArtists(songs),
+            recentSongs = if (recentInWindow.isNotEmpty()) recentInWindow else recentOrdered,
+            mostPlayedSongs = songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount },
+            historySongs = songs.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }
+        )
+    }.flowOn(Dispatchers.Default)
 
     private val baseLibraryFlow = combine(
         libraryGroupsFlow,
+        repository.allSongs.distinctUntilChanged(),
         repository.favoriteSongs,
         repository.playlistSummaries,
-        prefsRepository.preferencesFlow,
-        _searchQuery
-    ) { grouped, favorites, playlists, prefs, query ->
-        LibraryIntermediate(grouped, favorites, playlists, prefs, query)
+        prefsRepository.preferencesFlow
+    ) { grouped, unfiltered, favorites, playlists, prefs ->
+        Pair(LibraryIntermediate(grouped, favorites, playlists, prefs, ""), unfiltered)
+    }.combine(_searchQuery) { (inter, unfiltered), query ->
+        Triple(inter.copy(query = query), unfiltered, query)
     }
 
     val uiState: StateFlow<MusicLibraryUiState> = combine(
@@ -245,8 +324,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _hasPermission,
         _backgroundStatus,
         _lastSyncResult
-    ) { inter, isSyncing, hasPermission, bgStatus, syncResult ->
+    ) { triple, isSyncing, hasPermission, bgStatus, syncResult ->
+        val (inter, unfiltered, _) = triple
         val grouped = inter.grouped
+        val hiddenSet = inter.prefs.blacklistedFolders.map { it.trim().lowercase() }.toSet()
+        val visibleFavorites = if (hiddenSet.isEmpty()) {
+            inter.favorites
+        } else {
+            inter.favorites.filter { it.folderName.trim().lowercase() !in hiddenSet }
+        }
         val filtered = filterSongs(grouped.songs, inter.query)
         val sorted = sortSongs(filtered, inter.prefs.sortOrder)
 
@@ -259,7 +345,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             recentSongs = grouped.recentSongs,
             mostPlayedSongs = grouped.mostPlayedSongs,
             historySongs = grouped.historySongs,
-            favoriteSongs = inter.favorites,
+            favoriteSongs = visibleFavorites,
             playlists = inter.playlists,
             sortOrder = inter.prefs.sortOrder,
             searchQuery = inter.query,
@@ -342,7 +428,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             homeSectionOrder = inter.prefs.homeSectionOrder,
             hiddenHomeSections = inter.prefs.hiddenHomeSections,
             shakeToShuffleEnabled = inter.prefs.shakeToShuffleEnabled,
-            shakeToShuffleSensitivity = inter.prefs.shakeToShuffleSensitivity
+            shakeToShuffleSensitivity = inter.prefs.shakeToShuffleSensitivity,
+            perPlayerSettings = inter.prefs.perPlayerSettings,
+            allSongsUnfiltered = unfiltered,
+            blacklistedFolders = inter.prefs.blacklistedFolders,
+            lrcFolderUri = inter.prefs.lrcFolderUri,
+            preferLocalLyrics = inter.prefs.preferLocalLyrics,
+            firstTimeSetupCompleted = inter.prefs.firstTimeSetupCompleted,
+            hasExistingUserFootprint = inter.prefs.hasPersistedPreferences || unfiltered.isNotEmpty()
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -362,6 +455,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch(Dispatchers.IO) {
             app.database.musicDao().deleteSongById(-1001L)
+        }
+        viewModelScope.launch {
+            val initialSnapshot = combine(
+                prefsRepository.preferencesFlow,
+                repository.allSongs
+            ) { prefs, songs -> prefs to songs }.first()
+            val (initialPrefs, initialSongs) = initialSnapshot
+            val hasFootprint = initialPrefs.hasPersistedPreferences || initialSongs.isNotEmpty()
+            if (!initialPrefs.firstTimeSetupCompleted && hasFootprint) {
+                prefsRepository.setFirstTimeSetupCompleted(true)
+            }
+        }
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentSong }
+                .distinctUntilChanged { a, b ->
+                    a?.id == b?.id && a?.dateModifiedSec == b?.dateModifiedSec && a?.sizeBytes == b?.sizeBytes
+                }
+                .collect { song ->
+                    if (song == null) {
+                        _currentWaveformPeaks.value = com.example.data.audio.WaveformRepository.placeholderWaveform(1L)
+                    } else {
+                        _currentWaveformPeaks.value = com.example.data.audio.WaveformRepository.placeholderWaveform(song.id)
+                        val decoded = waveformRepository.getOrComputeWaveform(song)
+                        if (playbackState.value.currentSong?.id == song.id) {
+                            _currentWaveformPeaks.value = decoded
+                        }
+                    }
+                }
         }
         data class PlaybackPrefSnapshot(
             val shuffleEnabled: Boolean,
@@ -449,6 +571,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBackgroundUsagePromptDismissed(dismissed: Boolean) {
         viewModelScope.launch { prefsRepository.setBackgroundUsagePromptDismissed(dismissed) }
+    }
+
+    fun refreshBackgroundStatus() {
+        refreshBackgroundStatusAsync()
     }
 
     private fun refreshBackgroundStatusAsync() {
@@ -953,7 +1079,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 errorMessage = null
             )
         }
-        val cached = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
+        val preferLocal = uiState.value.preferLocalLyrics
+        val lrcFolder = uiState.value.lrcFolderUri
+        val localFound = if (preferLocal) {
+            com.example.data.lyrics.LocalLyricsReader.findLocalLyricsForSong(app, song, lrcFolder)
+        } else {
+            null
+        }
+        val cached = if (localFound != null) {
+            lyricsRepository.saveLocalLyricsResult(song.title, cleanArtist, localFound)
+        } else {
+            lyricsRepository.getCachedLyrics(song.title, cleanArtist)
+        }
         if (epochAtStart != activeTrackEpoch) return
         val latestSong = playbackState.value.currentSong
         if (latestSong != null && latestSong.id != song.id) return
@@ -1369,6 +1506,24 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun applySetupEqPreset(preset: EqualizerSpec.Preset) {
+        viewModelScope.launch {
+            if (preset.name.equals("Flat", ignoreCase = true)) {
+                prefsRepository.setEqPreset(preset)
+                prefsRepository.setEqEnabled(false)
+            } else {
+                prefsRepository.setEqEnabled(true)
+                prefsRepository.setEqPreset(preset)
+            }
+        }
+    }
+
+    fun completeFirstTimeSetup() {
+        viewModelScope.launch {
+            prefsRepository.setFirstTimeSetupCompleted(true)
+        }
+    }
+
     fun setEqPreampDb(preampDb: Float) {
         viewModelScope.launch { prefsRepository.setEqPreampDb(preampDb) }
     }
@@ -1397,48 +1552,256 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetNowPlayingCustomization() {
+        val activeLook = uiState.value.nowPlayingLook
+        resetPlayerSettings(activeLook)
+    }
+
+    fun updatePlayerSettings(
+        targetLook: NowPlayingLook,
+        transform: (NowPlayingLookSettings) -> NowPlayingLookSettings
+    ) {
         viewModelScope.launch {
-            prefsRepository.setAlbumArtScale(1.0f)
-            prefsRepository.setAlbumArtHorizontalAlign(0f)
-            prefsRepository.setAlbumArtVerticalAlign(0f)
-            prefsRepository.setControlsPlacement(NowPlayingControlsPlacement.BELOW_SEEK_BAR)
-            prefsRepository.setControlsAlignment(NowPlayingControlsAlignment.CENTER)
-            prefsRepository.setButtonOrder(NowPlayingButtonOrder.PREV_PLAY_NEXT)
-            prefsRepository.setControlsAlpha(1.0f)
-            prefsRepository.setLyricsPlacement(NowPlayingLyricsPlacement.BELOW_SEEK_BAR)
-            prefsRepository.setLyricsAlignment(NowPlayingControlsAlignment.LEFT)
-            prefsRepository.setArtCornerRadiusDp(28f)
-            prefsRepository.setShowArtShadow(true)
-            prefsRepository.setTitleAlignment(NowPlayingControlsAlignment.CENTER)
-            prefsRepository.setShowLyricsPreview(true)
-            prefsRepository.setShowBottomDock(true)
-            prefsRepository.setShowSeekTimes(true)
-            prefsRepository.setShowAmbientGlow(true)
-            prefsRepository.setSeekBarStyle(NowPlayingSeekBarStyle.WAVY)
-            prefsRepository.setControlScale(1.0f)
-            prefsRepository.setCardCornerRadiusDp(22f)
-            prefsRepository.setElementSpacingDp(10f)
-            prefsRepository.setTitleScale(1.0f)
-            prefsRepository.setShowAlbumName(false)
-            prefsRepository.setShowTrackBadge(false)
-            prefsRepository.setShowHeaderThemeToggle(true)
-            prefsRepository.setNowPlayingAccentMode(NowPlayingAccentMode.ALBUM_ART)
-            prefsRepository.setCardStyleFullWidthSeekBar(true)
-            prefsRepository.setShowRemainingTime(false)
-            prefsRepository.setPlayButtonShape(NowPlayingPlayButtonShape.ROUNDED)
-            prefsRepository.setBackdropStyle(NowPlayingBackdropStyle.GRADIENT)
-            prefsRepository.setShowArtistName(true)
-            prefsRepository.setShowFavoriteButton(true)
-            prefsRepository.setShowSecondaryControls(true)
-            prefsRepository.setShowVolumeSlider(true)
-            prefsRepository.setLyricsTextScale(1.0f)
-            prefsRepository.setPlayPauseArtZoom(true)
+            prefsRepository.updatePlayerSettings(targetLook, transform)
+        }
+    }
+
+    fun resetPlayerSettings(targetLook: NowPlayingLook) {
+        viewModelScope.launch {
+            prefsRepository.resetPlayerSettings(targetLook)
+            _events.emit("Reset ${targetLook.label} settings to default")
+        }
+    }
+
+    fun copyPlayerSettings(
+        fromLook: NowPlayingLook,
+        toLook: NowPlayingLook,
+        overrideSource: NowPlayingLookSettings? = null
+    ) {
+        viewModelScope.launch {
+            prefsRepository.copyPlayerSettings(fromLook, toLook, overrideSource)
+            _events.emit("Copied ${fromLook.label} settings to ${toLook.label}")
+        }
+    }
+
+    fun applyNowPlayingCustomizations(updates: Map<NowPlayingLook, NowPlayingLookSettings>) {
+        viewModelScope.launch {
+            prefsRepository.applyMultiplePlayerSettings(updates)
         }
     }
 
     fun applyNowPlayingCustomization(draft: com.example.ui.screens.NowPlayingCustomizationDraft) {
         viewModelScope.launch {
             prefsRepository.applyNowPlayingCustomization(draft)
+        }
+    }
+
+    fun emitUiMessage(message: String) {
+        viewModelScope.launch {
+            _events.emit(message)
+        }
+    }
+
+    // Smart Playlists
+    fun saveSmartPlaylist(definition: com.example.data.smart.SmartPlaylistDefinition) {
+        viewModelScope.launch {
+            val isUpdate = !definition.isBuiltIn && definition.id > 0L
+            repository.upsertSmartPlaylist(definition.toEntity())
+            _events.emit(if (isUpdate) "Updated \"${definition.name}\"" else "Created smart playlist \"${definition.name}\"")
+        }
+    }
+
+    fun deleteSmartPlaylist(definition: com.example.data.smart.SmartPlaylistDefinition) {
+        if (definition.isBuiltIn || definition.id <= 0L) return
+        viewModelScope.launch {
+            repository.deleteSmartPlaylist(definition.id)
+            _events.emit("Deleted \"${definition.name}\"")
+        }
+    }
+
+    // M3U / M3U8 Playlist Import
+    fun importM3uPlaylist(uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val (rawText, fileName) = withContext(Dispatchers.IO) {
+                    val name = runCatching {
+                        androidx.documentfile.provider.DocumentFile.fromSingleUri(app, uri)?.name
+                    }.getOrNull() ?: uri.lastPathSegment
+                    val text = app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: error("Unable to read playlist file")
+                    text to name
+                }
+                val parsed = com.example.data.smart.M3uPlaylistParser.parse(rawText, fileName)
+                if (parsed.entries.isEmpty()) {
+                    _events.emit("No tracks found in playlist file")
+                    return@launch
+                }
+                val library = repository.getAllSongsSnapshot()
+                val matched = com.example.data.smart.M3uPlaylistParser.matchAgainstLibrary(parsed, library)
+                if (matched.matchedSongs.isEmpty()) {
+                    _events.emit("0 of ${matched.totalEntries} tracks matched your library")
+                    return@launch
+                }
+                val playlistId = repository.createPlaylist(matched.playlistName)
+                repository.addSongsToPlaylist(playlistId, matched.matchedSongs.map { it.id })
+                val msg = if (matched.unmatchedCount > 0) {
+                    "Imported \"${matched.playlistName}\" (${matched.matchedSongs.size} matched, ${matched.unmatchedCount} skipped)"
+                } else {
+                    "Imported \"${matched.playlistName}\" (${matched.matchedSongs.size} tracks)"
+                }
+                _events.emit(msg)
+            }.onFailure { err ->
+                _events.emit("Playlist import failed: ${err.localizedMessage ?: "Unknown error"}")
+            }
+        }
+    }
+
+    // Folder Blacklist
+    fun setFolderBlacklisted(folderName: String, blacklisted: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setFolderBlacklisted(folderName, blacklisted)
+            val action = if (blacklisted) "Hidden" else "Restored"
+            _events.emit("$action folder \"$folderName\"")
+        }
+    }
+
+    // Local/Embedded Lyrics & SAF .lrc Export Folder
+    fun setPreferLocalLyrics(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepository.setPreferLocalLyrics(enabled)
+            _events.emit(
+                if (enabled) "Preferring local .lrc & embedded lyrics"
+                else "Using cached & online lyrics first"
+            )
+        }
+    }
+
+    fun setLrcFolderUri(treeUri: Uri?) {
+        viewModelScope.launch {
+            if (treeUri != null) {
+                runCatching {
+                    val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    app.contentResolver.takePersistableUriPermission(treeUri, flags)
+                }
+            }
+            prefsRepository.setLrcFolderUri(treeUri?.toString())
+            _events.emit(
+                if (treeUri != null) "Saved .lrc folder"
+                else "Cleared saved .lrc folder"
+            )
+        }
+    }
+
+    fun deleteCachedLyricsEntry(trackKey: String) {
+        viewModelScope.launch {
+            lyricsRepository.deleteCachedLyricsByKey(trackKey)
+        }
+    }
+
+    fun startBatchFetchLyrics(
+        songs: List<SongEntity>,
+        upgradePlainToSynced: Boolean = false
+    ) {
+        if (songs.isEmpty()) {
+            emitUiMessage("No songs to fetch lyrics for")
+            return
+        }
+        batchLyricsJob?.cancel()
+        batchLyricsJob = viewModelScope.launch {
+            val source = uiState.value.preferredLyricsSource
+            val preferLocal = uiState.value.preferLocalLyrics
+            val lrcFolder = uiState.value.lrcFolderUri
+            var processed = 0
+            var fetched = 0
+            var skipped = 0
+            var failed = 0
+
+            _lyricsBatchProgress.value = com.example.ui.screens.LyricsBatchProgress(
+                isRunning = true,
+                total = songs.size,
+                processed = 0
+            )
+
+            try {
+                for (song in songs) {
+                    val cleanArtist = cleanArtistName(song.artist)
+                    _lyricsBatchProgress.value = _lyricsBatchProgress.value.copy(
+                        currentTrackTitle = song.title
+                    )
+                    val existing = lyricsRepository.getCachedLyrics(song.title, cleanArtist)
+                    val needsFetch = existing == null || (upgradePlainToSynced && !existing.isSynced)
+                    if (!needsFetch) {
+                        skipped++
+                    } else {
+                        val local = if (preferLocal) {
+                            com.example.data.lyrics.LocalLyricsReader.findLocalLyricsForSong(app, song, lrcFolder)
+                        } else {
+                            null
+                        }
+                        if (local != null) {
+                            lyricsRepository.saveLocalLyricsResult(song.title, cleanArtist, local)
+                            fetched++
+                        } else {
+                            val result = lyricsRepository.fetchLyrics(
+                                title = song.title,
+                                artist = cleanArtist,
+                                album = song.album,
+                                durationSec = song.durationMs / 1000L,
+                                source = source
+                            )
+                            if (result.isSuccess) fetched++ else failed++
+                            delay(250L)
+                        }
+                    }
+                    processed++
+                    _lyricsBatchProgress.value = _lyricsBatchProgress.value.copy(
+                        processed = processed,
+                        fetched = fetched,
+                        skipped = skipped,
+                        failed = failed
+                    )
+                }
+                val summary = "Done: saved $fetched • skipped $skipped • missed $failed"
+                _lyricsBatchProgress.value = _lyricsBatchProgress.value.copy(
+                    isRunning = false,
+                    currentTrackTitle = "",
+                    statusMessage = summary
+                )
+                _events.emit(summary)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                val summary = "Stopped after $processed/${songs.size} (saved $fetched)"
+                _lyricsBatchProgress.value = _lyricsBatchProgress.value.copy(
+                    isRunning = false,
+                    currentTrackTitle = "",
+                    statusMessage = summary
+                )
+                throw ce
+            }
+        }
+    }
+
+    fun cancelBatchFetchLyrics() {
+        batchLyricsJob?.cancel()
+    }
+
+    fun exportAllSyncedLrcToFolder() {
+        val folderUri = uiState.value.lrcFolderUri
+        if (folderUri.isNullOrBlank()) {
+            emitUiMessage("Pick a .lrc export folder first")
+            return
+        }
+        viewModelScope.launch {
+            val all = lyricsRepository.getAllCachedLyricsSnapshot()
+            val summary = com.example.data.lyrics.LocalLyricsReader.exportLyricsToFolder(
+                context = app,
+                treeUriString = folderUri,
+                entities = all
+            )
+            val msg = "Exported ${summary.exported} .lrc files" +
+                if (summary.skippedNoSynced > 0) " (${summary.skippedNoSynced} plain skipped)" else "" +
+                if (summary.failed > 0) " (${summary.failed} failed)" else ""
+            _events.emit(msg)
         }
     }
 
@@ -1461,7 +1824,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun restoreSettingsFromUri(uri: Uri) {
+    fun restoreSettingsFromUri(uri: Uri, onRestored: (() -> Unit)? = null) {
         viewModelScope.launch {
             val readResult = runCatching {
                 withContext(Dispatchers.IO) {
@@ -1471,7 +1834,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             readResult.fold(
-                onSuccess = { json -> restoreSettingsFromJson(json) },
+                onSuccess = { json ->
+                    val ok = restoreSettingsFromJson(json)
+                    if (ok) onRestored?.invoke()
+                },
                 onFailure = { err ->
                     _events.emit("Restore failed: ${err.localizedMessage ?: "Unable to read file"}")
                 }

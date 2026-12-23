@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class LyricsRepositoryTest {
 
     private class FakeLyricsDao : MusicDao {
@@ -66,6 +66,8 @@ class LyricsRepositoryTest {
 
         override suspend fun getLyrics(trackKey: String): LyricsEntity? = store[trackKey]
         override fun observeLyricsCount(): Flow<Int> = emptyFlow()
+        override fun observeAllLyrics(): Flow<List<LyricsEntity>> = emptyFlow()
+        override suspend fun getAllLyricsSnapshot(): List<LyricsEntity> = store.values.toList()
         override suspend fun upsertLyrics(lyrics: LyricsEntity) {
             store[lyrics.trackKey] = lyrics
         }
@@ -75,6 +77,13 @@ class LyricsRepositoryTest {
         override suspend fun clearAllLyrics() {
             store.clear()
         }
+        override fun observeSmartPlaylists(): Flow<List<com.example.data.local.SmartPlaylistEntity>> = emptyFlow()
+        override suspend fun upsertSmartPlaylist(playlist: com.example.data.local.SmartPlaylistEntity): Long = 1L
+        override suspend fun deleteSmartPlaylist(id: Long) {}
+        override suspend fun getWaveform(songId: Long): com.example.data.local.WaveformEntity? = null
+        override suspend fun upsertWaveform(waveform: com.example.data.local.WaveformEntity) {}
+        override suspend fun deleteWaveform(songId: Long) {}
+        override suspend fun clearAllWaveforms() {}
     }
 
     @Test

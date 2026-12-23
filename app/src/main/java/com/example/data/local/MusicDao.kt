@@ -116,6 +116,12 @@ interface MusicDao {
     @Query("SELECT COUNT(*) FROM lyrics")
     fun observeLyricsCount(): Flow<Int>
 
+    @Query("SELECT * FROM lyrics ORDER BY updatedAtMs DESC")
+    fun observeAllLyrics(): Flow<List<LyricsEntity>>
+
+    @Query("SELECT * FROM lyrics ORDER BY updatedAtMs DESC")
+    suspend fun getAllLyricsSnapshot(): List<LyricsEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLyrics(lyrics: LyricsEntity)
 
@@ -124,4 +130,25 @@ interface MusicDao {
 
     @Query("DELETE FROM lyrics")
     suspend fun clearAllLyrics()
+
+    @Query("SELECT * FROM smart_playlists ORDER BY createdAtMs DESC")
+    fun observeSmartPlaylists(): Flow<List<SmartPlaylistEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSmartPlaylist(playlist: SmartPlaylistEntity): Long
+
+    @Query("DELETE FROM smart_playlists WHERE id = :id")
+    suspend fun deleteSmartPlaylist(id: Long)
+
+    @Query("SELECT * FROM waveforms WHERE songId = :songId LIMIT 1")
+    suspend fun getWaveform(songId: Long): WaveformEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertWaveform(waveform: WaveformEntity)
+
+    @Query("DELETE FROM waveforms WHERE songId = :songId")
+    suspend fun deleteWaveform(songId: Long)
+
+    @Query("DELETE FROM waveforms")
+    suspend fun clearAllWaveforms()
 }

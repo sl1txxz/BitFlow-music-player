@@ -80,6 +80,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -159,6 +160,7 @@ internal fun ShiftAppleNowPlayingContent(
     onOpenMoreMenu: () -> Unit,
     moreDropdownContent: @Composable () -> Unit,
     onScrubStateChange: (Boolean) -> Unit,
+    onSubPaneOpenChange: (Boolean) -> Unit = {},
     onSeekTo: (Long) -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -186,6 +188,15 @@ internal fun ShiftAppleNowPlayingContent(
     val shownFraction = if (isScrubbing) scrubFraction else (liveProgress.positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
 
     var pane by rememberSaveable { mutableStateOf(ShiftPane.MAIN) }
+    LaunchedEffect(pane) {
+        onSubPaneOpenChange(pane != ShiftPane.MAIN)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onSubPaneOpenChange(false)
+            onScrubStateChange(false)
+        }
+    }
     BackHandler(enabled = pane != ShiftPane.MAIN) {
         pane = ShiftPane.MAIN
     }
@@ -330,6 +341,7 @@ internal fun ShiftAppleNowPlayingContent(
                                     .horizontalSwipeToSkip(
                                         state = swipeState,
                                         reducedMotion = reducedMotion,
+                                        enabled = !isScrubbing,
                                         onSkipNext = onSkipNext,
                                         onSkipPrevious = onSkipPrevious
                                     )

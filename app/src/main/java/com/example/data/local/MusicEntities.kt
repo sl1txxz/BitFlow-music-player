@@ -87,3 +87,25 @@ data class LyricsEntity(
     val sourceName: String,
     val updatedAtMs: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "smart_playlists")
+data class SmartPlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val matchAll: Boolean = true,
+    val rulesJson: String = "[]",
+    val sortField: String = "DATE_ADDED",
+    val sortDescending: Boolean = true,
+    val limitCount: Int = 0,
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "waveforms")
+data class WaveformEntity(
+    @PrimaryKey val songId: Long,
+    val dateModifiedSec: Long = 0L,
+    val sizeBytes: Long = 0L,
+    val peaksBase64: String,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+

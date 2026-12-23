@@ -34,7 +34,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -75,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -168,6 +168,7 @@ internal fun ExteraNowPlayingContent(
     onOpenMoreMenu: () -> Unit,
     moreDropdownContent: @Composable () -> Unit,
     onScrubStateChange: (Boolean) -> Unit,
+    onSubPaneOpenChange: (Boolean) -> Unit = {},
     onSeekTo: (Long) -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleShuffle: () -> Unit,
@@ -214,7 +215,14 @@ internal fun ExteraNowPlayingContent(
     var holdText by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(mode, showLyricsPreview, song.id) {
+        onSubPaneOpenChange(mode != ExteraPlayerMode.COVER)
         if (mode == ExteraPlayerMode.LYRICS || showLyricsPreview) onPrepareLyrics()
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onSubPaneOpenChange(false)
+            onScrubStateChange(false)
+        }
     }
 
     BackHandler(enabled = mode != ExteraPlayerMode.COVER || speedPopupVisible) {
@@ -378,7 +386,7 @@ internal fun ExteraNowPlayingContent(
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Stage 2: Swipe area for Cover mode + Lyrics / Queue panels
-                    BoxWithConstraints(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
@@ -391,6 +399,7 @@ internal fun ExteraNowPlayingContent(
                                     Modifier.horizontalSwipeToSkip(
                                         state = artSwipeState,
                                         reducedMotion = reducedMotion,
+                                        enabled = !isScrubbing,
                                         onSkipNext = onSkipNext,
                                         onSkipPrevious = onSkipPrevious
                                     )

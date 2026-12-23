@@ -202,4 +202,16 @@ class MusicRepository(
     suspend fun clearAllLyrics() = withContext(Dispatchers.IO) {
         dao.clearAllLyrics()
     }
+
+    fun observeSmartPlaylists(): Flow<List<com.example.data.local.SmartPlaylistEntity>> =
+        dao.observeSmartPlaylists()
+
+    suspend fun upsertSmartPlaylist(playlist: com.example.data.local.SmartPlaylistEntity): Long =
+        withContext(Dispatchers.IO) {
+            dao.upsertSmartPlaylist(playlist)
+        }
+
+    suspend fun deleteSmartPlaylist(id: Long) = withContext(Dispatchers.IO) {
+        dao.deleteSmartPlaylist(id)
+    }
 }

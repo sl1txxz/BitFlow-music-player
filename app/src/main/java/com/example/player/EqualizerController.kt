@@ -131,23 +131,25 @@ class EqualizerController {
     }
 
     private fun applyState() {
-        dynamicsProcessing?.let { dp ->
-            try {
-                dp.enabled = currentEnabled
-                dp.setInputGainAllChannelsTo(if (currentEnabled) currentPreampDb else 0f)
-                val eq = DynamicsProcessing.Eq(true, currentEnabled, EqualizerSpec.BAND_COUNT)
-                for (i in 0 until EqualizerSpec.BAND_COUNT) {
-                    val band = eq.getBand(i)
-                    band.isEnabled = true
-                    band.cutoffFrequency = EqualizerSpec.FREQUENCIES_HZ[i].toFloat()
-                    band.gain = if (currentEnabled) currentBands[i] else 0f
-                    eq.setBand(i, band)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            dynamicsProcessing?.let { dp ->
+                try {
+                    dp.enabled = currentEnabled
+                    dp.setInputGainAllChannelsTo(if (currentEnabled) currentPreampDb else 0f)
+                    val eq = DynamicsProcessing.Eq(true, currentEnabled, EqualizerSpec.BAND_COUNT)
+                    for (i in 0 until EqualizerSpec.BAND_COUNT) {
+                        val band = eq.getBand(i)
+                        band.isEnabled = true
+                        band.cutoffFrequency = EqualizerSpec.FREQUENCIES_HZ[i].toFloat()
+                        band.gain = if (currentEnabled) currentBands[i] else 0f
+                        eq.setBand(i, band)
+                    }
+                    dp.setPreEqAllChannelsTo(eq)
+                } catch (_: Throwable) {
+                    // Ignore transient AudioEffect binder errors when session resets
                 }
-                dp.setPreEqAllChannelsTo(eq)
-            } catch (_: Throwable) {
-                // Ignore transient AudioEffect binder errors when session resets
+                return
             }
-            return
         }
 
         legacyEqualizer?.let { eq ->
