@@ -9,13 +9,13 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MusicDao {
-    @Query("SELECT * FROM songs ORDER BY lastPlayedAt DESC, title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM songs ORDER BY title COLLATE NOCASE ASC, id ASC")
     fun observeAllSongs(): Flow<List<SongEntity>>
 
     @Query("SELECT * FROM songs")
     suspend fun getAllSongsSnapshot(): List<SongEntity>
 
-    @Query("SELECT * FROM songs WHERE isFavorite = 1 ORDER BY title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM songs WHERE isFavorite = 1 ORDER BY title COLLATE NOCASE ASC, id ASC")
     fun observeFavoriteSongs(): Flow<List<SongEntity>>
 
     @Query("SELECT * FROM songs WHERE sourceType = :sourceType")
@@ -90,7 +90,7 @@ interface MusicDao {
         SELECT s.* FROM songs s
         INNER JOIN playlist_songs ps ON ps.songId = s.id
         WHERE ps.playlistId = :playlistId
-        ORDER BY ps.addedAtMs ASC
+        ORDER BY ps.addedAtMs ASC, ps.songId ASC
         """
     )
     fun observeSongsInPlaylist(playlistId: Long): Flow<List<SongEntity>>
@@ -116,10 +116,10 @@ interface MusicDao {
     @Query("SELECT COUNT(*) FROM lyrics")
     fun observeLyricsCount(): Flow<Int>
 
-    @Query("SELECT * FROM lyrics ORDER BY updatedAtMs DESC")
+    @Query("SELECT * FROM lyrics ORDER BY updatedAtMs DESC, trackKey ASC")
     fun observeAllLyrics(): Flow<List<LyricsEntity>>
 
-    @Query("SELECT * FROM lyrics ORDER BY updatedAtMs DESC")
+    @Query("SELECT * FROM lyrics ORDER BY updatedAtMs DESC, trackKey ASC")
     suspend fun getAllLyricsSnapshot(): List<LyricsEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -131,7 +131,7 @@ interface MusicDao {
     @Query("DELETE FROM lyrics")
     suspend fun clearAllLyrics()
 
-    @Query("SELECT * FROM smart_playlists ORDER BY createdAtMs DESC")
+    @Query("SELECT * FROM smart_playlists ORDER BY createdAtMs DESC, id ASC")
     fun observeSmartPlaylists(): Flow<List<SmartPlaylistEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

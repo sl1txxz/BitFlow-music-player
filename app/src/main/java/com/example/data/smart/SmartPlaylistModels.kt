@@ -288,9 +288,10 @@ object SmartPlaylistEvaluator {
             SmartPlaylistSortField.DURATION -> compareBy<SongEntity> { it.durationMs }
             SmartPlaylistSortField.YEAR -> compareBy<SongEntity> { it.year }
         }
-        val ordered = filtered.sortedWith(
-            if (definition.sortDescending) comparator.reversed() else comparator
-        )
+        val orderedComparator = (if (definition.sortDescending) comparator.reversed() else comparator)
+            .thenBy { it.title.lowercase() }
+            .thenBy { it.id }
+        val ordered = filtered.sortedWith(orderedComparator)
         return if (definition.limitCount > 0) ordered.take(definition.limitCount) else ordered
     }
 

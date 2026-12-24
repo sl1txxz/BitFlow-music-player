@@ -62,12 +62,41 @@ data class SyncResult(
 
 fun sortSongs(songs: List<SongEntity>, sortOrder: SortOrder): List<SongEntity> {
     return when (sortOrder) {
-        SortOrder.TITLE -> songs.sortedBy { it.title.lowercase() }
-        SortOrder.ARTIST -> songs.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
-        SortOrder.ALBUM -> songs.sortedWith(compareBy({ it.album.lowercase() }, { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }, { it.title.lowercase() }))
-        SortOrder.YEAR -> songs.sortedWith(compareByDescending<SongEntity> { it.year }.thenBy { it.title.lowercase() })
-        SortOrder.DURATION -> songs.sortedByDescending { it.durationMs }
-        SortOrder.DATE_ADDED -> songs.sortedByDescending { it.dateAddedSec }
-        SortOrder.DATE_MODIFIED -> songs.sortedByDescending { it.dateModifiedSec }
+        SortOrder.TITLE -> songs.sortedWith(
+            compareBy<SongEntity> { it.title.lowercase() }
+                .thenBy { it.artist.lowercase() }
+                .thenBy { it.id }
+        )
+        SortOrder.ARTIST -> songs.sortedWith(
+            compareBy<SongEntity> { it.artist.lowercase() }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
+        )
+        SortOrder.ALBUM -> songs.sortedWith(
+            compareBy<SongEntity> { it.album.lowercase() }
+                .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
+        )
+        SortOrder.YEAR -> songs.sortedWith(
+            compareByDescending<SongEntity> { it.year }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
+        )
+        SortOrder.DURATION -> songs.sortedWith(
+            compareByDescending<SongEntity> { it.durationMs }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
+        )
+        SortOrder.DATE_ADDED -> songs.sortedWith(
+            compareByDescending<SongEntity> { it.dateAddedSec }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
+        )
+        SortOrder.DATE_MODIFIED -> songs.sortedWith(
+            compareByDescending<SongEntity> { it.dateModifiedSec }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
+        )
     }
 }

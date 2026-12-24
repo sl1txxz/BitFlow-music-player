@@ -1099,7 +1099,9 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                         .sortedWith(
                                             compareBy<SongEntity> {
                                                 if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE
-                                            }.thenBy { it.title.lowercase() }
+                                            }
+                                                .thenBy { it.title.lowercase() }
+                                                .thenBy { it.id }
                                         )
                                 }
                                 AlbumDetailScreen(
@@ -1128,10 +1130,11 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 val artistName = SonoraRoutes.decodeArg(
                                     backStack.arguments?.getString("artistName").orEmpty()
                                 )
-                                val artistSongs = remember(uiState.allSongs, artistName) {
-                                    uiState.allSongs.filter {
+                                val artistSongs = remember(uiState.allSongs, artistName, uiState.sortOrder) {
+                                    val filtered = uiState.allSongs.filter {
                                         it.artist.ifBlank { "Unknown Artist" } == artistName
                                     }
+                                    com.example.data.model.sortSongs(filtered, uiState.sortOrder)
                                 }
                                 ArtistDetailScreen(
                                     artistName = artistName,

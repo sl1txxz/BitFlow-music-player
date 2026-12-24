@@ -88,6 +88,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -570,9 +571,9 @@ data class SongSelectionActions(
     val defaultSelectAllSongs: List<SongEntity>
 )
 
-val LocalSongSelectionState = staticCompositionLocalOf<SongSelectionState?> { null }
-val LocalSongSelectionScopeList = staticCompositionLocalOf<List<SongEntity>> { emptyList() }
-val LocalSongSelectionActions = staticCompositionLocalOf<SongSelectionActions?> { null }
+val LocalSongSelectionState = compositionLocalOf<SongSelectionState?> { null }
+val LocalSongSelectionScopeList = compositionLocalOf<List<SongEntity>> { emptyList() }
+val LocalSongSelectionActions = compositionLocalOf<SongSelectionActions?> { null }
 
 @Composable
 fun ContextualSelectionTopBarHost(
@@ -758,6 +759,8 @@ fun SongSelectionBar(
     }
 }
 
+private class SongLayoutCoordsRef(var value: LayoutCoordinates? = null)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SongListItem(
@@ -777,16 +780,16 @@ fun SongListItem(
     isSelected: Boolean = false,
     onLongClick: (() -> Unit)? = null
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-    var showDetailsDialog by remember { mutableStateOf(false) }
-    var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var menuExpanded by remember(song.id) { mutableStateOf(false) }
+    var showDetailsDialog by remember(song.id) { mutableStateOf(false) }
+    val itemCoordsRef = remember(song.id) { SongLayoutCoordsRef() }
     val originRecorder = LocalSongLaunchOriginRecorder.current
     val selectionState = LocalSongSelectionState.current
     val selectionScopeList = LocalSongSelectionScopeList.current
     val haptics = LocalHapticFeedback.current
     val extendedColors = LocalEchoXExtendedColors.current
     val reducedMotion = rememberReducedMotion()
-    val interactionSource = remember { MutableInteractionSource() }
+    val interactionSource = remember(song.id) { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
     val effectiveSelectionMode = selectionMode || (selectionState?.isActive == true)
@@ -836,7 +839,7 @@ fun SongListItem(
         border = cardBorder,
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { itemCoords = it }
+            .onGloballyPositioned { itemCoordsRef.value = it }
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
@@ -854,7 +857,7 @@ fun SongListItem(
                             selectionState?.toggle(song, selectionScopeList) ?: onClick()
                         }
                     } else {
-                        val coords = itemCoords
+                        val coords = itemCoordsRef.value
                         originRecorder?.invoke(
                             if (coords != null && coords.isAttached) coords.boundsInRoot() else null
                         )

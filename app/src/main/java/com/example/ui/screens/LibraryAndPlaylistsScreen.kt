@@ -30,8 +30,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -224,6 +228,10 @@ fun LibraryScreen(
     val isMiuix = LocalIsMiuixUi.current
     var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    val songsListState = rememberLazyListState()
+    val albumsGridState = rememberLazyGridState()
+    val artistsListState = rememberLazyListState()
+    val playlistsListState = rememberLazyListState()
 
     val libraryBgTop = extendedColors.libraryBgTop
     val libraryBgBottom = extendedColors.libraryBgBottom
@@ -433,7 +441,8 @@ fun LibraryScreen(
                             onAddToQueue = onAddToQueue,
                             onToggleFavorite = onToggleFavorite,
                             onAddToPlaylist = onAddToPlaylist,
-                            onEditTrackInfo = onEditTrackInfo
+                            onEditTrackInfo = onEditTrackInfo,
+                            listState = songsListState
                         )
                     }
 
@@ -449,7 +458,8 @@ fun LibraryScreen(
                         AlbumsGridContent(
                             albums = filteredAlbums,
                             bottomContentPadding = bottomContentPadding,
-                            onAlbumClick = onOpenAlbum
+                            onAlbumClick = onOpenAlbum,
+                            gridState = albumsGridState
                         )
                     }
 
@@ -464,7 +474,8 @@ fun LibraryScreen(
                         ArtistsListContent(
                             artists = filteredArtists,
                             bottomContentPadding = bottomContentPadding,
-                            onArtistClick = onOpenArtist
+                            onArtistClick = onOpenArtist,
+                            listState = artistsListState
                         )
                     }
 
@@ -478,7 +489,8 @@ fun LibraryScreen(
                             onImportM3uClick = onImportM3uPlaylist,
                             onOpenSmartCollection = onOpenSmartCollection,
                             onOpenSmartPlaylist = onOpenSmartPlaylist,
-                            onOpenPlaylist = onOpenPlaylist
+                            onOpenPlaylist = onOpenPlaylist,
+                            listState = playlistsListState
                         )
                     }
                 }
@@ -510,12 +522,14 @@ private fun PlaylistsTabPanel(
     onImportM3uClick: () -> Unit,
     onOpenSmartCollection: (SmartCollectionType) -> Unit,
     onOpenSmartPlaylist: (com.example.data.smart.SmartPlaylistDefinition) -> Unit,
-    onOpenPlaylist: (PlaylistSummary) -> Unit
+    onOpenPlaylist: (PlaylistSummary) -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val allSmartPlaylists = remember(customSmartPlaylists) {
         com.example.data.smart.SmartPlaylistDefinition.BUILT_IN_PRESETS + customSmartPlaylists
     }
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .miuixScrollEndHaptic()
@@ -857,7 +871,9 @@ fun CollectionSongsDetailScreen(
                 )
             }
         } else {
+            val collectionListState = rememberLazyListState()
             LazyColumn(
+                state = collectionListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .miuixScrollEndHaptic(),

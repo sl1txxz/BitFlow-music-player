@@ -303,15 +303,27 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             rawSongs.filter { it.folderName.trim().lowercase() !in hiddenSet }
         }
         val thirtyDaysAgoSec = (System.currentTimeMillis() / 1000L) - (30L * 24L * 3600L)
-        val recentOrdered = songs.sortedByDescending { it.dateAddedSec }
+        val recentOrdered = songs.sortedWith(
+            compareByDescending<SongEntity> { it.dateAddedSec }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.id }
+        )
         val recentInWindow = recentOrdered.filter { it.dateAddedSec >= thirtyDaysAgoSec }
         GroupedLibrarySnapshot(
             songs = songs,
             albums = buildAlbums(songs),
             artists = buildArtists(songs),
             recentSongs = if (recentInWindow.isNotEmpty()) recentInWindow else recentOrdered,
-            mostPlayedSongs = songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount },
-            historySongs = songs.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }
+            mostPlayedSongs = songs.filter { it.playCount > 0 }.sortedWith(
+                compareByDescending<SongEntity> { it.playCount }
+                    .thenBy { it.title.lowercase() }
+                    .thenBy { it.id }
+            ),
+            historySongs = songs.filter { it.lastPlayedAt > 0L }.sortedWith(
+                compareByDescending<SongEntity> { it.lastPlayedAt }
+                    .thenBy { it.title.lowercase() }
+                    .thenBy { it.id }
+            )
         )
     }.flowOn(Dispatchers.Default)
 
@@ -1924,32 +1936,38 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildAlbums(songs: List<SongEntity>): List<AlbumGroup> {
         return songs.groupBy { albumGroupKey(it) }
             .map { (key, list) ->
-                val rep = list.first()
+                val ordered = list.sortedWith(
+                    compareBy<SongEntity> { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                        .thenBy { it.title.lowercase() }
+                        .thenBy { it.id }
+                )
+                val rep = ordered.first()
                 AlbumGroup(
                     albumKey = key,
                     albumId = rep.albumId,
                     title = rep.album.ifBlank { "Unknown Album" },
                     artist = rep.albumArtist.ifBlank { rep.artist },
-                    year = list.maxOfOrNull { it.year } ?: 0,
-                    artUri = list.firstNotNullOfOrNull { it.effectiveArtUri },
-                    songCount = list.size,
-                    totalDurationMs = list.sumOf { it.durationMs }
+                    year = ordered.maxOfOrNull { it.year } ?: 0,
+                    artUri = ordered.firstNotNullOfOrNull { it.effectiveArtUri },
+                    songCount = ordered.size,
+                    totalDurationMs = ordered.sumOf { it.durationMs }
                 )
             }
-            .sortedBy { it.title.lowercase() }
+            .sortedWith(compareBy<AlbumGroup> { it.title.lowercase() }.thenBy { it.albumKey })
     }
 
     private fun buildArtists(songs: List<SongEntity>): List<ArtistGroup> {
         return songs.groupBy { it.artist.ifBlank { "Unknown Artist" } }
             .map { (artistName, list) ->
+                val ordered = list.sortedWith(compareBy<SongEntity> { it.title.lowercase() }.thenBy { it.id })
                 ArtistGroup(
                     artistName = artistName,
-                    songCount = list.size,
-                    albumCount = list.map { albumGroupKey(it) }.distinct().size,
-                    artUri = list.firstNotNullOfOrNull { it.effectiveArtUri }
+                    songCount = ordered.size,
+                    albumCount = ordered.map { albumGroupKey(it) }.distinct().size,
+                    artUri = ordered.firstNotNullOfOrNull { it.effectiveArtUri }
                 )
             }
-            .sortedBy { it.artistName.lowercase() }
+            .sortedWith(compareBy<ArtistGroup> { it.artistName.lowercase() }.thenBy { it.artistName })
     }
 
     private data class GroupedLibrarySnapshot(

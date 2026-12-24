@@ -790,44 +790,16 @@ internal fun Modifier.miuixTopBarChrome(
     cornerRadius: androidx.compose.ui.unit.Dp = 0.dp
 ): Modifier {
     if (!LocalIsMiuixUi.current) return this
+    val customBgActive = LocalCustomBackgroundConfig.current.isActive
+    if (customBgActive) return this
     val topBarStyle = LocalMiuixTopBarStyle.current
-    val blurEnabled = LocalMiuixBlurEnabled.current
-    val miuixBackdrop = LocalMiuixBackdrop.current
-    val hazeState = LocalMiuixHazeState.current
     val miuixColors = MiuixTheme.colorScheme
-    val useGlass = topBarStyle == MiuixBarStyle.GLASS && blurEnabled && (miuixBackdrop != null || hazeState != null)
-    val glassTint = miuixColors.surface.copy(alpha = 0.72f)
     val shape = RoundedCornerShape(cornerRadius)
-    return when {
-        useGlass && miuixBackdrop != null -> {
-            this.drawBackdrop(
-                backdrop = miuixBackdrop,
-                shape = { shape },
-                effects = {
-                    textureBlurEffect(
-                        blurRadiusX = 20.dp.toPx(),
-                        blurRadiusY = 20.dp.toPx(),
-                        colors = BlurColors(listOf(BlendColorEntry(glassTint)))
-                    )
-                }
-            )
-        }
-        useGlass && hazeState != null -> {
-            val style = remember(glassTint, miuixColors.surface) {
-                HazeStyle(
-                    backgroundColor = miuixColors.surface.copy(alpha = 0.88f),
-                    tint = HazeTint(glassTint),
-                    blurRadius = 24.dp,
-                    noiseFactor = 0f
-                )
-            }
-            this.hazeEffect(state = hazeState, style = style)
-        }
-        topBarStyle == MiuixBarStyle.SOLID -> {
-            this.background(miuixColors.surface)
-        }
-        else -> this
+    val bgColor = when (topBarStyle) {
+        MiuixBarStyle.GLASS -> miuixColors.surface.copy(alpha = 0.92f)
+        MiuixBarStyle.SOLID -> miuixColors.surface
     }
+    return this.background(bgColor, shape)
 }
 
 

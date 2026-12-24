@@ -134,6 +134,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
+private class RetroLayoutCoordsRef(var value: LayoutCoordinates? = null)
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun LazyListScope.retroDefaultHomeItems(
     uiState: MusicLibraryUiState,
@@ -1313,14 +1315,14 @@ private fun SuggestionCoverTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
+    val interactionSource = remember(song.id) { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.94f else 1f,
         animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "suggestionTileScale"
     )
-    var tileCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val tileCoordsRef = remember(song.id) { RetroLayoutCoordsRef() }
     val shape = RoundedCornerShape(cornerRadius)
 
     Box(
@@ -1330,13 +1332,13 @@ private fun SuggestionCoverTile(
                 scaleX = scale
                 scaleY = scale
             }
-            .onGloballyPositioned { tileCoords = it }
+            .onGloballyPositioned { tileCoordsRef.value = it }
             .clip(shape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
                 onClick = {
-                    val coords = tileCoords
+                    val coords = tileCoordsRef.value
                     originRecorder?.invoke(
                         if (coords != null && coords.isAttached) coords.boundsInRoot() else null
                     )
@@ -1514,14 +1516,14 @@ private fun HomeTracksRowSection(
                 key = { "home_row_song_${it.id}" }
             ) { song ->
                 val isCurrent = playbackState.currentSong?.id == song.id
-                var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val cardCoordsRef = remember(song.id) { RetroLayoutCoordsRef() }
                 Column(
                     modifier = Modifier
                         .width(126.dp)
-                        .onGloballyPositioned { cardCoords = it }
+                        .onGloballyPositioned { cardCoordsRef.value = it }
                         .clip(RoundedCornerShape(16.dp))
                         .clickable {
-                            val coords = cardCoords
+                            val coords = cardCoordsRef.value
                             originRecorder?.invoke(
                                 if (coords != null && coords.isAttached) coords.boundsInRoot() else null
                             )

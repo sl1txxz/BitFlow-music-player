@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -172,7 +173,10 @@ fun SearchScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(SearchScope.entries) { item ->
+            items(
+                items = SearchScope.entries,
+                key = { it.name }
+            ) { item ->
                 FilterChip(
                     selected = scope == item,
                     onClick = { scope = item },
@@ -181,7 +185,9 @@ fun SearchScreen(
             }
         }
 
+        val searchListState = rememberLazyListState()
         LazyColumn(
+            state = searchListState,
             modifier = Modifier
                 .fillMaxSize()
                 .miuixScrollEndHaptic(),

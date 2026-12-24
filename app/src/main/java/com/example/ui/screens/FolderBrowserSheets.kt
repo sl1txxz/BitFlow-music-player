@@ -66,11 +66,11 @@ fun buildFolderGroups(songs: List<SongEntity>): List<FolderGroup> {
         .map { (folder, tracks) ->
             FolderGroup(
                 name = folder,
-                songs = tracks.sortedBy { it.title.lowercase() },
+                songs = tracks.sortedWith(compareBy<SongEntity> { it.title.lowercase() }.thenBy { it.id }),
                 totalDurationMs = tracks.sumOf { it.durationMs.coerceAtLeast(0L) }
             )
         }
-        .sortedBy { it.name.lowercase() }
+        .sortedWith(compareBy<FolderGroup> { it.name.lowercase() }.thenBy { it.name })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

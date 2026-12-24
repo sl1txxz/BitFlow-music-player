@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -133,6 +134,8 @@ private val HOME_CATCHY_QUOTES = listOf(
     "Pure sound, zero noise — enjoy the moment."
 )
 
+private class HomeLayoutCoordsRef(var value: LayoutCoordinates? = null)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(
@@ -223,7 +226,9 @@ fun HomeScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+            val homeListState = rememberLazyListState()
             LazyColumn(
+                state = homeListState,
                 modifier = Modifier
                     .fillMaxSize()
                     .miuixScrollEndHaptic()
@@ -819,15 +824,15 @@ fun HomeScreen(
                                         ) { index ->
                                             val song = recentCarousel[index]
                                             val isCurrent = playbackState.currentSong?.id == song.id
-                                            var cardCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                                            val cardCoordsRef = remember(song.id) { HomeLayoutCoordsRef() }
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxHeight()
-                                                    .onGloballyPositioned { cardCoords = it }
+                                                    .onGloballyPositioned { cardCoordsRef.value = it }
                                                     .maskClip(MaterialTheme.shapes.extraLarge)
                                                     .clickable(
                                                         onClick = {
-                                                            val coords = cardCoords
+                                                            val coords = cardCoordsRef.value
                                                             originRecorder?.invoke(
                                                                 if (coords != null && coords.isAttached) coords.boundsInRoot() else null
                                                             )
