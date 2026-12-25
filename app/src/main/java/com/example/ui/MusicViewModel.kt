@@ -48,7 +48,7 @@ import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
-import com.example.ui.theme.MiuixBarStyle
+import com.example.ui.theme.CustomFontManager
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
@@ -140,15 +140,11 @@ data class MusicLibraryUiState(
     val showHeaderThemeToggle: Boolean = true,
     val nowPlayingAccentMode: NowPlayingAccentMode = NowPlayingAccentMode.ALBUM_ART,
     val cardStyleFullWidthSeekBar: Boolean = true,
-    val miuixUiEnabled: Boolean = false,
-    val miuixKeyColorIndex: Int = 0,
-    val miuixPaletteStyle: Int = 0,
-    val miuixColorSpec: Int = 0,
-    val miuixEnableSquircle: Boolean = true,
-    val miuixEnableBlur: Boolean = true,
-    val miuixScrollEndHapticEnabled: Boolean = true,
-    val miuixTopBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
-    val miuixNavBarStyle: MiuixBarStyle = MiuixBarStyle.GLASS,
+
+    val springPhysicsEnabled: Boolean = true,
+    val customFontPath: String? = null,
+    val customFontName: String? = null,
+    val customFontError: String? = null,
     val preferencesLoaded: Boolean = false,
     val backgroundUsagePromptDismissed: Boolean = false,
     val backgroundStatusLoaded: Boolean = false,
@@ -255,6 +251,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         )
     )
     private val _lastSyncResult = MutableStateFlow<SyncResult?>(null)
+    private val _customFontError = MutableStateFlow<String?>(null)
 
     private val _lyricsState = MutableStateFlow(LyricsUiState())
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
@@ -422,15 +419,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             showHeaderThemeToggle = inter.prefs.showHeaderThemeToggle,
             nowPlayingAccentMode = inter.prefs.nowPlayingAccentMode,
             cardStyleFullWidthSeekBar = inter.prefs.cardStyleFullWidthSeekBar,
-            miuixUiEnabled = inter.prefs.miuixUiEnabled,
-            miuixKeyColorIndex = inter.prefs.miuixKeyColorIndex,
-            miuixPaletteStyle = inter.prefs.miuixPaletteStyle,
-            miuixColorSpec = inter.prefs.miuixColorSpec,
-            miuixEnableSquircle = inter.prefs.miuixEnableSquircle,
-            miuixEnableBlur = inter.prefs.miuixEnableBlur,
-            miuixScrollEndHapticEnabled = inter.prefs.miuixScrollEndHapticEnabled,
-            miuixTopBarStyle = inter.prefs.miuixTopBarStyle,
-            miuixNavBarStyle = inter.prefs.miuixNavBarStyle,
+
+            springPhysicsEnabled = inter.prefs.springPhysicsEnabled,
+            customFontPath = inter.prefs.customFontPath,
+            customFontName = inter.prefs.customFontName,
+            customFontError = _customFontError.value,
             preferencesLoaded = true,
             backgroundUsagePromptDismissed = inter.prefs.backgroundUsagePromptDismissed,
             backgroundStatusLoaded = bgStatus.backgroundStatusLoaded,
@@ -502,14 +495,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 .distinctUntilChanged { a, b ->
                     a?.id == b?.id && a?.dateModifiedSec == b?.dateModifiedSec && a?.sizeBytes == b?.sizeBytes
                 }
-                .collect { song ->
+                .collectLatest { song ->
                     if (song == null) {
                         _currentWaveformPeaks.value = com.example.data.audio.WaveformRepository.placeholderWaveform(1L)
                     } else {
-                        _currentWaveformPeaks.value = com.example.data.audio.WaveformRepository.placeholderWaveform(song.id)
-                        val decoded = waveformRepository.getOrComputeWaveform(song)
-                        if (playbackState.value.currentSong?.id == song.id) {
-                            _currentWaveformPeaks.value = decoded
+                        val cached = waveformRepository.getCachedWaveform(song)
+                        if (cached != null) {
+                            _currentWaveformPeaks.value = cached
+                        } else {
+                            _currentWaveformPeaks.value = com.example.data.audio.WaveformRepository.placeholderWaveform(song.id)
+                            // Give ExoPlayer time to acquire its playback decoder before opening a second MediaCodec.
+                            delay(450L)
+                            val decoded = waveformRepository.getOrComputeWaveform(song)
+                            if (playbackState.value.currentSong?.id == song.id) {
+                                _currentWaveformPeaks.value = decoded
+                            }
                         }
                     }
                 }
@@ -1226,40 +1226,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setAlbumArtTheme(enabled) }
     }
 
-    fun setMiuixUiEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setMiuixUiEnabled(enabled) }
+
+
+    fun setSpringPhysicsEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setSpringPhysicsEnabled(enabled) }
     }
 
-    fun setMiuixKeyColorIndex(index: Int) {
-        viewModelScope.launch { prefsRepository.setMiuixKeyColorIndex(index) }
+    fun importCustomFont(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _customFontError.value = null
+            val result = CustomFontManager.importFontFromUri(app, uri)
+            result.onSuccess { imported ->
+                prefsRepository.setCustomFont(imported.internalPath, imported.displayName)
+                _events.emit("Applied font: ${imported.displayName}")
+            }.onFailure { err ->
+                val message = err.message ?: "Failed to load font file."
+                _customFontError.value = message
+                _events.emit(message)
+            }
+        }
     }
 
-    fun setMiuixPaletteStyle(styleIndex: Int) {
-        viewModelScope.launch { prefsRepository.setMiuixPaletteStyle(styleIndex) }
-    }
-
-    fun setMiuixColorSpec(specIndex: Int) {
-        viewModelScope.launch { prefsRepository.setMiuixColorSpec(specIndex) }
-    }
-
-    fun setMiuixEnableSquircle(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setMiuixEnableSquircle(enabled) }
-    }
-
-    fun setMiuixEnableBlur(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setMiuixEnableBlur(enabled) }
-    }
-
-    fun setMiuixScrollEndHapticEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setMiuixScrollEndHapticEnabled(enabled) }
-    }
-
-    fun setMiuixTopBarStyle(style: MiuixBarStyle) {
-        viewModelScope.launch { prefsRepository.setMiuixTopBarStyle(style) }
-    }
-
-    fun setMiuixNavBarStyle(style: MiuixBarStyle) {
-        viewModelScope.launch { prefsRepository.setMiuixNavBarStyle(style) }
+    fun resetCustomFont() {
+        viewModelScope.launch {
+            _customFontError.value = null
+            val currentPath = uiState.value.customFontPath
+            CustomFontManager.clearCustomFont(app, currentPath)
+            prefsRepository.setCustomFont(null, null)
+            _events.emit("Restored Google Sans Flex font")
+        }
     }
 
     fun setNowPlayingLook(look: NowPlayingLook) {

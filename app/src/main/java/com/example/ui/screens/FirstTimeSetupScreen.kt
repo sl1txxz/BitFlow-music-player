@@ -121,7 +121,6 @@ fun FirstTimeSetupScreen(
     onThemeModeChange: (AppThemeMode) -> Unit = {},
     onDynamicColorChange: (Boolean) -> Unit = {},
     onAlbumArtThemeChange: (Boolean) -> Unit = {},
-    onMiuixUiEnabledChange: (Boolean) -> Unit = {},
     onSeekBarStyleChange: (NowPlayingSeekBarStyle) -> Unit = {},
     onMiniPlayerStyleChange: (MiniPlayerStyle) -> Unit = {},
     onHomeUserNameChange: (String) -> Unit = {},
@@ -242,10 +241,6 @@ fun FirstTimeSetupScreen(
                         onAlbumArtThemeChange = {
                             haptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
                             onAlbumArtThemeChange(it)
-                        },
-                        onMiuixUiEnabledChange = {
-                            haptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
-                            onMiuixUiEnabledChange(it)
                         },
                         onSeekBarStyleChange = {
                             haptics.perform(EchoXHapticAction.CONTROL_TOGGLE)
@@ -881,14 +876,13 @@ private fun AppearanceSetupStep(
     onThemeModeChange: (AppThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onAlbumArtThemeChange: (Boolean) -> Unit,
-    onMiuixUiEnabledChange: (Boolean) -> Unit,
     onSeekBarStyleChange: (NowPlayingSeekBarStyle) -> Unit,
     onMiniPlayerStyleChange: (MiniPlayerStyle) -> Unit
 ) {
     SetupStepPageContainer(testTag = "setup_step_appearance") {
         SetupStepHeading(
             title = "Look & Theme Studio",
-            subtitle = "Changes apply live right here so you can preview colors, glass surfaces, and mini-player styles."
+            subtitle = "Changes apply live right here so you can preview colors and mini-player styles."
         )
 
         SetupSectionCard(
@@ -929,23 +923,10 @@ private fun AppearanceSetupStep(
 
             SetupToggleRow(
                 title = "Album Art Theme",
-                subtitle = if (uiState.miuixUiEnabled) {
-                    "Turn off MIUIX UI to enable album art tinting"
-                } else {
-                    "Tint the app palette from the current track's cover"
-                },
+                subtitle = "Tint the app palette from the current track's cover",
                 checked = uiState.albumArtTheme,
-                enabled = !uiState.miuixUiEnabled,
                 onCheckedChange = onAlbumArtThemeChange,
                 testTag = "setup_album_art_theme_switch"
-            )
-
-            SetupToggleRow(
-                title = "MIUIX Glass UI",
-                subtitle = "Frosted glass bars and HyperOS-inspired surfaces",
-                checked = uiState.miuixUiEnabled,
-                onCheckedChange = onMiuixUiEnabledChange,
-                testTag = "setup_miuix_switch"
             )
         }
 

@@ -105,13 +105,6 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.miuix.ui)
-    implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons)
-    implementation(libs.miuix.blur)
-    implementation(libs.miuix.glass)
-    implementation(libs.miuix.squircle)
-    implementation(libs.haze)
 
     testImplementation(libs.junit)
     testImplementation(libs.androidx.test.core)

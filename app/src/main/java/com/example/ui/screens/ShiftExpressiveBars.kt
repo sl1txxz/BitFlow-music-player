@@ -268,14 +268,16 @@ private fun shiftActionCount(innerWidth: Dp): Int {
     return ((innerWidth - fixed) / MINI_ACTION_TOUCH).toInt().coerceIn(1, 2)
 }
 
+@Composable
 private fun Modifier.shiftBarSurface(
     shape: RoundedCornerShape,
     shadowElevation: Dp = BARS_SHADOW,
     color: () -> Color
-): Modifier =
-    shadow(shadowElevation, shape)
+): Modifier {
+    return shadow(shadowElevation, shape)
         .clip(shape)
         .drawBehind { drawRect(color()) }
+}
 
 /**
  * Shift Expressive mini player ("shiftXpressive"): a cover-tinted card with artwork,

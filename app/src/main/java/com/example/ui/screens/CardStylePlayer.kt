@@ -383,7 +383,6 @@ internal fun ExpressiveLookSelectorGrid(
                         NowPlayingLook.EXPRESSIVE -> Icons.Rounded.AutoAwesome
                         NowPlayingLook.EXPRESSIVE_PLUS -> Icons.Rounded.Style
                         NowPlayingLook.CARD_STYLE -> Icons.Rounded.ViewAgenda
-                        NowPlayingLook.ACCORD -> Icons.Rounded.GraphicEq
                         NowPlayingLook.EXTERA -> Icons.Rounded.Waves
                         NowPlayingLook.EDITORIAL -> Icons.Rounded.AutoStories
                         NowPlayingLook.POSTER -> Icons.Rounded.CropPortrait

@@ -71,6 +71,7 @@ class PlaybackController(
     private var progressJob: Job? = null
     private var lastRecordedSongId: Long = -1L
     private var codecRecoveryMediaId: String? = null
+    private var codecRecoveryAttempts: Int = 0
     private var pendingSeekTargetMs: Long? = null
     private var pendingSeekUntilMs: Long = 0L
 
@@ -82,6 +83,8 @@ class PlaybackController(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
             if (isPlaying) {
+                codecRecoveryMediaId = null
+                codecRecoveryAttempts = 0
                 startProgressLoop()
             } else {
                 progressJob?.cancel()
@@ -93,6 +96,7 @@ class PlaybackController(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             codecRecoveryMediaId = null
+            codecRecoveryAttempts = 0
             pendingSeekTargetMs = null
             pendingSeekUntilMs = 0L
             val controller = mediaController ?: return
@@ -160,12 +164,15 @@ class PlaybackController(
 
         override fun onPlayerError(error: PlaybackException) {
             val currentMediaId = mediaController?.currentMediaItem?.mediaId
-            if (currentMediaId != null &&
-                codecRecoveryMediaId != currentMediaId &&
-                PlaybackService.isRecoverableCodecError(error)
-            ) {
-                codecRecoveryMediaId = currentMediaId
-                return
+            if (currentMediaId != null && PlaybackService.isRecoverableCodecError(error)) {
+                if (codecRecoveryMediaId != currentMediaId) {
+                    codecRecoveryMediaId = currentMediaId
+                    codecRecoveryAttempts = 0
+                }
+                if (codecRecoveryAttempts < PlaybackService.MAX_CODEC_RECOVERY_ATTEMPTS) {
+                    codecRecoveryAttempts += 1
+                    return
+                }
             }
             scope.launch {
                 _playbackErrors.emit(

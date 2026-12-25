@@ -35,6 +35,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -165,17 +166,11 @@ import com.example.ui.theme.HapticStrength
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.LocalEchoXHaptics
-import com.example.ui.theme.LocalIsMiuixUi
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
 import com.example.ui.theme.NowPlayingAccentMode
 import com.example.ui.theme.NowPlayingLook
-import com.example.ui.theme.miuixColorSpecFor
-import com.example.ui.theme.miuixPaletteStyleFor
 import com.example.ui.theme.rememberReducedMotion
-import top.yukonga.miuix.kmp.basic.Card as MiuixCard
-import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 enum class SmartCollectionType(val title: String) {
@@ -225,7 +220,6 @@ fun LibraryScreen(
     onImportM3uPlaylist: () -> Unit = {}
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
-    val isMiuix = LocalIsMiuixUi.current
     var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     val songsListState = rememberLazyListState()
@@ -244,11 +238,7 @@ fun LibraryScreen(
         modifier = Modifier
             .fillMaxSize()
             .then(
-                when {
-                    customBgActive -> Modifier
-                    isMiuix -> Modifier.background(MiuixTheme.colorScheme.background)
-                    else -> Modifier.background(bgBrush)
-                }
+                if (customBgActive) Modifier else Modifier.background(bgBrush)
             )
             .testTag("library_screen")
     ) {
@@ -256,7 +246,6 @@ fun LibraryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .miuixTopBarChrome()
                     .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -339,9 +328,9 @@ fun LibraryScreen(
         }
 
         Surface(
-            shape = RoundedCornerShape(if (isMiuix) 14.dp else 24.dp),
-            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.6f)) else null,
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = null,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
@@ -532,7 +521,6 @@ private fun PlaylistsTabPanel(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .miuixScrollEndHaptic()
             .testTag("playlists_panel"),
         contentPadding = PaddingValues(
             start = 16.dp,
@@ -611,7 +599,7 @@ private fun PlaylistsTabPanel(
                             com.example.data.smart.SmartPlaylistEvaluator.evaluate(def, uiState.allSongs).size
                         }
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
                             modifier = Modifier
                                 .widthIn(min = 140.dp, max = 180.dp)
@@ -683,7 +671,7 @@ private fun PlaylistsTabPanel(
         if (uiState.playlists.isEmpty()) {
             item(key = "empty_playlists") {
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -696,48 +684,50 @@ private fun PlaylistsTabPanel(
                 }
             }
         } else {
-            items(
-                items = uiState.playlists,
-                key = { "playlist_${it.id}" },
-                contentType = { "playlist_row" }
-            ) { playlist ->
-                val isMiuix = LocalIsMiuixUi.current
-                val cardShape = RoundedCornerShape(if (isMiuix) 14.dp else 18.dp)
-                Surface(
-                    shape = cardShape,
-                    color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .clickable { onOpenPlaylist(playlist) }
-                        .minimumInteractiveComponentSize()
+            item(key = "playlists_grouped_sheet") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AlbumArtwork(
-                            artUri = playlist.artUri,
-                            contentDescription = playlist.name,
-                            shape = RoundedCornerShape(12.dp),
-                            iconSize = 24.dp,
-                            modifier = Modifier.size(52.dp)
-                        )
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(
-                                "${playlist.songCount} ${if (playlist.songCount == 1) "track" else "tracks"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    uiState.playlists.forEach { playlist ->
+                        val cardShape = RoundedCornerShape(18.dp)
+                        Surface(
+                            shape = cardShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .clickable { onOpenPlaylist(playlist) }
+                                .minimumInteractiveComponentSize()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AlbumArtwork(
+                                    artUri = playlist.artUri,
+                                    contentDescription = playlist.name,
+                                    shape = RoundedCornerShape(12.dp),
+                                    iconSize = 24.dp,
+                                    modifier = Modifier.size(52.dp)
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        "${playlist.songCount} ${if (playlist.songCount == 1) "track" else "tracks"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        Icon(
-                            Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
@@ -754,15 +744,10 @@ private fun SmartCollectionTile(
     modifier: Modifier = Modifier
 ) {
     val reducedMotion = rememberReducedMotion()
-    val isMiuix = LocalIsMiuixUi.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val corner by animateDpAsState(
-        targetValue = when {
-            isMiuix -> 14.dp
-            pressed -> 26.dp
-            else -> 20.dp
-        },
+        targetValue = if (pressed) 26.dp else 20.dp,
         animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
         label = "collectionTileCorner"
     )
@@ -775,8 +760,8 @@ private fun SmartCollectionTile(
 
     Surface(
         shape = shape,
-        color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = null,
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
@@ -875,8 +860,7 @@ fun CollectionSongsDetailScreen(
             LazyColumn(
                 state = collectionListState,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .miuixScrollEndHaptic(),
+                    .fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
@@ -885,25 +869,20 @@ fun CollectionSongsDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item(key = "collection_actions") {
-                    val isMiuix = LocalIsMiuixUi.current
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (isMiuix) 8.dp else 6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Button(
                             onClick = { onShuffleAll(songs) },
-                            shape = if (isMiuix) {
-                                RoundedCornerShape(14.dp)
-                            } else {
-                                RoundedCornerShape(
-                                    topStart = 24.dp,
-                                    bottomStart = 24.dp,
-                                    topEnd = 8.dp,
-                                    bottomEnd = 8.dp
-                                )
-                            },
+                            shape = RoundedCornerShape(
+                                topStart = 24.dp,
+                                bottomStart = 24.dp,
+                                topEnd = 8.dp,
+                                bottomEnd = 8.dp
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -914,16 +893,12 @@ fun CollectionSongsDetailScreen(
                         }
                         FilledTonalButton(
                             onClick = { onPlayAll(songs) },
-                            shape = if (isMiuix) {
-                                RoundedCornerShape(14.dp)
-                            } else {
-                                RoundedCornerShape(
-                                    topStart = 8.dp,
-                                    bottomStart = 8.dp,
-                                    topEnd = 24.dp,
-                                    bottomEnd = 24.dp
-                                )
-                            },
+                            shape = RoundedCornerShape(
+                                topStart = 8.dp,
+                                bottomStart = 8.dp,
+                                topEnd = 24.dp,
+                                bottomEnd = 24.dp
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
@@ -935,11 +910,11 @@ fun CollectionSongsDetailScreen(
                     }
                 }
 
-                items(
+                itemsIndexed(
                     items = songs,
-                    key = { it.id },
-                    contentType = { "song" }
-                ) { song ->
+                    key = { _, song -> song.id },
+                    contentType = { _, _ -> "song" }
+                ) { _, song ->
                     val isCurrent = playbackState.currentSong?.id == song.id
                     SongListItem(
                         song = song,
@@ -1056,7 +1031,6 @@ fun EchoXSettingsSheet(
     onPinHomeWidget: () -> Unit = {},
     onPinControlsWidget: () -> Unit = {},
     onPinLyricsWidget: () -> Unit = {},
-    onMiuixUiEnabledChange: (Boolean) -> Unit = {},
     onOpenEqualizer: () -> Unit = {},
     onOpenHomeLayout: () -> Unit = {},
     onShakeToShuffleEnabledChange: (Boolean) -> Unit = {},
@@ -1068,15 +1042,11 @@ fun EchoXSettingsSheet(
     onOpenLyricsManager: () -> Unit = {},
     onTogglePreferLocalLyrics: (Boolean) -> Unit = {},
     onImportM3uPlaylist: () -> Unit = {},
-    onReplayFirstTimeSetup: () -> Unit = {},
-    onOpenMiuixThemeSettings: () -> Unit = {}
+    onReplayFirstTimeSetup: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
     val previewContextView = androidx.compose.ui.platform.LocalView.current
-    val isMiuix = LocalIsMiuixUi.current
-    val albumArtThemeAllowed = !uiState.miuixUiEnabled
-    val navStyleAllowed = !uiState.miuixUiEnabled
     var showLayoutPickerDialog by remember { mutableStateOf(false) }
     var showHomeProfileDialog by remember { mutableStateOf(false) }
     var showCopyPlayerDialog by remember { mutableStateOf(false) }
@@ -1139,13 +1109,12 @@ fun EchoXSettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (isMiuix) MiuixTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .miuixScrollEndHaptic()
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
                 .testTag("echox_settings_sheet"),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1156,54 +1125,7 @@ fun EchoXSettingsSheet(
                 fontWeight = FontWeight.Bold
             )
 
-            if (uiState.miuixUiEnabled) {
-                val paletteLabel = miuixPaletteStyleFor(uiState.miuixPaletteStyle).name
-                val barSummary = "${uiState.miuixTopBarStyle.label} TopBar • ${uiState.miuixNavBarStyle.label} NavBar"
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    onClick = onOpenMiuixThemeSettings,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .miuixCardChrome(cornerRadius = 18.dp)
-                        .minimumInteractiveComponentSize()
-                        .testTag("settings_open_miuix_theme_button")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "Theme Settings",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "$paletteLabel • $barSummary",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "Open Miuix Theme Settings",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // Appearance, Theme, Album Art Theme, Now Playing Look & Miuix UI Switch
+            // Appearance, Theme, Album Art Theme & Now Playing Look
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -1242,52 +1164,32 @@ fun EchoXSettingsSheet(
                     }
                 }
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = if (albumArtThemeAllowed) 1f else 0.45f },
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Album Art Theme", style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            if (albumArtThemeAllowed) {
-                                "Tint app theme from playing song's album art"
-                            } else {
-                                "Managed by Monet palettes while Miuix UI is active"
-                            },
+                            "Tint app theme from playing song's album art",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Switch(
                         checked = uiState.albumArtTheme,
-                        enabled = albumArtThemeAllowed,
                         onCheckedChange = onAlbumArtThemeChange,
                         modifier = Modifier.testTag("settings_album_art_theme_switch")
                     )
                 }
 
                 Spacer(Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Now Playing Look",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (uiState.miuixUiEnabled) {
-                        Text(
-                            text = "Expressive looks unlocked",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                Text(
+                    text = "Now Playing Look",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 ExpressiveLookSelectorGrid(
                     selectedLook = uiState.nowPlayingLook,
                     onSelect = onNowPlayingLookChange,
@@ -1356,33 +1258,18 @@ fun EchoXSettingsSheet(
                 }
 
                 Spacer(Modifier.height(2.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Navigation Style",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface.copy(
-                            alpha = if (navStyleAllowed) 1f else 0.45f
-                        )
-                    )
-                    if (!navStyleAllowed) {
-                        Text(
-                            text = "Using Miuix Floating Pill",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
+                Text(
+                    text = "Navigation Style",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 ExpressiveConnectedButtonGroup(
                     items = NavigationStyle.entries,
                     selectedItem = uiState.navigationStyle,
                     labelProvider = { it.label },
                     onSelect = onNavigationStyleChange,
-                    enabled = navStyleAllowed,
+                    enabled = true,
                     testTagProvider = { style -> "settings_navigation_style_${style.name.lowercase()}" },
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     selectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1411,7 +1298,7 @@ fun EchoXSettingsSheet(
                 )
 
                 Surface(
-                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(
                         width = 0.5.dp,
@@ -1452,7 +1339,7 @@ fun EchoXSettingsSheet(
 
                 // Quick action: 12-Band Equalizer
                 Surface(
-                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                     onClick = onOpenEqualizer,
                     modifier = Modifier
@@ -1486,48 +1373,6 @@ fun EchoXSettingsSheet(
                     }
                 }
 
-                // Hybrid Miuix UI (HyperOS) toggle
-                Surface(
-                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
-                    color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(
-                        width = if (uiState.miuixUiEnabled) 1.dp else 0.5.dp,
-                        color = if (uiState.miuixUiEnabled) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        }
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .miuixCardChrome(cornerRadius = 16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = "Miuix UI (HyperOS)",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Hybrid HyperOS glass chrome, squircles & Monet palettes with all Expressive player looks",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = uiState.miuixUiEnabled,
-                            onCheckedChange = onMiuixUiEnabledChange,
-                            modifier = Modifier.testTag("settings_miuix_ui_switch")
-                        )
-                    }
-                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1544,7 +1389,7 @@ fun EchoXSettingsSheet(
                     Text("Custom Background", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
                 Text(
-                    text = "Set your own photo behind the app with frosted glass cards. Uses Android Photo Picker with no storage permission.",
+                    text = "Set your own photo behind the app with translucent cards. Uses Android Photo Picker with no storage permission.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1727,7 +1572,7 @@ fun EchoXSettingsSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Glass Card Opacity", style = MaterialTheme.typography.bodyMedium)
+                        Text("Card Opacity", style = MaterialTheme.typography.bodyMedium)
                         Text(
                             text = "${(uiState.customBackgroundCardOpacity.coerceIn(0.15f, 0.95f) * 100f).roundToInt()}%",
                             style = MaterialTheme.typography.labelLarge,
@@ -1915,7 +1760,7 @@ fun EchoXSettingsSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Player Layout & Controls (works across Miuix Hybrid and M3 Expressive themes)
+            // Player Layout & Controls
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -2329,7 +2174,7 @@ fun EchoXSettingsSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Per-player extended customizations (works for Miuix UI Accord & M3 Expressive themes)
+            // Per-player extended customizations
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2338,7 +2183,7 @@ fun EchoXSettingsSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Player & Accord Customizations",
+                            text = "Per-Player Customizations",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -2432,7 +2277,7 @@ fun EchoXSettingsSheet(
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showSecondaryControls = v) } }
                 )
                 SettingsSwitchRow(
-                    label = "Show Accord Volume Slider",
+                    label = "Show Volume Slider",
                     checked = editingSettings.showVolumeSlider,
                     testTag = "settings_np_volume_slider_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(showVolumeSlider = v) } }
@@ -2443,139 +2288,52 @@ fun EchoXSettingsSheet(
                     testTag = "settings_np_art_zoom_switch",
                     onCheckedChange = { v -> updateEditingPlayer { it.copy(playPauseArtZoom = v) } }
                 )
-
-                if (uiState.miuixUiEnabled) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Accord Album Art Size", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "${(editingSettings.albumArtScale.coerceIn(0.55f, 1.50f) * 100f).roundToInt()}%",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = editingSettings.albumArtScale.coerceIn(0.55f, 1.50f),
-                            onValueChange = { raw ->
-                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.55f, 1.50f)
-                                updateEditingPlayer { it.copy(albumArtScale = stepped) }
-                            },
-                            valueRange = 0.55f..1.50f,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_miuix_art_size_slider")
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Album Art Horizontal Alignment", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = formatArtAlignLabel(editingSettings.albumArtHorizontalAlign, "Left", "Right"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Album Art Horizontal Alignment", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = formatArtAlignLabel(editingSettings.albumArtHorizontalAlign, "Left", "Right"),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = editingSettings.albumArtHorizontalAlign.coerceIn(-1f, 1f),
-                            onValueChange = { raw ->
-                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
-                                updateEditingPlayer { it.copy(albumArtHorizontalAlign = stepped) }
-                            },
-                            valueRange = -1f..1f,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_art_h_align_slider")
+                    Slider(
+                        value = editingSettings.albumArtHorizontalAlign.coerceIn(-1f, 1f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                            updateEditingPlayer { it.copy(albumArtHorizontalAlign = stepped) }
+                        },
+                        valueRange = -1f..1f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_art_h_align_slider")
+                    )
+                }
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Album Art Vertical Alignment", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = formatArtAlignLabel(editingSettings.albumArtVerticalAlign, "Top", "Bottom"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Album Art Vertical Alignment", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = formatArtAlignLabel(editingSettings.albumArtVerticalAlign, "Top", "Bottom"),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = editingSettings.albumArtVerticalAlign.coerceIn(-1f, 1f),
-                            onValueChange = { raw ->
-                                val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
-                                updateEditingPlayer { it.copy(albumArtVerticalAlign = stepped) }
-                            },
-                            valueRange = -1f..1f,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_art_v_align_slider")
-                        )
-                    }
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Accord Artwork Corner Radius", style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                text = "${editingSettings.artCornerRadiusDp.roundToInt()} dp",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = editingSettings.artCornerRadiusDp.coerceIn(0f, 48f),
-                            onValueChange = { raw ->
-                                val snapped = ((raw / 2f).roundToInt() * 2f).coerceIn(0f, 48f)
-                                updateEditingPlayer { it.copy(artCornerRadiusDp = snapped) }
-                            },
-                            valueRange = 0f..48f,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_miuix_art_radius_slider")
-                        )
-                    }
-                    SettingsSwitchRow(
-                        label = "Show Album Name",
-                        checked = editingSettings.showAlbumName,
-                        testTag = "settings_miuix_album_name_switch",
-                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showAlbumName = v) } }
-                    )
-                    SettingsSwitchRow(
-                        label = "Artwork Shadow",
-                        checked = editingSettings.showArtShadow,
-                        testTag = "settings_miuix_art_shadow_switch",
-                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showArtShadow = v) } }
-                    )
-                    SettingsSwitchRow(
-                        label = "Show Seek Timestamps",
-                        checked = editingSettings.showSeekTimes,
-                        testTag = "settings_miuix_seek_times_switch",
-                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showSeekTimes = v) } }
-                    )
-                    SettingsSwitchRow(
-                        label = "Show Bottom Action Dock",
-                        checked = editingSettings.showBottomDock,
-                        testTag = "settings_miuix_bottom_dock_switch",
-                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showBottomDock = v) } }
-                    )
-                    SettingsSwitchRow(
-                        label = "Show Ambient Glow",
-                        checked = editingSettings.showAmbientGlow,
-                        testTag = "settings_miuix_ambient_glow_switch",
-                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showAmbientGlow = v) } }
-                    )
-                    SettingsSwitchRow(
-                        label = "Show Lyrics Preview",
-                        checked = editingSettings.showLyricsPreview,
-                        testTag = "settings_miuix_lyrics_preview_switch",
-                        onCheckedChange = { v -> updateEditingPlayer { it.copy(showLyricsPreview = v) } }
+                    Slider(
+                        value = editingSettings.albumArtVerticalAlign.coerceIn(-1f, 1f),
+                        onValueChange = { raw ->
+                            val stepped = ((raw * 20f).roundToInt() / 20f).coerceIn(-1f, 1f)
+                            updateEditingPlayer { it.copy(albumArtVerticalAlign = stepped) }
+                        },
+                        valueRange = -1f..1f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_art_v_align_slider")
                     )
                 }
             }
@@ -2663,7 +2421,7 @@ fun EchoXSettingsSheet(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(if (isMiuix) 16.dp else 18.dp),
+                    shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -3167,7 +2925,6 @@ fun EchoXSettingsSheet(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .miuixCardChrome(cornerRadius = 18.dp)
                         .minimumInteractiveComponentSize()
                         .testTag("settings_credits_info_toggle")
                 ) {
@@ -3252,9 +3009,7 @@ fun EchoXSettingsSheet(
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
@@ -3320,7 +3075,6 @@ fun EchoXSettingsSheet(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("settings_license_card")
                             ) {
@@ -3387,7 +3141,6 @@ fun EchoXSettingsSheet(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("credits_retro_music_card")
                             ) {
@@ -3448,7 +3201,6 @@ fun EchoXSettingsSheet(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("credits_exteragram_card")
                             ) {
@@ -3491,7 +3243,6 @@ fun EchoXSettingsSheet(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("credits_koda_ivor_card")
                             ) {
@@ -3621,7 +3372,6 @@ fun EchoXSettingsSheet(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("credits_shift_card")
                             ) {
@@ -3664,7 +3414,6 @@ fun EchoXSettingsSheet(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
                                     .minimumInteractiveComponentSize()
                                     .testTag("credits_mochy_music_card")
                             ) {
@@ -3702,7 +3451,6 @@ fun EchoXSettingsSheet(
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .miuixCardChrome(cornerRadius = 16.dp)
                                     .testTag("credits_auris_card")
                             ) {
                                 Column(
@@ -3735,7 +3483,7 @@ fun EchoXSettingsSheet(
                                 }
                             }
                             Text(
-                                text = "Built with AndroidX Media3, Jetpack Compose, Material 3, Room, Coil, Miuix, and Haze.",
+                                text = "Built with AndroidX Media3, Jetpack Compose, Material 3, Room, and Coil.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -3810,6 +3558,7 @@ private fun PlaylistNameDialog(
     var name by remember { mutableStateOf(initialValue) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(title) },
         text = {
             OutlinedTextField(

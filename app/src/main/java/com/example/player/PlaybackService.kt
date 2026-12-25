@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
@@ -54,7 +55,9 @@ class PlaybackService : MediaSessionService() {
     private var eqObserverJob: Job? = null
     @Volatile
     private var favoriteSongIds: Set<Long> = emptySet()
-    private var codecRecoveryAttemptedMediaId: String? = null
+    private var codecRecoveryMediaId: String? = null
+    private var codecRecoveryAttempts: Int = 0
+    private var codecRecoveryJob: Job? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -160,8 +163,18 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(
             object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying) {
+                        codecRecoveryMediaId = null
+                        codecRecoveryAttempts = 0
+                    }
+                }
+
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                    codecRecoveryAttemptedMediaId = null
+                    codecRecoveryJob?.cancel()
+                    codecRecoveryJob = null
+                    codecRecoveryMediaId = null
+                    codecRecoveryAttempts = 0
                     refreshQuickSettingsButtons()
                 }
 
@@ -180,11 +193,18 @@ class PlaybackService : MediaSessionService() {
                 override fun onPlayerError(error: PlaybackException) {
                     if (!isRecoverableCodecError(error)) return
                     val currentMediaId = player.currentMediaItem?.mediaId ?: return
-                    if (codecRecoveryAttemptedMediaId == currentMediaId) return
-                    codecRecoveryAttemptedMediaId = currentMediaId
+                    if (codecRecoveryMediaId != currentMediaId) {
+                        codecRecoveryMediaId = currentMediaId
+                        codecRecoveryAttempts = 0
+                    }
+                    if (codecRecoveryAttempts >= MAX_CODEC_RECOVERY_ATTEMPTS) return
+                    codecRecoveryAttempts += 1
+                    val attempt = codecRecoveryAttempts
                     val resumePositionMs = player.currentPosition.coerceAtLeast(0L)
                     val shouldResume = player.playWhenReady
-                    serviceScope.launch {
+                    codecRecoveryJob?.cancel()
+                    codecRecoveryJob = serviceScope.launch {
+                        delay(codecRecoveryBackoffMs(attempt))
                         val activePlayer = exoPlayer ?: return@launch
                         if (activePlayer.currentMediaItem?.mediaId != currentMediaId) return@launch
                         activePlayer.prepare()
@@ -259,6 +279,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        codecRecoveryJob?.cancel()
+        codecRecoveryJob = null
         favoritesObserverJob?.cancel()
         eqObserverJob?.cancel()
         equalizerController.release()
@@ -280,6 +302,13 @@ class PlaybackService : MediaSessionService() {
         internal const val ACTION_TOGGLE_SHUFFLE = "com.bitflow.music.app.action.SESSION_TOGGLE_SHUFFLE"
         internal const val ACTION_CYCLE_REPEAT = "com.bitflow.music.app.action.SESSION_CYCLE_REPEAT"
 
+        internal const val MAX_CODEC_RECOVERY_ATTEMPTS = 2
+
+        internal fun codecRecoveryBackoffMs(attempt: Int): Long = when {
+            attempt <= 1 -> 250L
+            else -> 650L
+        }
+
         internal fun isRecoverableCodecError(error: PlaybackException): Boolean {
             val code = error.errorCode
             if (code == PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED ||
@@ -292,7 +321,8 @@ class PlaybackService : MediaSessionService() {
             while (cause != null) {
                 val msg = cause.message.orEmpty()
                 if (msg.contains("resource manager", ignoreCase = true) ||
-                    msg.contains("codec reclaimed", ignoreCase = true)
+                    msg.contains("codec reclaimed", ignoreCase = true) ||
+                    msg.contains("reclaimed", ignoreCase = true)
                 ) {
                     return true
                 }

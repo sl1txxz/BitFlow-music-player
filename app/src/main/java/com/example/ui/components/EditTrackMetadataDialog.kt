@@ -89,6 +89,7 @@ fun EditTrackMetadataDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = { Text("Edit Track Info") },
         text = {
             Column(

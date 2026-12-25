@@ -121,6 +121,7 @@ fun LyricsCacheManagerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("lyrics_manager_sheet")
     ) {
         Column(

@@ -19,6 +19,7 @@ import com.example.data.smart.SmartPlaylistRuleField
 import com.example.data.smart.SmartPlaylistSortField
 import com.example.ui.theme.NowPlayingLook
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -186,5 +187,50 @@ class LibraryPowerFeaturesTest {
         assertTrue(lrc.contains("[ti:Midnight City]"))
         assertTrue(lrc.contains("[00:12.34]Waiting in a car"))
         assertTrue(lrc.contains("[01:05.05]Waiting for a ride in the dark"))
+    }
+
+    @Test
+    fun `waveform repository prefers software audio decoders and detects transient codec errors`() {
+        val candidates = listOf(
+            WaveformRepository.Companion.CodecCandidate(
+                name = "c2.vendor.mp3.decoder",
+                isEncoder = false,
+                isSoftwareOnly = false,
+                supportedTypes = listOf("audio/mpeg")
+            ),
+            WaveformRepository.Companion.CodecCandidate(
+                name = "c2.android.mp3.encoder",
+                isEncoder = true,
+                isSoftwareOnly = true,
+                supportedTypes = listOf("audio/mpeg")
+            ),
+            WaveformRepository.Companion.CodecCandidate(
+                name = "c2.android.mp3.decoder",
+                isEncoder = false,
+                isSoftwareOnly = true,
+                supportedTypes = listOf("audio/mpeg")
+            )
+        )
+
+        assertEquals(
+            "c2.android.mp3.decoder",
+            WaveformRepository.findPreferredSoftwareDecoderName("audio/mpeg", candidates)
+        )
+        assertEquals(
+            null,
+            WaveformRepository.findPreferredSoftwareDecoderName("audio/flac", candidates)
+        )
+        assertTrue(WaveformRepository.isTransientCodecThrowable(IllegalStateException("codec busy")))
+        assertTrue(WaveformRepository.isTransientCodecThrowable(RuntimeException("Released by resource manager")))
+        assertFalse(WaveformRepository.isTransientCodecThrowable(java.io.FileNotFoundException("missing")))
+    }
+
+    @Test
+    fun `playback service codec recovery backoff increases across retries`() {
+        assertEquals(2, com.example.player.PlaybackService.MAX_CODEC_RECOVERY_ATTEMPTS)
+        val first = com.example.player.PlaybackService.codecRecoveryBackoffMs(1)
+        val second = com.example.player.PlaybackService.codecRecoveryBackoffMs(2)
+        assertTrue(first > 0L)
+        assertTrue(second > first)
     }
 }

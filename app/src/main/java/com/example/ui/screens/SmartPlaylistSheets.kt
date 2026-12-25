@@ -115,6 +115,7 @@ fun SmartPlaylistRuleBuilderSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("smart_playlist_builder_sheet")
     ) {
         Column(
@@ -311,7 +312,11 @@ private fun SmartRuleRow(
                     ) {
                         Text(rule.field.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    DropdownMenu(expanded = fieldExpanded, onDismissRequest = { fieldExpanded = false }) {
+                    DropdownMenu(
+                        expanded = fieldExpanded,
+                        onDismissRequest = { fieldExpanded = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
                         SmartPlaylistRuleField.entries.forEach { field ->
                             DropdownMenuItem(
                                 text = { Text(field.label) },
@@ -336,7 +341,11 @@ private fun SmartRuleRow(
                     ) {
                         Text(rule.operator.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    DropdownMenu(expanded = opExpanded, onDismissRequest = { opExpanded = false }) {
+                    DropdownMenu(
+                        expanded = opExpanded,
+                        onDismissRequest = { opExpanded = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
                         validOps.forEach { op ->
                             DropdownMenuItem(
                                 text = { Text(op.label) },
@@ -393,6 +402,7 @@ fun SmartPlaylistDetailSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("smart_playlist_detail_sheet")
     ) {
         Column(

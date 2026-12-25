@@ -109,12 +109,10 @@ import com.example.data.local.SongEntity
 import com.example.data.model.SortOrder
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.LocalEchoXExtendedColors
-import com.example.ui.theme.LocalIsMiuixUi
 import com.example.ui.theme.MissingArtContainerDark
 import com.example.ui.theme.MissingArtContainerLight
 import com.example.ui.theme.MissingArtIconGray
 import com.example.ui.theme.rememberReducedMotion
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -345,7 +343,7 @@ fun SortOrderDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .widthIn(min = 236.dp, max = 268.dp)
             .testTag("sort_order_dropdown")
@@ -413,12 +411,11 @@ fun <T> ExpressiveConnectedButtonGroup(
     unselectedContentColor: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val reducedMotion = rememberReducedMotion()
-    val isMiuix = LocalIsMiuixUi.current
     Row(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = if (enabled) 1f else 0.42f },
-        horizontalArrangement = Arrangement.spacedBy(if (isMiuix) 6.dp else 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         items.forEachIndexed { index, item ->
@@ -426,9 +423,8 @@ fun <T> ExpressiveConnectedButtonGroup(
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
 
-            val outerRadius = if (isMiuix) 12.dp else 24.dp
+            val outerRadius = 24.dp
             val innerRestingRadius = when {
-                isMiuix -> 12.dp
                 selected -> 24.dp
                 pressed -> 16.dp
                 else -> 8.dp
@@ -475,8 +471,8 @@ fun <T> ExpressiveConnectedButtonGroup(
                 shape = shape,
                 color = containerColor,
                 modifier = Modifier
-                    .weight(if (selected && !isMiuix) 1.08f else 1f)
-                    .height(if (isMiuix) 42.dp else 48.dp)
+                    .weight(if (selected) 1.08f else 1f)
+                    .height(48.dp)
                     .minimumInteractiveComponentSize()
                     .graphicsLayer {
                         scaleX = pressScale
@@ -689,7 +685,7 @@ fun SongSelectionBar(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(20.dp),
                     containerColor = menuColor,
                     modifier = Modifier
                         .widthIn(min = 204.dp)
@@ -796,9 +792,9 @@ fun SongListItem(
     val effectiveSelected = isSelected || (selectionState?.isSelected(song.id) == true)
 
     val customBg = LocalCustomBackgroundConfig.current
-    val isMiuix = LocalIsMiuixUi.current
+
     val cardBg = when {
-        effectiveSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (customBg.isActive) 0.78f else 0.72f)
+        effectiveSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
         isPlayingCurrent -> if (customBg.isActive) {
             MaterialTheme.colorScheme.secondaryContainer.copy(alpha = (customBg.cardOpacity + 0.16f).coerceIn(0.32f, 0.95f))
         } else {
@@ -815,14 +811,9 @@ fun SongListItem(
             width = 0.75.dp,
             color = Color.White.copy(alpha = if (isPlayingCurrent) 0.28f else 0.14f)
         )
-        isMiuix -> BorderStroke(
-            width = 0.5.dp,
-            color = MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)
-        )
         else -> null
     }
     val cardShape = when {
-        isMiuix -> RoundedCornerShape(14.dp)
         pressed -> SongCardPressedShape
         isPlayingCurrent || effectiveSelected -> SongCardActiveShape
         else -> SongCardDefaultShape
@@ -994,6 +985,7 @@ fun SongListItem(
                 DropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
+                    shape = RoundedCornerShape(20.dp),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     DropdownMenuItem(
@@ -1075,7 +1067,6 @@ fun SongListItem(
             }
         }
     }
-
     if (showDetailsDialog) {
         SongDetailsDialog(song = song, onDismiss = { showDetailsDialog = false })
     }
@@ -1085,6 +1076,7 @@ fun SongListItem(
 fun SongDetailsDialog(song: SongEntity, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(song.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1160,6 +1152,7 @@ fun AddToPlaylistDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text("Add to playlist") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

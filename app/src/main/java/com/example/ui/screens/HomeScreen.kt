@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -114,10 +115,7 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansRoundedWideFontFamily
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.LocalEchoXExtendedColors
-import com.example.ui.theme.LocalIsMiuixUi
-import com.example.ui.theme.MiSansFontFamily
 import com.example.ui.theme.rememberReducedMotion
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
@@ -231,7 +229,6 @@ fun HomeScreen(
                 state = homeListState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .miuixScrollEndHaptic()
                     .testTag("home_screen"),
                 contentPadding = PaddingValues(
                     start = 14.dp,
@@ -515,7 +512,6 @@ fun HomeScreen(
                     }
                     HomeSectionId.ACTION_BAR -> {
                         item(key = "home_search_bar") {
-                            val isMiuix = LocalIsMiuixUi.current
                             HomeEntranceReveal(
                                 entered = entranceReady,
                                 reducedMotion = reducedMotion,
@@ -524,9 +520,8 @@ fun HomeScreen(
                                 slideDp = 12.dp
                             ) {
                                 Surface(
-                                    shape = RoundedCornerShape(if (isMiuix) 14.dp else 24.dp),
-                                    color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.6f)) else null,
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(50.dp)
@@ -581,17 +576,8 @@ fun HomeScreen(
                         }
 
                         item(key = "home_sync_add_row") {
-                            val isMiuix = LocalIsMiuixUi.current
-                            val syncBtnShape = if (isMiuix) {
-                                RoundedCornerShape(14.dp)
-                            } else {
-                                RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 10.dp, bottomEnd = 10.dp)
-                            }
-                            val addBtnShape = if (isMiuix) {
-                                RoundedCornerShape(14.dp)
-                            } else {
-                                RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 24.dp, bottomEnd = 24.dp)
-                            }
+                            val syncBtnShape = RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = 10.dp, bottomEnd = 10.dp)
+                            val addBtnShape = RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp, topEnd = 24.dp, bottomEnd = 24.dp)
                             HomeEntranceReveal(
                                 entered = entranceReady,
                                 reducedMotion = reducedMotion,
@@ -606,7 +592,6 @@ fun HomeScreen(
                                     Surface(
                                         shape = syncBtnShape,
                                         color = extendedColors.syncActionBg,
-                                        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.45f)) else null,
                                         modifier = Modifier
                                             .weight(1f)
                                             .minimumInteractiveComponentSize()
@@ -646,7 +631,6 @@ fun HomeScreen(
                                         Surface(
                                             shape = addBtnShape,
                                             color = extendedColors.addActionBg,
-                                            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.45f)) else null,
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .minimumInteractiveComponentSize()
@@ -679,6 +663,7 @@ fun HomeScreen(
                                         DropdownMenu(
                                             expanded = addMenuExpanded,
                                             onDismissRequest = { addMenuExpanded = false },
+                                            shape = RoundedCornerShape(20.dp),
                                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                         ) {
                                             DropdownMenuItem(
@@ -931,7 +916,7 @@ fun HomeScreen(
                             if (visibleTracks.isEmpty()) {
                                 item(key = "home_no_matches") {
                                     Surface(
-                                        shape = RoundedCornerShape(18.dp),
+                                        shape = RoundedCornerShape(20.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -944,23 +929,27 @@ fun HomeScreen(
                                     }
                                 }
                             } else {
-                                items(
-                                    items = visibleTracks,
-                                    key = { "home_song_${it.id}" },
-                                    contentType = { "home_song" }
-                                ) { song ->
-                                    val isCurrent = playbackState.currentSong?.id == song.id
-                                    SongListItem(
-                                        song = song,
-                                        isPlayingCurrent = isCurrent,
-                                        isActivelyPlaying = isCurrent && playbackState.isPlaying,
-                                        onClick = { onSongClick(song, visibleTracks) },
-                                        onPlayNext = { onPlayNext(song) },
-                                        onAddToQueue = { onAddToQueue(song) },
-                                        onToggleFavorite = { onToggleFavorite(song) },
-                                        onAddToPlaylist = { onAddToPlaylist(song) },
-                                        onEditTrackInfo = onEditTrackInfo
-                                    )
+                                item(key = "home_songs_group") {
+                                    val previewSongs = if (visibleTracks.size > 30 && uiState.searchQuery.isBlank()) visibleTracks.take(30) else visibleTracks
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        previewSongs.forEach { song ->
+                                            val isCurrent = playbackState.currentSong?.id == song.id
+                                            SongListItem(
+                                                song = song,
+                                                isPlayingCurrent = isCurrent,
+                                                isActivelyPlaying = isCurrent && playbackState.isPlaying,
+                                                onClick = { onSongClick(song, visibleTracks) },
+                                                onPlayNext = { onPlayNext(song) },
+                                                onAddToQueue = { onAddToQueue(song) },
+                                                onToggleFavorite = { onToggleFavorite(song) },
+                                                onAddToPlaylist = { onAddToPlaylist(song) },
+                                                onEditTrackInfo = onEditTrackInfo
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -990,11 +979,11 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                items(
+                itemsIndexed(
                     items = visibleTracks,
-                    key = { "home_song_${it.id}" },
-                    contentType = { "home_song" }
-                ) { song ->
+                    key = { _, song -> "home_song_${song.id}" },
+                    contentType = { _, _ -> "home_song" }
+                ) { _, song ->
                     val isCurrent = playbackState.currentSong?.id == song.id
                     SongListItem(
                         song = song,
@@ -1082,11 +1071,9 @@ private fun HomeQuotesBanner(
         }
     }
 
-    val isMiuix = LocalIsMiuixUi.current
     Surface(
-        shape = RoundedCornerShape(if (isMiuix) 14.dp else 22.dp),
-        color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
             .fillMaxWidth()
             .testTag("home_quotes_banner")
@@ -1109,7 +1096,7 @@ private fun HomeQuotesBanner(
             ) { idx ->
                 Text(
                     text = "“${HOME_CATCHY_QUOTES[idx]}”",
-                    fontFamily = if (LocalIsMiuixUi.current) MiSansFontFamily else GoogleSansRoundedWideFontFamily,
+                    fontFamily = GoogleSansRoundedWideFontFamily,
                     fontWeight = FontWeight.Medium,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -1135,15 +1122,10 @@ private fun ExpressiveStatCard(
     modifier: Modifier = Modifier,
     reducedMotion: Boolean = false
 ) {
-    val isMiuix = LocalIsMiuixUi.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val corner by animateDpAsState(
-        targetValue = when {
-            isMiuix -> 16.dp
-            pressed -> 28.dp
-            else -> 22.dp
-        },
+        targetValue = if (pressed) 28.dp else 22.dp,
         animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "statCardCorner"
     )
@@ -1162,7 +1144,7 @@ private fun ExpressiveStatCard(
     Surface(
         shape = shape,
         color = containerColor,
-        border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
+        border = null,
         modifier = modifier
             .height(80.dp)
             .graphicsLayer {

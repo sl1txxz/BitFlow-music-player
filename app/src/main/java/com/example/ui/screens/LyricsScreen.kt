@@ -1195,6 +1195,7 @@ fun LyricsScreen(
         }
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = { Text("Edit or paste lyrics") },
             text = {
                 OutlinedTextField(

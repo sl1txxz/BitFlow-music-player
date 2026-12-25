@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -129,8 +130,6 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansFlexFontFamily
 import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
 import com.example.ui.theme.LocalEchoXExtendedColors
-import com.example.ui.theme.LocalIsMiuixUi
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -259,23 +258,26 @@ fun LazyListScope.retroDefaultHomeItems(
                 }
             }
         } else {
-            items(
-                items = uiState.songs,
-                key = { "home_song_${it.id}" },
-                contentType = { "home_song" }
-            ) { song ->
-                val isCurrent = playbackState.currentSong?.id == song.id
-                SongListItem(
-                    song = song,
-                    isPlayingCurrent = isCurrent,
-                    isActivelyPlaying = isCurrent && playbackState.isPlaying,
-                    onClick = { onSongClick(song, uiState.songs) },
-                    onPlayNext = { onPlayNext(song) },
-                    onAddToQueue = { onAddToQueue(song) },
-                    onToggleFavorite = { onToggleFavorite(song) },
-                    onAddToPlaylist = { onAddToPlaylist(song) },
-                    onEditTrackInfo = onEditTrackInfo
-                )
+            item(key = "retro_home_search_group") {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    uiState.songs.forEach { song ->
+                        val isCurrent = playbackState.currentSong?.id == song.id
+                        SongListItem(
+                            song = song,
+                            isPlayingCurrent = isCurrent,
+                            isActivelyPlaying = isCurrent && playbackState.isPlaying,
+                            onClick = { onSongClick(song, uiState.songs) },
+                            onPlayNext = { onPlayNext(song) },
+                            onAddToQueue = { onAddToQueue(song) },
+                            onToggleFavorite = { onToggleFavorite(song) },
+                            onAddToPlaylist = { onAddToPlaylist(song) },
+                            onEditTrackInfo = onEditTrackInfo
+                        )
+                    }
+                }
             }
         }
     } else {
@@ -402,23 +404,26 @@ fun LazyListScope.retroDefaultHomeItems(
                                 modifier = Modifier.padding(top = 6.dp)
                             )
                         }
-                        items(
-                            items = allTracksPreview,
-                            key = { "retro_home_song_${it.id}" },
-                            contentType = { "home_song" }
-                        ) { song ->
-                            val isCurrent = playbackState.currentSong?.id == song.id
-                            SongListItem(
-                                song = song,
-                                isPlayingCurrent = isCurrent,
-                                isActivelyPlaying = isCurrent && playbackState.isPlaying,
-                                onClick = { onSongClick(song, allTracksPreview) },
-                                onPlayNext = { onPlayNext(song) },
-                                onAddToQueue = { onAddToQueue(song) },
-                                onToggleFavorite = { onToggleFavorite(song) },
-                                onAddToPlaylist = { onAddToPlaylist(song) },
-                                onEditTrackInfo = onEditTrackInfo
-                            )
+                        item(key = "retro_home_all_songs_group") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                allTracksPreview.forEach { song ->
+                                    val isCurrent = playbackState.currentSong?.id == song.id
+                                    SongListItem(
+                                        song = song,
+                                        isPlayingCurrent = isCurrent,
+                                        isActivelyPlaying = isCurrent && playbackState.isPlaying,
+                                        onClick = { onSongClick(song, allTracksPreview) },
+                                        onPlayNext = { onPlayNext(song) },
+                                        onAddToQueue = { onAddToQueue(song) },
+                                        onToggleFavorite = { onToggleFavorite(song) },
+                                        onAddToPlaylist = { onAddToPlaylist(song) },
+                                        onEditTrackInfo = onEditTrackInfo
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -737,7 +742,6 @@ private fun ExpressiveHomeActionsBar(
     val customBgConfig = LocalCustomBackgroundConfig.current
     val customBgActive = customBgConfig.isActive
     val cardAlpha = if (customBgActive) customBgConfig.cardOpacity.coerceIn(0.48f, 0.94f) else 1f
-    val isMiuix = LocalIsMiuixUi.current
     var addMenuExpanded by remember { mutableStateOf(false) }
 
     val searchContainerColor by animateColorAsState(
@@ -760,17 +764,17 @@ private fun ExpressiveHomeActionsBar(
     )
 
     val startShape = RoundedCornerShape(
-        topStart = if (isMiuix) 14.dp else 24.dp,
-        bottomStart = if (isMiuix) 14.dp else 24.dp,
+        topStart = 24.dp,
+        bottomStart = 24.dp,
         topEnd = 10.dp,
         bottomEnd = 10.dp
     )
-    val middleShape = RoundedCornerShape(if (isMiuix) 12.dp else 10.dp)
+    val middleShape = RoundedCornerShape(10.dp)
     val endShape = RoundedCornerShape(
         topStart = 10.dp,
         bottomStart = 10.dp,
-        topEnd = if (isMiuix) 14.dp else 24.dp,
-        bottomEnd = if (isMiuix) 14.dp else 24.dp
+        topEnd = 24.dp,
+        bottomEnd = 24.dp
     )
 
     Row(
@@ -899,6 +903,7 @@ private fun ExpressiveHomeActionsBar(
             DropdownMenu(
                 expanded = addMenuExpanded,
                 onDismissRequest = { addMenuExpanded = false },
+                shape = RoundedCornerShape(20.dp),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 DropdownMenuItem(
@@ -937,10 +942,9 @@ private fun RetroHomeSearchBar(
     query: String,
     onQueryChange: (String) -> Unit
 ) {
-    val isMiuix = LocalIsMiuixUi.current
     Surface(
-        shape = RoundedCornerShape(if (isMiuix) 14.dp else 24.dp),
-        color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -1068,15 +1072,10 @@ private fun QuickActionPillButton(
 ) {
     val customBgConfig = LocalCustomBackgroundConfig.current
     val customBgActive = customBgConfig.isActive
-    val isMiuix = LocalIsMiuixUi.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val corner by animateDpAsState(
-        targetValue = when {
-            isMiuix -> 16.dp
-            pressed -> 16.dp
-            else -> 24.dp
-        },
+        targetValue = if (pressed) 16.dp else 24.dp,
         animationSpec = ExpressiveMotion.tactileSpring(reducedMotion),
         label = "quickPillCorner"
     )
@@ -1086,11 +1085,7 @@ private fun QuickActionPillButton(
         label = "quickPillScale"
     )
     val shape = RoundedCornerShape(corner)
-    val containerColor = if (isMiuix) {
-        MiuixTheme.colorScheme.surfaceContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }.let { base ->
+    val containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.let { base ->
         if (customBgActive) base.copy(alpha = customBgConfig.cardOpacity.coerceIn(0.45f, 0.92f)) else base
     }
 
@@ -1867,6 +1862,7 @@ fun HomeProfileEditDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Text(
                 text = "Customize Home Profile",

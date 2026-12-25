@@ -38,6 +38,7 @@ fun BackgroundUsagePromptDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         icon = {
             Surface(
                 color = MaterialTheme.colorScheme.primaryContainer,

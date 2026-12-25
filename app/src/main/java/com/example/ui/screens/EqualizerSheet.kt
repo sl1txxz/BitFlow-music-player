@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.example.player.EqualizerSpec
 import java.util.Locale
 
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EqualizerSheet(

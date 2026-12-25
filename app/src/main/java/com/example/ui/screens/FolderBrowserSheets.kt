@@ -95,6 +95,7 @@ fun FolderBrowserSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("folder_browser_sheet")
     ) {
         Column(
@@ -324,6 +325,7 @@ fun HiddenFoldersSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.testTag("hidden_folders_sheet")
     ) {
         Column(

@@ -250,6 +250,7 @@ fun CopyPlayerSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
             Text(
                 text = "Copy ${sourceLook.label} settings to…",

@@ -293,7 +293,7 @@ fun MiniPlayerBar(
         }
 
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(22.dp),
             color = miniBarColor,
             shadowElevation = 8.dp,
             modifier = Modifier
@@ -302,7 +302,7 @@ fun MiniPlayerBar(
                     translationX = miniSwipeState.offsetX.value * 0.72f
                 }
                 .then(containerSharedModifier)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .horizontalSwipeToSkip(
                     state = miniSwipeState,
                     reducedMotion = reducedMotion,
@@ -1056,7 +1056,6 @@ fun NowPlayingOverlay(
     val isExpressiveLook = liveDraft.nowPlayingLook == NowPlayingLook.EXPRESSIVE
     val isExpressivePlusLook = liveDraft.nowPlayingLook == NowPlayingLook.EXPRESSIVE_PLUS
     val isCardStyleLook = liveDraft.nowPlayingLook == NowPlayingLook.CARD_STYLE
-    val isAccordLook = liveDraft.nowPlayingLook == NowPlayingLook.ACCORD
     val isExteraLook = liveDraft.nowPlayingLook == NowPlayingLook.EXTERA
     val isEditorialLook = liveDraft.nowPlayingLook == NowPlayingLook.EDITORIAL
     val isPosterLook = liveDraft.nowPlayingLook == NowPlayingLook.POSTER
@@ -1117,7 +1116,7 @@ fun NowPlayingOverlay(
                         Color(0xFF141417).copy(alpha = 0.72f)
                     )
                 )
-                NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(
+                NowPlayingLook.DEFAULT -> Brush.verticalGradient(
                     colors = listOf(
                         animatedBaseBg.copy(alpha = 0.52f),
                         deeperTint.copy(alpha = 0.60f),
@@ -1142,7 +1141,7 @@ fun NowPlayingOverlay(
                 NowPlayingLook.POSTER, NowPlayingLook.SHIFT -> Brush.verticalGradient(
                     colors = listOf(Color(0xFF18161C), Color(0xFF121216))
                 )
-                NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
+                NowPlayingLook.DEFAULT -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
             }
         }
     }
@@ -1151,7 +1150,7 @@ fun NowPlayingOverlay(
         NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.46f)
         NowPlayingLook.CARD_STYLE -> rawCardStylePalette.cardSurface
         NowPlayingLook.EXTERA, NowPlayingLook.EDITORIAL, NowPlayingLook.POSTER, NowPlayingLook.SHIFT -> Color.Transparent
-        NowPlayingLook.DEFAULT, NowPlayingLook.ACCORD -> NowPlayingControlSurface
+        NowPlayingLook.DEFAULT -> NowPlayingControlSurface
     }
     val menuAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) lerp(rawCardStylePalette.playCard, Color.Black, 0.52f) else rawCardStylePalette.onActiveChipCard
@@ -1224,63 +1223,6 @@ fun NowPlayingOverlay(
         onTogglePeek = { peekFullScreen = !peekFullScreen },
         onApply = applyCustomizeEditor
     ) {
-    if (isAccordLook) {
-        MiuixAccordNowPlayingOverlay(
-            playbackState = playbackState,
-            favoriteSong = favoriteSong,
-            lyricsState = lyricsState,
-            isExpanded = isExpanded,
-            sharedTransitionScope = sharedTransitionScope,
-            animatedVisibilityScope = animatedVisibilityScope,
-            onCollapse = onCollapse,
-            onPrepareLyrics = onPrepareLyrics,
-            onSelectLyricsSource = onSelectLyricsSource,
-            onFetchLyrics = onFetchLyrics,
-            onSaveCustomLyrics = onSaveCustomLyrics,
-            onClearLyrics = onClearLyrics,
-            onTogglePlayPause = onTogglePlayPause,
-            onSkipNext = onSkipNext,
-            onSkipPrevious = onSkipPrevious,
-            onSeekTo = onSeekTo,
-            onToggleShuffle = onToggleShuffle,
-            onCycleRepeat = onCycleRepeat,
-            onToggleFavorite = onToggleFavorite,
-            onSpeedChange = onSpeedChange,
-            onPitchChange = onPitchChange,
-            onResetAudioParams = onResetAudioParams,
-            onSelectQueueIndex = onSelectQueueIndex,
-            onEditTrackMetadata = onEditTrackMetadata,
-            showPlayerLookSwitcher = true,
-            onNowPlayingLookChange = { look ->
-                if (showCustomizeSheet) {
-                    selectEditorLook(look, true)
-                } else {
-                    onNowPlayingLookChange(look)
-                }
-            },
-            onOpenCustomize = openCustomizeEditor,
-            backdropStyle = liveDraft.backdropStyle,
-            showAmbientGlow = liveDraft.showAmbientGlow,
-            artCornerRadiusDp = liveDraft.artCornerRadiusDp,
-            albumArtScale = liveArtScale,
-            onAlbumArtScaleChange = handleArtScaleCommit,
-            albumArtHorizontalAlign = liveDraft.albumArtHorizontalAlign,
-            albumArtVerticalAlign = liveDraft.albumArtVerticalAlign,
-            showArtShadow = liveDraft.showArtShadow,
-            titleScale = liveDraft.titleScale,
-            showArtistName = liveDraft.showArtistName,
-            showAlbumName = liveDraft.showAlbumName,
-            showFavoriteButton = liveDraft.showFavoriteButton,
-            showSeekTimes = liveDraft.showSeekTimes,
-            showRemainingTime = liveDraft.showRemainingTime,
-            showVolumeSlider = liveDraft.showVolumeSlider,
-            showBottomDock = liveDraft.showBottomDock,
-            lyricsTextScale = liveDraft.lyricsTextScale,
-            playPauseArtZoom = liveDraft.playPauseArtZoom,
-            showLyricsPreview = liveDraft.showLyricsPreview,
-            lyricsAlignment = liveDraft.lyricsAlignment
-        )
-    } else {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2860,7 +2802,6 @@ fun NowPlayingOverlay(
             }
         }
     }
-    }
     } // end LiveEditPreviewStage
 
     // Live Edit anchored split-screen customization dock (non-scrimmed so player stays sharp above)
@@ -3755,7 +3696,7 @@ fun NowPlayingOverlay(
                         onCheckedChange = { checked -> updateDraft { it.copy(showSecondaryControls = checked) } }
                     )
                     CustomizeSwitchRow(
-                        label = "Show Accord Volume Slider",
+                        label = "Show Volume Slider",
                         checked = liveDraft.showVolumeSlider,
                         accentColor = menuAccentColor,
                         onAccentColor = menuOnAccentColor,
@@ -3777,7 +3718,7 @@ fun NowPlayingOverlay(
         }
     }
 
-    // Intercept Back press while live-editing so Accord's BackHandler doesn't collapse Now Playing first
+    // Intercept Back press while live-editing so the player's BackHandler doesn't collapse Now Playing first
     BackHandler(enabled = showCustomizeSheet) {
         if (peekFullScreen) {
             peekFullScreen = false
@@ -3827,7 +3768,7 @@ fun NowPlayingOverlay(
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
             sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -5509,4 +5450,12 @@ internal fun formatArtAlignLabel(value: Float, negLabel: String, posLabel: Strin
         else -> "$posLabel $pct%"
     }
 }
+
+internal fun formatRemainingDuration(positionMs: Long, durationMs: Long): String {
+    val safeDuration = durationMs.coerceAtLeast(0L)
+    val safePosition = positionMs.coerceIn(0L, safeDuration)
+    val remaining = (safeDuration - safePosition).coerceAtLeast(0L)
+    return if (remaining == 0L) "-0:00" else "-${formatDuration(remaining)}"
+}
+
 

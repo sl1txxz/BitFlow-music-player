@@ -466,7 +466,6 @@ enum class NowPlayingLook(val label: String) {
     EXPRESSIVE("Expressive"),
     EXPRESSIVE_PLUS("Expressive+"),
     CARD_STYLE("Card Style"),
-    ACCORD("Accord"),
     EXTERA("Extera"),
     EDITORIAL("Editorial"),
     POSTER("Poster"),
@@ -496,11 +495,6 @@ enum class NowPlayingAccentMode(val label: String) {
     OCEAN_TEAL("Ocean Teal")
 }
 
-enum class MiuixBarStyle(val label: String) {
-    GLASS("Glass"),
-    SOLID("Solid")
-}
-
 @Composable
 fun SonoraTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
@@ -512,6 +506,8 @@ fun SonoraTheme(
     animationIntensity: AnimationIntensity = AnimationIntensity.BALANCED,
     hapticsEnabled: Boolean = true,
     hapticStrength: HapticStrength = HapticStrength.MEDIUM,
+    springPhysicsEnabled: Boolean = true,
+    customFontPath: String? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -583,6 +579,13 @@ fun SonoraTheme(
     )
     ExpressiveMotion.currentIntensity = animationIntensity
 
+    val customFontFamily = remember(customFontPath) {
+        CustomFontManager.resolveFontFamily(customFontPath)
+    }
+    val appTypography = remember(customFontFamily) {
+        buildAppTypography(customFontFamily)
+    }
+
     CompositionLocalProvider(
         LocalEchoXExtendedColors provides extendedColors,
         LocalReducedMotion provides reducedMotion,
@@ -591,7 +594,7 @@ fun SonoraTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = SonoraTypography,
+            typography = appTypography,
             shapes = SonoraShapes,
             content = content
         )

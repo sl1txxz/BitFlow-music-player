@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -55,8 +58,6 @@ import androidx.compose.foundation.BorderStroke
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ContextualSelectionTopBarHost
 import com.example.ui.components.SongListItem
-import com.example.ui.theme.LocalIsMiuixUi
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class SearchScope(val label: String) {
     ALL("All"),
@@ -107,16 +108,14 @@ fun SearchScreen(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .miuixTopBarChrome()
                     .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
             )
         }
 
-        val isMiuix = LocalIsMiuixUi.current
+        val searchShape = RoundedCornerShape(24.dp)
         Surface(
-            shape = RoundedCornerShape(if (isMiuix) 14.dp else 24.dp),
-            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.6f)) else null,
+            shape = searchShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp)
@@ -189,8 +188,7 @@ fun SearchScreen(
         LazyColumn(
             state = searchListState,
             modifier = Modifier
-                .fillMaxSize()
-                .miuixScrollEndHaptic(),
+                .fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -221,14 +219,14 @@ fun SearchScreen(
                             text = "Quick Picks",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(vertical = 4.dp)
+                            modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)
                         )
                     }
-                    items(
+                    itemsIndexed(
                         items = quickPicks,
-                        key = { "qp_${it.id}" },
-                        contentType = { "song" }
-                    ) { song ->
+                        key = { _, song -> "qp_${song.id}" },
+                        contentType = { _, _ -> "song" }
+                    ) { _, song ->
                         val isCurrent = playbackState.currentSong?.id == song.id
                         SongListItem(
                             song = song,
@@ -254,19 +252,19 @@ fun SearchScreen(
                             text = "Artists (${matchingArtists.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
                         )
                     }
-                    items(
+                    itemsIndexed(
                         items = matchingArtists,
-                        key = { "art_${it.artistName}" },
-                        contentType = { "artist" }
-                    ) { artist ->
-                        val cardShape = RoundedCornerShape(if (isMiuix) 14.dp else 16.dp)
+                        key = { _, artist -> "art_${artist.artistName}" },
+                        contentType = { _, _ -> "artist" }
+                    ) { _, artist ->
+                        val cardShape = RoundedCornerShape(16.dp)
                         Surface(
                             shape = cardShape,
-                            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(cardShape)
@@ -299,19 +297,19 @@ fun SearchScreen(
                             text = "Albums (${matchingAlbums.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
                         )
                     }
-                    items(
+                    itemsIndexed(
                         items = matchingAlbums,
-                        key = { "alb_${it.albumKey}" },
-                        contentType = { "album" }
-                    ) { album ->
-                        val cardShape = RoundedCornerShape(if (isMiuix) 14.dp else 16.dp)
+                        key = { _, album -> "alb_${album.albumKey}" },
+                        contentType = { _, _ -> "album" }
+                    ) { _, album ->
+                        val cardShape = RoundedCornerShape(16.dp)
                         Surface(
                             shape = cardShape,
-                            color = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = if (isMiuix) BorderStroke(0.5.dp, MiuixTheme.colorScheme.dividerLine.copy(alpha = 0.55f)) else null,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(cardShape)
@@ -353,14 +351,14 @@ fun SearchScreen(
                             text = "Songs (${uiState.songs.size})",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 4.dp)
+                            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
                         )
                     }
-                    items(
+                    itemsIndexed(
                         items = uiState.songs,
-                        key = { "s_${it.id}" },
-                        contentType = { "song" }
-                    ) { song ->
+                        key = { _, song -> "s_${song.id}" },
+                        contentType = { _, _ -> "song" }
+                    ) { _, song ->
                         val isCurrent = playbackState.currentSong?.id == song.id
                         SongListItem(
                             song = song,

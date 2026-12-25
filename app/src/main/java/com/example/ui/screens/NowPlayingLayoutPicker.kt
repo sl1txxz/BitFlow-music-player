@@ -114,7 +114,6 @@ internal fun lookSubtitle(look: NowPlayingLook): String = when (look) {
     NowPlayingLook.EXPRESSIVE -> "Rich palette wash with Playfair Display typography"
     NowPlayingLook.EXPRESSIVE_PLUS -> "Edge-to-edge full-bleed cover fading to pure black"
     NowPlayingLook.CARD_STYLE -> "Modular rounded cards with theme toggle & quick dock"
-    NowPlayingLook.ACCORD -> "Adaptive Miuix look with sliding Lyrics & Queue tabs"
     NowPlayingLook.EXTERA -> "Wavy scrub bar, rhythm glow & squircle transport controls"
     NowPlayingLook.EDITORIAL -> "Two-tone magazine layout with asymmetric word-pill"
     NowPlayingLook.POSTER -> "Curved bottom rim cover, arc scrubber & right pill rail"
@@ -501,7 +500,6 @@ internal fun LayoutMiniPreview(
         NowPlayingLook.EDITORIAL -> MiniEditorialPreview(songTitle, songArtist, artUri, seed, deep)
         NowPlayingLook.EXTERA -> MiniExteraPreview(songTitle, songArtist, artUri, seed, deep)
         NowPlayingLook.CARD_STYLE -> MiniCardStylePreview(songTitle, songArtist, artUri, seed, deep)
-        NowPlayingLook.ACCORD -> MiniAccordPreview(songTitle, songArtist, artUri, seed, deep)
         NowPlayingLook.EXPRESSIVE_PLUS -> MiniExpressivePlusPreview(songTitle, songArtist, artUri, seed)
         NowPlayingLook.EXPRESSIVE -> MiniDefaultPreview(songTitle, songArtist, artUri, softTint, deep, expressive = true)
         NowPlayingLook.DEFAULT -> MiniDefaultPreview(songTitle, songArtist, artUri, lerp(Color(0xFF231828), seed, 0.3f), Color(0xFF140D19), expressive = false)
@@ -669,49 +667,6 @@ private fun MiniCardStylePreview(
             Surface(shape = RoundedCornerShape(12.dp), color = cardBg, modifier = Modifier.weight(1f).height(34.dp)) {
                 Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
             }
-        }
-    }
-}
-
-@Composable
-private fun MiniAccordPreview(
-    title: String,
-    artist: String,
-    artUri: String?,
-    seed: Color,
-    deep: Color
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(lerp(deep, seed, 0.3f), Color(0xFF101116))))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
-        ) {
-            listOf("Playing", "Lyrics", "Queue").forEachIndexed { idx, label ->
-                Surface(shape = CircleShape, color = if (idx == 0) Color.White.copy(0.24f) else Color.White.copy(0.08f)) {
-                    Text(label, color = Color.White, fontSize = 7.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp))
-                }
-            }
-        }
-        AlbumArtwork(artUri = artUri, contentDescription = null, shape = RoundedCornerShape(16.dp), iconSize = 32.dp, decodeSizePx = 280, modifier = Modifier.fillMaxWidth().aspectRatio(1f))
-        Column {
-            Text(title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(artist, color = Color.White.copy(0.7f), fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(0.24f))) {
-            Box(Modifier.fillMaxWidth(0.45f).fillMaxHeight().clip(CircleShape).background(Color.White))
-        }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Color.White.copy(0.92f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Pause, null, tint = Color.Black, modifier = Modifier.size(16.dp))
-            }
-            Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
     }
 }

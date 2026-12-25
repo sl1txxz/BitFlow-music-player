@@ -3,6 +3,8 @@ package com.example.data.audio
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
@@ -13,6 +15,10 @@ import com.example.data.local.SongEntity
 import com.example.data.local.WaveformEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
@@ -31,9 +37,16 @@ class WaveformRepository(
     private val dao: MusicDao
 ) {
     private val memoryCache = ConcurrentHashMap<String, List<Float>>()
+    private val decodeMutex = Mutex()
 
-    suspend fun getOrComputeWaveform(song: SongEntity): List<Float> = withContext(Dispatchers.IO) {
-        val cacheKey = "${song.id}_${song.dateModifiedSec}_${song.sizeBytes}"
+    private sealed interface ExtractionOutcome {
+        data class Success(val peaks: List<Float>) : ExtractionOutcome
+        data object TransientCodecError : ExtractionOutcome
+        data object PermanentFailure : ExtractionOutcome
+    }
+
+    suspend fun getCachedWaveform(song: SongEntity): List<Float>? = withContext(Dispatchers.IO) {
+        val cacheKey = cacheKeyFor(song)
         memoryCache[cacheKey]?.let { return@withContext it }
 
         val cached = runCatching { dao.getWaveform(song.id) }.getOrNull()
@@ -47,35 +60,61 @@ class WaveformRepository(
                 return@withContext decoded
             }
         }
+        null
+    }
 
-        val extracted = try {
-            extractAmplitudePeaks(song.uri, BAR_COUNT)
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Throwable) {
-            null
-        }
+    suspend fun getOrComputeWaveform(song: SongEntity): List<Float> = withContext(Dispatchers.IO) {
+        val cacheKey = cacheKeyFor(song)
+        getCachedWaveform(song)?.let { return@withContext it }
 
-        if (extracted != null && extracted.isNotEmpty()) {
-            memoryCache[cacheKey] = extracted
-            runCatching {
-                dao.upsertWaveform(
-                    WaveformEntity(
-                        songId = song.id,
-                        dateModifiedSec = song.dateModifiedSec,
-                        sizeBytes = song.sizeBytes,
-                        peaksBase64 = encodePeaks(extracted),
-                        updatedAtMs = System.currentTimeMillis()
-                    )
-                )
+        decodeMutex.withLock {
+            getCachedWaveform(song)?.let { return@withLock it }
+
+            val outcome = try {
+                extractAmplitudePeaks(song.uri, BAR_COUNT)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                if (isTransientCodecThrowable(t)) {
+                    ExtractionOutcome.TransientCodecError
+                } else {
+                    ExtractionOutcome.PermanentFailure
+                }
             }
-            extracted
-        } else {
-            placeholderWaveform(song.id).also { memoryCache[cacheKey] = it }
+
+            when (outcome) {
+                is ExtractionOutcome.Success -> {
+                    val peaks = outcome.peaks
+                    memoryCache[cacheKey] = peaks
+                    runCatching {
+                        dao.upsertWaveform(
+                            WaveformEntity(
+                                songId = song.id,
+                                dateModifiedSec = song.dateModifiedSec,
+                                sizeBytes = song.sizeBytes,
+                                peaksBase64 = encodePeaks(peaks),
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                        )
+                    }
+                    peaks
+                }
+                ExtractionOutcome.TransientCodecError -> {
+                    // Do not poison memoryCache so the track can retry once codecs are free.
+                    placeholderWaveform(song.id)
+                }
+                ExtractionOutcome.PermanentFailure -> {
+                    placeholderWaveform(song.id).also { memoryCache[cacheKey] = it }
+                }
+            }
         }
     }
 
-    private fun extractAmplitudePeaks(uriString: String, targetBars: Int): List<Float>? {
+    private fun cacheKeyFor(song: SongEntity): String =
+        "${song.id}_${song.dateModifiedSec}_${song.sizeBytes}"
+
+    private suspend fun extractAmplitudePeaks(uriString: String, targetBars: Int): ExtractionOutcome {
+        currentCoroutineContext().ensureActive()
         val uri = Uri.parse(uriString)
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -92,9 +131,9 @@ class WaveformRepository(
                     break
                 }
             }
-            if (audioTrackIndex < 0 || format == null) return null
+            if (audioTrackIndex < 0 || format == null) return ExtractionOutcome.PermanentFailure
 
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
+            val mime = format.getString(MediaFormat.KEY_MIME) ?: return ExtractionOutcome.PermanentFailure
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
                 format.getLong(MediaFormat.KEY_DURATION).coerceAtLeast(1L)
             } else {
@@ -106,8 +145,9 @@ class WaveformRepository(
                 1
             }
 
+            currentCoroutineContext().ensureActive()
             extractor.selectTrack(audioTrackIndex)
-            codec = MediaCodec.createDecoderByType(mime)
+            codec = createPreferredAudioDecoder(mime)
             codec.configure(format, null, null, 0)
             codec.start()
 
@@ -135,6 +175,7 @@ class WaveformRepository(
             val maxIterations = 2400
 
             while (!outputDone && iterations < maxIterations) {
+                currentCoroutineContext().ensureActive()
                 iterations++
                 if (!inputDone) {
                     val inIdx = codec.dequeueInputBuffer(5_000L)
@@ -218,7 +259,7 @@ class WaveformRepository(
                 }
             }
 
-            if (totalSamplesSeen == 0L) return null
+            if (totalSamplesSeen == 0L) return ExtractionOutcome.PermanentFailure
 
             val raw = FloatArray(targetBars)
             for (i in 0 until targetBars) {
@@ -238,12 +279,59 @@ class WaveformRepository(
                 }
             }
 
-            val peak = raw.maxOrNull()?.takeIf { it > 0.0001f } ?: return null
-            return raw.map { v -> (v / peak).coerceIn(0.14f, 1.0f) }
+            val peak = raw.maxOrNull()?.takeIf { it > 0.0001f } ?: return ExtractionOutcome.PermanentFailure
+            return ExtractionOutcome.Success(raw.map { v -> (v / peak).coerceIn(0.14f, 1.0f) })
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: MediaCodec.CodecException) {
+            return ExtractionOutcome.TransientCodecError
+        } catch (e: IllegalStateException) {
+            return ExtractionOutcome.TransientCodecError
+        } catch (t: Throwable) {
+            return if (isTransientCodecThrowable(t)) {
+                ExtractionOutcome.TransientCodecError
+            } else {
+                ExtractionOutcome.PermanentFailure
+            }
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
+            codec = null
             runCatching { extractor.release() }
+        }
+    }
+
+    private fun createPreferredAudioDecoder(mime: String): MediaCodec {
+        val preferredName = findPreferredSoftwareDecoderName(mime)
+        if (preferredName != null) {
+            val created = runCatching { MediaCodec.createByCodecName(preferredName) }.getOrNull()
+            if (created != null) return created
+        }
+        return MediaCodec.createDecoderByType(mime)
+    }
+
+    private fun findPreferredSoftwareDecoderName(mime: String): String? {
+        val codecInfos = runCatching {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        }.getOrNull() ?: return null
+        return findPreferredSoftwareDecoderName(
+            mime = mime,
+            candidates = codecInfos.map { info ->
+                CodecCandidate(
+                    name = info.name,
+                    isEncoder = info.isEncoder,
+                    isSoftwareOnly = isSoftwareCodecInfo(info),
+                    supportedTypes = info.supportedTypes.toList()
+                )
+            }
+        )
+    }
+
+    private fun isSoftwareCodecInfo(info: MediaCodecInfo): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            info.isSoftwareOnly || isSoftwareCodecName(info.name)
+        } else {
+            isSoftwareCodecName(info.name)
         }
     }
 
@@ -295,6 +383,48 @@ class WaveformRepository(
 
     companion object {
         const val BAR_COUNT = 72
+
+        internal data class CodecCandidate(
+            val name: String,
+            val isEncoder: Boolean,
+            val isSoftwareOnly: Boolean,
+            val supportedTypes: List<String>
+        )
+
+        internal fun isSoftwareCodecName(name: String): Boolean {
+            return name.startsWith("c2.android.", ignoreCase = true) ||
+                name.startsWith("OMX.google.", ignoreCase = true) ||
+                name.contains(".sw.", ignoreCase = true)
+        }
+
+        internal fun findPreferredSoftwareDecoderName(
+            mime: String,
+            candidates: List<CodecCandidate>
+        ): String? {
+            return candidates.firstOrNull { candidate ->
+                !candidate.isEncoder &&
+                    candidate.isSoftwareOnly &&
+                    candidate.supportedTypes.any { it.equals(mime, ignoreCase = true) }
+            }?.name
+        }
+
+        internal fun isTransientCodecThrowable(error: Throwable): Boolean {
+            var current: Throwable? = error
+            while (current != null) {
+                if (current is MediaCodec.CodecException || current is IllegalStateException) {
+                    return true
+                }
+                val message = current.message.orEmpty()
+                if (message.contains("resource manager", ignoreCase = true) ||
+                    message.contains("codec reclaimed", ignoreCase = true) ||
+                    message.contains("reclaimed", ignoreCase = true)
+                ) {
+                    return true
+                }
+                current = current.cause
+            }
+            return false
+        }
 
         fun encodePeaks(peaks: List<Float>): String {
             val bytes = ByteArray(peaks.size) { idx ->

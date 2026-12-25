@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,8 +55,6 @@ import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
 import com.example.ui.components.SongListItem
 import com.example.ui.components.SortOrderDropdownMenu
-import com.example.ui.theme.LocalIsMiuixUi
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun SongsListContent(
@@ -113,7 +111,6 @@ fun SongsListContent(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         item(key = "songs_toolbar") {
-            val isMiuix = LocalIsMiuixUi.current
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -124,16 +121,12 @@ fun SongsListContent(
                 Button(
                     onClick = { onShuffleAll(uiState.songs) },
                     enabled = uiState.songs.isNotEmpty(),
-                    shape = if (isMiuix) {
-                        RoundedCornerShape(14.dp)
-                    } else {
-                        RoundedCornerShape(
-                            topStart = 24.dp,
-                            bottomStart = 24.dp,
-                            topEnd = 8.dp,
-                            bottomEnd = 8.dp
-                        )
-                    },
+                    shape = RoundedCornerShape(
+                        topStart = 24.dp,
+                        bottomStart = 24.dp,
+                        topEnd = 8.dp,
+                        bottomEnd = 8.dp
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -146,16 +139,12 @@ fun SongsListContent(
                 FilledTonalButton(
                     onClick = { onPlayAll(uiState.songs) },
                     enabled = uiState.songs.isNotEmpty(),
-                    shape = if (isMiuix) {
-                        RoundedCornerShape(14.dp)
-                    } else {
-                        RoundedCornerShape(
-                            topStart = 8.dp,
-                            bottomStart = 8.dp,
-                            topEnd = 24.dp,
-                            bottomEnd = 24.dp
-                        )
-                    },
+                    shape = RoundedCornerShape(
+                        topStart = 8.dp,
+                        bottomStart = 8.dp,
+                        topEnd = 24.dp,
+                        bottomEnd = 24.dp
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -205,11 +194,11 @@ fun SongsListContent(
                 }
             }
         } else {
-            items(
+            itemsIndexed(
                 items = uiState.songs,
-                key = { it.id },
-                contentType = { "song" }
-            ) { song ->
+                key = { _, song -> song.id },
+                contentType = { _, _ -> "song" }
+            ) { _, song ->
                 val isCurrent = playbackState.currentSong?.id == song.id
                 SongListItem(
                     song = song,
@@ -237,12 +226,12 @@ fun EmptyLibraryState(
     onImportFolderClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isMiuix = LocalIsMiuixUi.current
+    val cardShape = RoundedCornerShape(24.dp)
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = if (isMiuix) MiuixTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceContainer
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
-        shape = RoundedCornerShape(if (isMiuix) 16.dp else 24.dp),
+        shape = cardShape,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
