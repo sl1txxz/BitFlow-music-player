@@ -57,6 +57,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -151,8 +152,17 @@ import com.example.ui.screens.ShiftMiniPlayerBar
 import com.example.ui.screens.ShiftNavigationBar
 import com.example.ui.screens.SmartCollectionType
 import androidx.compose.foundation.isSystemInDarkTheme
+import com.example.ui.glass.GlassFloatingNavigationBar
+import com.example.ui.glass.LiquidGlassBackdropHost
+import com.example.ui.glass.LiquidGlassRadialController
+import com.example.ui.glass.LiquidGlassRadialOverlay
+import com.example.ui.glass.LocalLiquidGlassAppearance
+import com.example.ui.glass.LocalLiquidGlassRadialController
+import com.example.ui.glass.VividAlbumArtBackdropCanvas
+import com.example.ui.glass.rememberLiquidGlassAppearance
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.EchoXHapticAction
+import com.example.ui.theme.LocalAlbumArtPalette
 import com.example.ui.theme.LocalEchoXHaptics
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
@@ -419,6 +429,12 @@ fun SonoraApp(viewModel: MusicViewModel) {
         uri?.let { viewModel.setHomeCustomBanner(it) }
     }
 
+    val pickCustomFontLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.importCustomFont(it) }
+    }
+
     var pendingMediaStoreDeleteIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     val deleteRequestLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -485,6 +501,20 @@ fun SonoraApp(viewModel: MusicViewModel) {
         {
             pickHomeBannerLauncher.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }
+    }
+    val launchCustomFontPicker = remember(pickCustomFontLauncher) {
+        {
+            pickCustomFontLauncher.launch(
+                arrayOf(
+                    "font/ttf",
+                    "font/otf",
+                    "application/x-font-ttf",
+                    "application/x-font-opentype",
+                    "application/octet-stream",
+                    "*/*"
+                )
             )
         }
     }
@@ -588,6 +618,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
     val launchFilesPickerState = rememberUpdatedState(launchFilesPicker)
     val launchFolderPickerState = rememberUpdatedState(launchFolderPicker)
     val launchBackgroundPickerState = rememberUpdatedState(launchBackgroundPicker)
+    val launchCustomFontPickerState = rememberUpdatedState(launchCustomFontPicker)
 
     val appContent = remember {
         movableContentOf {
@@ -610,6 +641,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
         val launchFilesPicker by launchFilesPickerState
         val launchFolderPicker by launchFolderPickerState
         val launchBackgroundPicker by launchBackgroundPickerState
+        val launchCustomFontPicker by launchCustomFontPickerState
         val echoXHaptics = LocalEchoXHaptics.current
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -665,10 +697,31 @@ fun SonoraApp(viewModel: MusicViewModel) {
             }
         }
 
+        val albumArtPalette = LocalAlbumArtPalette.current
+        val radialController = remember { LiquidGlassRadialController() }
+        val liquidGlassAppearance = rememberLiquidGlassAppearance(
+            enabled = uiState.liquidGlassEnabled,
+            isDark = isDarkTheme,
+            blurRadiusDp = uiState.glassBlurRadiusDp,
+            refractionStrength = uiState.glassRefractionStrength,
+            glassOpacity = uiState.glassOpacity,
+            rimIntensity = uiState.glassRimIntensity,
+            springPhysicsEnabled = uiState.springPhysicsEnabled,
+            albumArtPalette = albumArtPalette
+        )
+        var libraryQuickMenuNonce by remember { mutableIntStateOf(0) }
+        LaunchedEffect(currentRoute) {
+            if (currentRoute != SonoraRoutes.ROUTE_LIBRARY) {
+                libraryQuickMenuNonce = 0
+            }
+        }
+
         CompositionLocalProvider(
             LocalPlaybackProgress provides viewModel.playbackProgress,
             LocalSongLaunchOriginRecorder provides recordSongOrigin,
-            LocalCustomBackgroundConfig provides customBgConfig
+            LocalCustomBackgroundConfig provides customBgConfig,
+            LocalLiquidGlassAppearance provides liquidGlassAppearance,
+            LocalLiquidGlassRadialController provides radialController
         ) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -680,52 +733,74 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 navBarBottomInset + 82.dp + if (hasMiniPlayer) 78.dp else 0.dp
             }
 
-            Box(modifier = Modifier.fillMaxSize()) {
-                if (customBgConfig.isActive) {
-                    CustomBackgroundLayer(
-                        config = customBgConfig,
-                        scrimColor = MaterialTheme.colorScheme.background,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-            Scaffold(
-                containerColor = if (customBgConfig.isActive) {
-                    Color.Transparent
-                } else {
-                    MaterialTheme.colorScheme.background
-                },
-                contentWindowInsets = WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                ),
-                snackbarHost = {
-                    SnackbarHost(
-                        hostState = snackbarHostState,
-                        modifier = Modifier.padding(bottom = contentBottomPadding)
-                    )
-                }
-            ) { innerPadding ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(
-                            top = innerPadding.calculateTopPadding(),
-                            bottom = 0.dp
+            LiquidGlassBackdropHost(
+                modifier = Modifier.fillMaxSize(),
+                enabled = uiState.liquidGlassEnabled,
+                backdrop = {
+                    if (customBgConfig.isActive) {
+                        CustomBackgroundLayer(
+                            config = customBgConfig,
+                            scrimColor = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.fillMaxSize()
                         )
-                ) {
-                    if (useRail) {
-                        NavigationRail(
-                            containerColor = if (customBgConfig.isActive) {
-                                MaterialTheme.colorScheme.surfaceContainer.copy(
-                                    alpha = customBgConfig.cardOpacity.coerceIn(0.28f, 0.90f)
-                                )
+                    } else {
+                        VividAlbumArtBackdropCanvas(
+                            artUri = playbackState.currentSong?.effectiveArtUri,
+                            albumArtPalette = albumArtPalette,
+                            isDark = isDarkTheme,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                },
+                recordedContent = {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (!uiState.liquidGlassEnabled && customBgConfig.isActive) {
+                            CustomBackgroundLayer(
+                                config = customBgConfig,
+                                scrimColor = MaterialTheme.colorScheme.background,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        Scaffold(
+                            containerColor = if (customBgConfig.isActive || uiState.liquidGlassEnabled) {
+                                Color.Transparent
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                                MaterialTheme.colorScheme.background
                             },
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .navigationBarsPadding()
-                        ) {
+                            contentWindowInsets = WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                            ),
+                            snackbarHost = {
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
+                                    modifier = Modifier.padding(bottom = contentBottomPadding)
+                                )
+                            }
+                        ) { innerPadding ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(
+                                        top = innerPadding.calculateTopPadding(),
+                                        bottom = 0.dp
+                                    )
+                            ) {
+                                if (useRail) {
+                                    NavigationRail(
+                                        containerColor = when {
+                                            uiState.liquidGlassEnabled ->
+                                                liquidGlassAppearance.smokedSurface.copy(alpha = 0.72f)
+                                            customBgConfig.isActive ->
+                                                MaterialTheme.colorScheme.surfaceContainer.copy(
+                                                    alpha = customBgConfig.cardOpacity.coerceIn(0.28f, 0.90f)
+                                                )
+                                            else -> MaterialTheme.colorScheme.surfaceContainer
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .navigationBarsPadding()
+                                    ) {
                             topLevelDestinations.forEach { dest ->
                                 val selected = isTopLevelSelected(currentRoute, dest.route)
                                 val railIconBounce = remember { Animatable(1f) }
@@ -933,6 +1008,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     playbackState = playbackState,
                                     bottomContentPadding = contentBottomPadding,
                                     onSearchQueryChange = viewModel::setSearchQuery,
+                                    onOpenSettings = { showSettingsSheet = true },
                                     onSongClick = openSongWithMotion,
                                     onAlbumClick = { album ->
                                         navController.navigate(SonoraRoutes.albumDetail(album.albumKey))
@@ -943,8 +1019,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onPlayNext = viewModel::playNext,
                                     onAddToQueue = viewModel::addToQueue,
                                     onToggleFavorite = {
-                            playbackState.currentSong?.let { viewModel.toggleFavorite(it) }
-                        },
+                                        playbackState.currentSong?.let { viewModel.toggleFavorite(it) }
+                                    },
                                     onAddToPlaylist = { songToAddToPlaylist = it },
                                     onEditTrackInfo = { songToEditMetadata = it }
                                 )
@@ -999,7 +1075,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                                 "*/*"
                                             )
                                         )
-                                    }
+                                    },
+                                    quickActionsToggleNonce = libraryQuickMenuNonce,
+                                    onPlayQueue = { songs ->
+                                        if (songs.isNotEmpty()) {
+                                            viewModel.playAll(songs)
+                                        }
+                                    },
+                                    onAddSongToQueue = viewModel::addToQueue
                                 )
                             }
 
@@ -1137,78 +1220,99 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 )
                             }
                         }
-                        }
-
-                        if (!useRail) {
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .navigationBarsPadding(),
-                                horizontalAlignment = Alignment.CenterHorizontally
+                    }
+                }
+            }
+                    }
+                    }
+                },
+                overlayContent = {
+                    if (!useRail) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .navigationBarsPadding(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            AnimatedVisibility(
+                                visible = hasMiniPlayer && !nowPlayingExpanded,
+                                enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
+                                exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion))
                             ) {
-                                AnimatedVisibility(
-                                    visible = hasMiniPlayer && !nowPlayingExpanded,
-                                    enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
-                                    exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp)
+                                        .padding(bottom = if (isBottomNavVisible) 0.dp else 10.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp)
-                                            .padding(bottom = if (isBottomNavVisible) 0.dp else 10.dp)
-                                    ) {
-                                        if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
-                                            ExteraMiniPlayerBar(
-                                                playbackState = playbackState,
-                                                onExpand = expandFromMiniPlayer,
-                                                onTogglePlayPause = viewModel::togglePlayPause,
-                                                onSkipNext = viewModel::skipNext,
-                                                onSkipPrevious = viewModel::skipPrevious,
-                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                            )
-                                        } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT) {
-                                            ShiftMiniPlayerBar(
-                                                playbackState = playbackState,
-                                                onExpand = expandFromMiniPlayer,
-                                                onTogglePlayPause = viewModel::togglePlayPause,
-                                                onSkipNext = viewModel::skipNext,
-                                                onSkipPrevious = viewModel::skipPrevious,
-                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                            )
-                                        } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT_XPRESSIVE) {
-                                            val isMiniFav = playbackState.currentSong?.let { s ->
-                                                uiState.favoriteSongs.any { it.id == s.id }
-                                            } ?: false
-                                            ShiftExpressiveMiniPlayerBar(
-                                                playbackState = playbackState,
-                                                isFavorite = isMiniFav,
-                                                queueOpen = showMiniQueueSheet,
-                                                onExpand = expandFromMiniPlayer,
-                                                onTogglePlayPause = viewModel::togglePlayPause,
-                                                onSkipNext = viewModel::skipNext,
-                                                onSkipPrevious = viewModel::skipPrevious,
-                                                onToggleFavorite = viewModel::toggleFavorite,
-                                                onOpenQueue = { showMiniQueueSheet = true },
-                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                            )
-                                        } else {
-                                            MiniPlayerBar(
-                                                playbackState = playbackState,
-                                                onExpand = expandFromMiniPlayer,
-                                                onTogglePlayPause = viewModel::togglePlayPause,
-                                                onSkipNext = viewModel::skipNext,
-                                                onSkipPrevious = viewModel::skipPrevious,
-                                                sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                                animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                            )
-                                        }
+                                    if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
+                                        ExteraMiniPlayerBar(
+                                            playbackState = playbackState,
+                                            onExpand = expandFromMiniPlayer,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onSkipNext = viewModel::skipNext,
+                                            onSkipPrevious = viewModel::skipPrevious,
+                                            sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                            animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                        )
+                                    } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT) {
+                                        ShiftMiniPlayerBar(
+                                            playbackState = playbackState,
+                                            onExpand = expandFromMiniPlayer,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onSkipNext = viewModel::skipNext,
+                                            onSkipPrevious = viewModel::skipPrevious,
+                                            sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                            animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                        )
+                                    } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT_XPRESSIVE) {
+                                        val isMiniFav = playbackState.currentSong?.let { s ->
+                                            uiState.favoriteSongs.any { it.id == s.id }
+                                        } ?: false
+                                        ShiftExpressiveMiniPlayerBar(
+                                            playbackState = playbackState,
+                                            isFavorite = isMiniFav,
+                                            queueOpen = showMiniQueueSheet,
+                                            onExpand = expandFromMiniPlayer,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onSkipNext = viewModel::skipNext,
+                                            onSkipPrevious = viewModel::skipPrevious,
+                                            onToggleFavorite = viewModel::toggleFavorite,
+                                            onOpenQueue = { showMiniQueueSheet = true },
+                                            sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                            animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                        )
+                                    } else {
+                                        MiniPlayerBar(
+                                            playbackState = playbackState,
+                                            onExpand = expandFromMiniPlayer,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onSkipNext = viewModel::skipNext,
+                                            onSkipPrevious = viewModel::skipPrevious,
+                                            sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                            animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                        )
                                     }
                                 }
+                            }
 
+                            if (uiState.liquidGlassEnabled && uiState.navigationStyle == NavigationStyle.DEFAULT) {
+                                GlassFloatingNavigationBar(
+                                    tabs = topLevelDestinations,
+                                    currentRoute = currentRoute,
+                                    onSelectRoute = navigateTopLevel,
+                                    visible = isBottomNavVisible,
+                                    applyNavigationBarsPadding = false,
+                                    onDetachedActionClick = {
+                                        if (currentRoute == SonoraRoutes.ROUTE_LIBRARY) {
+                                            libraryQuickMenuNonce++
+                                        } else {
+                                            navigateTopLevel(SonoraRoutes.ROUTE_SEARCH)
+                                        }
+                                    }
+                                )
+                            } else {
                                 SonoraBottomNavigationBar(
                                     currentRoute = currentRoute,
                                     onNavigate = navigateTopLevel,
@@ -1218,70 +1322,73 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     activeArtUri = playbackState.currentSong?.effectiveArtUri
                                 )
                             }
-                        } else {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = hasMiniPlayer && !nowPlayingExpanded,
-                                enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
-                                exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)),
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(horizontal = 20.dp, vertical = 10.dp)
-                                    .navigationBarsPadding()
-                            ) {
-                                if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
-                                    ExteraMiniPlayerBar(
-                                        playbackState = playbackState,
-                                        onExpand = expandFromMiniPlayer,
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipNext = viewModel::skipNext,
-                                        onSkipPrevious = viewModel::skipPrevious,
-                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                    )
-                                } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT) {
-                                    ShiftMiniPlayerBar(
-                                        playbackState = playbackState,
-                                        onExpand = expandFromMiniPlayer,
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipNext = viewModel::skipNext,
-                                        onSkipPrevious = viewModel::skipPrevious,
-                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                    )
-                                } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT_XPRESSIVE) {
-                                    val isMiniFav = playbackState.currentSong?.let { s ->
-                                        uiState.favoriteSongs.any { it.id == s.id }
-                                    } ?: false
-                                    ShiftExpressiveMiniPlayerBar(
-                                        playbackState = playbackState,
-                                        isFavorite = isMiniFav,
-                                        queueOpen = showMiniQueueSheet,
-                                        onExpand = expandFromMiniPlayer,
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipNext = viewModel::skipNext,
-                                        onSkipPrevious = viewModel::skipPrevious,
-                                        onToggleFavorite = viewModel::toggleFavorite,
-                                        onOpenQueue = { showMiniQueueSheet = true },
-                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                    )
-                                } else {
-                                    MiniPlayerBar(
-                                        playbackState = playbackState,
-                                        onExpand = expandFromMiniPlayer,
-                                        onTogglePlayPause = viewModel::togglePlayPause,
-                                        onSkipNext = viewModel::skipNext,
-                                        onSkipPrevious = viewModel::skipPrevious,
-                                        sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
-                                        animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
-                                    )
-                                }
+                        }
+                    } else {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = hasMiniPlayer && !nowPlayingExpanded,
+                            enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
+                            exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion)),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(start = 96.dp, end = 20.dp, bottom = 10.dp)
+                                .navigationBarsPadding()
+                        ) {
+                            if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
+                                ExteraMiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onExpand = expandFromMiniPlayer,
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                    animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                )
+                            } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT) {
+                                ShiftMiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onExpand = expandFromMiniPlayer,
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                    animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                )
+                            } else if (uiState.miniPlayerStyle == MiniPlayerStyle.SHIFT_XPRESSIVE) {
+                                val isMiniFav = playbackState.currentSong?.let { s ->
+                                    uiState.favoriteSongs.any { it.id == s.id }
+                                } ?: false
+                                ShiftExpressiveMiniPlayerBar(
+                                    playbackState = playbackState,
+                                    isFavorite = isMiniFav,
+                                    queueOpen = showMiniQueueSheet,
+                                    onExpand = expandFromMiniPlayer,
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                    onOpenQueue = { showMiniQueueSheet = true },
+                                    sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                    animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                )
+                            } else {
+                                MiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onExpand = expandFromMiniPlayer,
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                    animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                )
                             }
                         }
                     }
+
+                    if (uiState.liquidGlassEnabled) {
+                        LiquidGlassRadialOverlay(controller = radialController)
+                    }
                 }
-            }
-            }
+            )
 
             // Smooth backdrop veil synchronized with the Now Playing container morph / sheet rise
             AnimatedVisibility(
@@ -1624,7 +1731,16 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 )
                             }
                         }
-                    }
+                    },
+                    onLiquidGlassEnabledChange = viewModel::setLiquidGlassEnabled,
+                    onGlassBlurRadiusChange = viewModel::setGlassBlurRadiusDp,
+                    onGlassRefractionStrengthChange = viewModel::setGlassRefractionStrength,
+                    onGlassOpacityChange = viewModel::setGlassOpacity,
+                    onGlassRimIntensityChange = viewModel::setGlassRimIntensity,
+                    onSpringPhysicsEnabledChange = viewModel::setSpringPhysicsEnabled,
+                    onResetGlassTuning = viewModel::resetGlassTuning,
+                    onPickCustomFont = launchCustomFontPicker,
+                    onResetCustomFont = viewModel::resetCustomFont
                 )
             }
 
@@ -1945,6 +2061,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
         activeArtUri = playbackState.currentSong?.effectiveArtUri,
         customBackgroundActive = customBgConfig.isActive,
         customBackgroundCardOpacity = customBgConfig.cardOpacity,
+        liquidGlassEnabled = uiState.liquidGlassEnabled,
         animationIntensity = uiState.animationIntensity,
         hapticsEnabled = uiState.hapticsEnabled,
         hapticStrength = uiState.hapticStrength,

@@ -54,10 +54,16 @@ import com.example.data.model.AlbumGroup
 import com.example.data.model.ArtistGroup
 import com.example.player.PlaybackUiState
 import com.example.ui.MusicLibraryUiState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.ui.graphics.Brush
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ContextualSelectionTopBarHost
 import com.example.ui.components.SongListItem
+import com.example.ui.glass.LiquidGlassSegmentedStrip
+import com.example.ui.glass.LiquidGlassSurface
+import com.example.ui.glass.LiquidGlassTopBar
+import com.example.ui.glass.LiquidGlassVariant
+import com.example.ui.glass.LocalLiquidGlassAppearance
 
 private enum class SearchScope(val label: String) {
     ALL("All"),
@@ -79,10 +85,12 @@ fun SearchScreen(
     onAddToQueue: (SongEntity) -> Unit,
     onToggleFavorite: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
-    onEditTrackInfo: (SongEntity) -> Unit
+    onEditTrackInfo: (SongEntity) -> Unit,
+    onOpenSettings: () -> Unit = {}
 ) {
     var scope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
     val q = uiState.searchQuery.trim()
+    val glassAppearance = LocalLiquidGlassAppearance.current
 
     val matchingAlbums = remember(uiState.albums, q) {
         if (q.isEmpty()) emptyList()
@@ -96,103 +104,131 @@ fun SearchScreen(
     }
     val quickPicks = remember(uiState.recentSongs) { uiState.recentSongs.take(10) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("search_screen")
-    ) {
-        ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
-            Text(
-                text = "Search",
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+    val searchListState = rememberLazyListState()
+
+    val searchBarContent: @Composable () -> Unit = {
+        val searchShape = RoundedCornerShape(24.dp)
+        if (glassAppearance.enabled) {
+            LiquidGlassSurface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
-            )
-        }
-
-        val searchShape = RoundedCornerShape(24.dp)
-        Surface(
-            shape = searchShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp)
-                .height(48.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp)
+                    .height(48.dp),
+                variant = LiquidGlassVariant.SMOKED,
+                cornerRadius = 24.dp
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(10.dp))
-                Box(modifier = Modifier.weight(1f)) {
-                    if (uiState.searchQuery.isEmpty()) {
-                        Text(
-                            text = "Songs, artists, albums, composers...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    BasicTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("search_screen_input")
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = glassAppearance.onSmokedContent.copy(alpha = 0.85f)
                     )
-                }
-                if (uiState.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Clear search",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (uiState.searchQuery.isEmpty()) {
+                            Text(
+                                text = "Songs, artists, albums, composers...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = glassAppearance.onSmokedContent.copy(alpha = 0.65f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = glassAppearance.onSmokedContent
+                            ),
+                            cursorBrush = SolidColor(glassAppearance.pastelPillSurface),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("search_screen_input")
                         )
+                    }
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = glassAppearance.onSmokedContent
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Surface(
+                shape = searchShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .height(48.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (uiState.searchQuery.isEmpty()) {
+                            Text(
+                                text = "Songs, artists, albums, composers...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("search_screen_input")
+                        )
+                    }
+                    if (uiState.searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { onSearchQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
         }
+    }
 
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(
-                items = SearchScope.entries,
-                key = { it.name }
-            ) { item ->
-                FilterChip(
-                    selected = scope == item,
-                    onClick = { scope = item },
-                    label = { Text(item.label) }
-                )
-            }
-        }
-
-        val searchListState = rememberLazyListState()
+    val searchListContent: @Composable (Dp) -> Unit = { topPadding ->
         LazyColumn(
             state = searchListState,
-            modifier = Modifier
-                .fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 4.dp,
+                top = topPadding,
                 bottom = bottomContentPadding + 20.dp
             ),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -263,7 +299,7 @@ fun SearchScreen(
                         val cardShape = RoundedCornerShape(16.dp)
                         Surface(
                             shape = cardShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = if (glassAppearance.enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = null,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -308,7 +344,7 @@ fun SearchScreen(
                         val cardShape = RoundedCornerShape(16.dp)
                         Surface(
                             shape = cardShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = if (glassAppearance.enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = null,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -390,6 +426,95 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (glassAppearance.enabled) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("search_screen")
+        ) {
+            searchListContent(192.dp)
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.background.copy(alpha = 0.24f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            ) {
+                ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
+                    LiquidGlassTopBar(
+                        title = "Search",
+                        subtitle = if (q.isEmpty()) "All audio" else "${uiState.songs.size} matches",
+                        leadingIcon = Icons.Rounded.Search,
+                        leadingContentDescription = "Cycle search scope",
+                        onLeadingClick = {
+                            val nextIdx = (SearchScope.entries.indexOf(scope) + 1) % SearchScope.entries.size
+                            scope = SearchScope.entries[nextIdx]
+                        },
+                        trailingIcon = Icons.Rounded.MoreHoriz,
+                        trailingContentDescription = "Settings",
+                        trailingTestTag = "search_settings_button",
+                        onTrailingClick = onOpenSettings
+                    )
+                }
+                searchBarContent()
+                Spacer(Modifier.height(8.dp))
+                LiquidGlassSegmentedStrip(
+                    items = SearchScope.entries,
+                    selectedItem = scope,
+                    labelProvider = { it.label },
+                    onSelect = { scope = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    testTagProvider = { "search_scope_${it.name.lowercase()}" }
+                )
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("search_screen")
+        ) {
+            ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
+                Text(
+                    text = "Search",
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
+                )
+            }
+            searchBarContent()
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    items = SearchScope.entries,
+                    key = { it.name }
+                ) { item ->
+                    FilterChip(
+                        selected = scope == item,
+                        onClick = { scope = item },
+                        label = { Text(item.label) }
+                    )
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                searchListContent(4.dp)
             }
         }
     }

@@ -178,7 +178,12 @@ data class MusicLibraryUiState(
     val lrcFolderUri: String? = null,
     val preferLocalLyrics: Boolean = false,
     val firstTimeSetupCompleted: Boolean = false,
-    val hasExistingUserFootprint: Boolean = false
+    val hasExistingUserFootprint: Boolean = false,
+    val liquidGlassEnabled: Boolean = false,
+    val glassBlurRadiusDp: Float = 20f,
+    val glassRefractionStrength: Float = 0.65f,
+    val glassOpacity: Float = 0.52f,
+    val glassRimIntensity: Float = 0.72f
 ) {
     /** Returns the saved customization profile for [look], falling back to flat active fields. */
     fun settingsFor(look: NowPlayingLook): NowPlayingLookSettings =
@@ -457,7 +462,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             lrcFolderUri = inter.prefs.lrcFolderUri,
             preferLocalLyrics = inter.prefs.preferLocalLyrics,
             firstTimeSetupCompleted = inter.prefs.firstTimeSetupCompleted,
-            hasExistingUserFootprint = inter.prefs.hasPersistedPreferences || unfiltered.isNotEmpty()
+            hasExistingUserFootprint = inter.prefs.hasPersistedPreferences || unfiltered.isNotEmpty(),
+            liquidGlassEnabled = inter.prefs.liquidGlassEnabled,
+            glassBlurRadiusDp = inter.prefs.glassBlurRadiusDp,
+            glassRefractionStrength = inter.prefs.glassRefractionStrength,
+            glassOpacity = inter.prefs.glassOpacity,
+            glassRimIntensity = inter.prefs.glassRimIntensity
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -1230,6 +1240,30 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSpringPhysicsEnabled(enabled: Boolean) {
         viewModelScope.launch { prefsRepository.setSpringPhysicsEnabled(enabled) }
+    }
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsRepository.setLiquidGlassEnabled(enabled) }
+    }
+
+    fun setGlassBlurRadiusDp(radiusDp: Float) {
+        viewModelScope.launch { prefsRepository.setGlassBlurRadiusDp(radiusDp) }
+    }
+
+    fun setGlassRefractionStrength(strength: Float) {
+        viewModelScope.launch { prefsRepository.setGlassRefractionStrength(strength) }
+    }
+
+    fun setGlassOpacity(opacity: Float) {
+        viewModelScope.launch { prefsRepository.setGlassOpacity(opacity) }
+    }
+
+    fun setGlassRimIntensity(intensity: Float) {
+        viewModelScope.launch { prefsRepository.setGlassRimIntensity(intensity) }
+    }
+
+    fun resetGlassTuning() {
+        viewModelScope.launch { prefsRepository.resetGlassTuning() }
     }
 
     fun importCustomFont(uri: android.net.Uri) {

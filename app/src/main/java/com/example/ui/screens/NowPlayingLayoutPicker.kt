@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -118,6 +120,7 @@ internal fun lookSubtitle(look: NowPlayingLook): String = when (look) {
     NowPlayingLook.EDITORIAL -> "Two-tone magazine layout with asymmetric word-pill"
     NowPlayingLook.POSTER -> "Curved bottom rim cover, arc scrubber & right pill rail"
     NowPlayingLook.SHIFT -> "Minimal rounded square cover, hairline scrubber & volume"
+    NowPlayingLook.LIQUID_GLASS -> "Full-bleed blurred art with morphing dark & pastel glass"
 }
 
 @Composable
@@ -503,6 +506,7 @@ internal fun LayoutMiniPreview(
         NowPlayingLook.EXPRESSIVE_PLUS -> MiniExpressivePlusPreview(songTitle, songArtist, artUri, seed)
         NowPlayingLook.EXPRESSIVE -> MiniDefaultPreview(songTitle, songArtist, artUri, softTint, deep, expressive = true)
         NowPlayingLook.DEFAULT -> MiniDefaultPreview(songTitle, songArtist, artUri, lerp(Color(0xFF231828), seed, 0.3f), Color(0xFF140D19), expressive = false)
+        NowPlayingLook.LIQUID_GLASS -> MiniLiquidGlassPreview(songTitle, songArtist, artUri, seed, deep)
     }
 }
 
@@ -965,3 +969,112 @@ private fun MiniWavyBar(color: Color, withThumb: Boolean = false) {
         }
     }
 }
+
+@Composable
+private fun MiniLiquidGlassPreview(
+    title: String,
+    artist: String,
+    artUri: String?,
+    seed: Color,
+    deep: Color
+) {
+    val pastelTint = lerp(seed, Color(0xFFEBE8FF), 0.72f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(lerp(seed, Color(0xFF283148), 0.45f), deep)))
+    ) {
+        if (!artUri.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.25f))
+            )
+            com.example.ui.components.AlbumArtwork(
+                artUri = artUri,
+                contentDescription = null,
+                shape = RoundedCornerShape(0.dp),
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.56f))
+                        )
+                    )
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(pastelTint.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color(0xFF131720), modifier = Modifier.size(12.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(pastelTint.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.MoreVert, null, tint = Color(0xFF131720), modifier = Modifier.size(11.dp))
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 22.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(pastelTint.copy(alpha = 0.86f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.SkipPrevious, null, tint = Color(0xFF131720), modifier = Modifier.size(13.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 30.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF13161E).copy(alpha = 0.72f))
+                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 22.dp, height = 28.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(pastelTint.copy(alpha = 0.86f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF131720), modifier = Modifier.size(13.dp))
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist, color = Color.White.copy(alpha = 0.76f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
+                    Box(Modifier.fillMaxWidth(0.54f).fillMaxHeight().clip(CircleShape).background(pastelTint))
+                }
+            }
+        }
+    }
+}
+

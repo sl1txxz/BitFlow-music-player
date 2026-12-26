@@ -161,13 +161,14 @@ fun LazyListScope.retroDefaultHomeItems(
     onAddToQueue: (SongEntity) -> Unit,
     onToggleFavorite: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
-    onEditTrackInfo: (SongEntity) -> Unit
+    onEditTrackInfo: (SongEntity) -> Unit,
+    showInlineHeader: Boolean = true
 ) {
     val orderedSections = HomeSectionId.normalizeOrder(uiState.homeSectionOrder)
         .filterNot { it in uiState.hiddenHomeSections }
     val searchActive = searchExpanded || uiState.searchQuery.isNotBlank()
 
-    if (!isSelectionActive) {
+    if (!isSelectionActive && showInlineHeader) {
         item(key = "retro_home_header") {
             RetroDefaultHomeTopBar(
                 customHeaderGifUri = uiState.customHeaderGifUri,

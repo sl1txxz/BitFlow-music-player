@@ -48,6 +48,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.player.EqualizerSpec
+import com.example.ui.glass.LiquidGlassSegmentedStrip
+import com.example.ui.glass.LocalLiquidGlassAppearance
 import java.util.Locale
 
 
@@ -192,6 +194,32 @@ fun EqualizerSheet(
 
             Spacer(Modifier.height(14.dp))
 
+            val glassAppearance = LocalLiquidGlassAppearance.current
+            if (glassAppearance.enabled) {
+                val quickPresets = EqualizerSpec.PRESETS.take(4)
+                val selectedQuick = quickPresets.firstOrNull {
+                    it.name.equals(eqPreset, ignoreCase = true)
+                }
+                Text(
+                    text = "Quick EQ Presets",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                LiquidGlassSegmentedStrip(
+                    items = quickPresets,
+                    selectedItem = selectedQuick ?: quickPresets.first(),
+                    labelProvider = { it.name },
+                    onSelect = onSelectPreset,
+                    sampleBackdrop = false,
+                    testTagProvider = { preset ->
+                        "eq_preset_quick_${preset.name.lowercase().replace(' ', '_')}"
+                    }
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+
             // Preset chips
             Row(
                 modifier = Modifier
@@ -205,10 +233,19 @@ fun EqualizerSheet(
                         selected = selected,
                         onClick = { onSelectPreset(preset) },
                         label = { Text(preset.name) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accent,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary
-                        ),
+                        colors = if (glassAppearance.enabled) {
+                            FilterChipDefaults.filterChipColors(
+                                containerColor = glassAppearance.smokedSurface.copy(alpha = 0.72f),
+                                labelColor = glassAppearance.onSmokedContent,
+                                selectedContainerColor = glassAppearance.pastelPeachSurface,
+                                selectedLabelColor = glassAppearance.onPastelInk
+                            )
+                        } else {
+                            FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accent,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        },
                         modifier = Modifier.testTag("eq_preset_${preset.name.lowercase().replace(' ', '_')}")
                     )
                 }

@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -86,6 +87,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import com.example.ui.glass.LocalLiquidGlassAppearance
+import com.example.ui.glass.LocalLiquidGlassRadialController
+import com.example.ui.glass.RadialMenuAction
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.compositionLocalOf
@@ -792,9 +797,15 @@ fun SongListItem(
     val effectiveSelected = isSelected || (selectionState?.isSelected(song.id) == true)
 
     val customBg = LocalCustomBackgroundConfig.current
+    val glassAppearance = LocalLiquidGlassAppearance.current
+    val radialController = LocalLiquidGlassRadialController.current
 
     val cardBg = when {
         effectiveSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+        glassAppearance.enabled -> when {
+            isPlayingCurrent -> glassAppearance.pastelPillSurface.copy(alpha = 0.16f)
+            else -> Color.Transparent
+        }
         isPlayingCurrent -> if (customBg.isActive) {
             MaterialTheme.colorScheme.secondaryContainer.copy(alpha = (customBg.cardOpacity + 0.16f).coerceIn(0.32f, 0.95f))
         } else {
@@ -807,6 +818,7 @@ fun SongListItem(
             width = 1.5.dp,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
         )
+        glassAppearance.enabled -> null
         customBg.isActive -> BorderStroke(
             width = 0.75.dp,
             color = Color.White.copy(alpha = if (isPlayingCurrent) 0.28f else 0.14f)
@@ -859,6 +871,47 @@ fun SongListItem(
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     when {
                         onLongClick != null -> onLongClick()
+                        glassAppearance.enabled && !effectiveSelectionMode && radialController != null -> {
+                            val coords = itemCoordsRef.value
+                            val centerAnchor = if (coords != null && coords.isAttached) {
+                                val win = coords.positionInWindow()
+                                Offset(win.x + coords.size.width / 2f, win.y + coords.size.height / 2f)
+                            } else {
+                                Offset(400f, 600f)
+                            }
+                            radialController.show(
+                                anchorInWindow = centerAnchor,
+                                title = song.title,
+                                actions = listOfNotNull(
+                                    RadialMenuAction(
+                                        id = "play_next",
+                                        label = "Play Next",
+                                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                        onClick = onPlayNext
+                                    ),
+                                    RadialMenuAction(
+                                        id = "add_playlist",
+                                        label = "Add to Playlist",
+                                        icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                        onClick = onAddToPlaylist
+                                    ),
+                                    RadialMenuAction(
+                                        id = "favorite",
+                                        label = if (song.isFavorite) "Unfavorite" else "Favorite",
+                                        icon = if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        onClick = onToggleFavorite
+                                    ),
+                                    selectionState?.let { sel ->
+                                        RadialMenuAction(
+                                            id = "select_songs",
+                                            label = "Select Songs",
+                                            icon = Icons.Rounded.CheckCircle,
+                                            onClick = { sel.enterWith(song, selectionScopeList) }
+                                        )
+                                    }
+                                )
+                            )
+                        }
                         selectionState != null -> selectionState.toggle(song, selectionScopeList)
                         else -> menuExpanded = true
                     }

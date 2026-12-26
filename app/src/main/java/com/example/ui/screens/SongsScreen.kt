@@ -74,7 +74,8 @@ fun SongsListContent(
     onToggleFavorite: (SongEntity) -> Unit,
     onAddToPlaylist: (SongEntity) -> Unit,
     onEditTrackInfo: (SongEntity) -> Unit,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    topContentPadding: Dp = 4.dp
 ) {
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
@@ -82,7 +83,7 @@ fun SongsListContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(start = 20.dp, end = 20.dp, top = topContentPadding + 12.dp, bottom = 16.dp),
             contentAlignment = Alignment.Center
         ) {
             EmptyLibraryState(
@@ -105,7 +106,7 @@ fun SongsListContent(
         contentPadding = PaddingValues(
             start = 14.dp,
             end = 14.dp,
-            top = 4.dp,
+            top = topContentPadding,
             bottom = bottomContentPadding + 16.dp
         ),
         verticalArrangement = Arrangement.spacedBy(6.dp)

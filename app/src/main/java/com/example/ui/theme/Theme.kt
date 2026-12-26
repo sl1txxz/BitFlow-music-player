@@ -461,6 +461,8 @@ enum class AppThemeMode(val label: String) {
     SYSTEM("System")
 }
 
+val LocalAlbumArtPalette = staticCompositionLocalOf<AlbumArtPalette?> { null }
+
 enum class NowPlayingLook(val label: String) {
     DEFAULT("Default"),
     EXPRESSIVE("Expressive"),
@@ -469,7 +471,8 @@ enum class NowPlayingLook(val label: String) {
     EXTERA("Extera"),
     EDITORIAL("Editorial"),
     POSTER("Poster"),
-    SHIFT("Shift")
+    SHIFT("Shift"),
+    LIQUID_GLASS("Liquid Glass")
 }
 
 enum class MiniPlayerStyle(val label: String) {
@@ -508,6 +511,7 @@ fun SonoraTheme(
     hapticStrength: HapticStrength = HapticStrength.MEDIUM,
     springPhysicsEnabled: Boolean = true,
     customFontPath: String? = null,
+    liquidGlassEnabled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -518,8 +522,8 @@ fun SonoraTheme(
     }
 
     var extractedPalette by remember { mutableStateOf<AlbumArtPalette?>(null) }
-    LaunchedEffect(albumArtTheme, activeArtUri) {
-        extractedPalette = if (albumArtTheme && !activeArtUri.isNullOrBlank()) {
+    LaunchedEffect(albumArtTheme, liquidGlassEnabled, activeArtUri) {
+        extractedPalette = if ((albumArtTheme || liquidGlassEnabled) && !activeArtUri.isNullOrBlank()) {
             extractAlbumArtPalette(context, activeArtUri)
         } else {
             null
@@ -588,6 +592,7 @@ fun SonoraTheme(
 
     CompositionLocalProvider(
         LocalEchoXExtendedColors provides extendedColors,
+        LocalAlbumArtPalette provides extractedPalette,
         LocalReducedMotion provides reducedMotion,
         LocalAnimationIntensity provides animationIntensity,
         LocalEchoXHaptics provides echoXHaptics

@@ -111,6 +111,13 @@ import com.example.ui.components.LocalSongSelectionActions
 import com.example.ui.components.LocalSongSelectionState
 import com.example.ui.components.SongListItem
 import com.example.ui.components.SongSelectionBar
+import androidx.compose.material.icons.rounded.MoreHoriz
+import com.example.ui.glass.GlassMorphStackAction
+import com.example.ui.glass.LiquidGlassMorphingStackMenu
+import com.example.ui.glass.LiquidGlassSurface
+import com.example.ui.glass.LiquidGlassTopBar
+import com.example.ui.glass.LiquidGlassVariant
+import com.example.ui.glass.LocalLiquidGlassAppearance
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansRoundedWideFontFamily
 import com.example.ui.theme.HomeStyle
@@ -168,8 +175,10 @@ fun HomeScreen(
     onPlayQueue: (List<SongEntity>) -> Unit = { list -> list.firstOrNull()?.let { onSongClick(it, list) } }
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
+    val glassAppearance = LocalLiquidGlassAppearance.current
     val reducedMotion = rememberReducedMotion()
     var addMenuExpanded by remember { mutableStateOf(false) }
+    var homeStackExpanded by remember { mutableStateOf(false) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showProfileEditDialog by rememberSaveable { mutableStateOf(false) }
     var entranceReady by rememberSaveable { mutableStateOf(false) }
@@ -205,6 +214,11 @@ fun HomeScreen(
             }
         }
 
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
         PullToRefreshBox(
             isRefreshing = uiState.isSyncing,
             onRefresh = {
@@ -217,12 +231,11 @@ fun HomeScreen(
                     isRefreshing = uiState.isSyncing,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
+                        .padding(top = if (glassAppearance.enabled) 72.dp else 0.dp)
                         .testTag("pull_to_refresh_loading_indicator")
                 )
             },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+            modifier = Modifier.fillMaxSize()
         ) {
             val homeListState = rememberLazyListState()
             LazyColumn(
@@ -233,7 +246,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(
                     start = 14.dp,
                     end = 14.dp,
-                    top = 10.dp,
+                    top = if (glassAppearance.enabled) 82.dp else 10.dp,
                     bottom = bottomContentPadding + 16.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(if (uiState.homeStyle == HomeStyle.DEFAULT) 14.dp else 10.dp)
@@ -269,10 +282,11 @@ fun HomeScreen(
                         onAddToQueue = onAddToQueue,
                         onToggleFavorite = onToggleFavorite,
                         onAddToPlaylist = onAddToPlaylist,
-                        onEditTrackInfo = onEditTrackInfo
+                        onEditTrackInfo = onEditTrackInfo,
+                        showInlineHeader = !glassAppearance.enabled
                     )
                 } else {
-                if (!isSelectionActive) {
+                if (!isSelectionActive && !glassAppearance.enabled) {
                 item(key = "home_header") {
                 val greeting = remember {
                     val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -519,13 +533,7 @@ fun HomeScreen(
                                 durationMs = 185,
                                 slideDp = 12.dp
                             ) {
-                                Surface(
-                                    shape = RoundedCornerShape(24.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                ) {
+                                val searchRowContent: @Composable () -> Unit = {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxSize()
@@ -535,7 +543,7 @@ fun HomeScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Search,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            tint = if (glassAppearance.enabled) glassAppearance.onSmokedContent.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Box(modifier = Modifier.weight(1f)) {
@@ -543,7 +551,7 @@ fun HomeScreen(
                                                 Text(
                                                     text = "Filter songs, artists, albums...",
                                                     style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = if (glassAppearance.enabled) glassAppearance.onSmokedContent.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -553,9 +561,11 @@ fun HomeScreen(
                                                 onValueChange = onSearchQueryChange,
                                                 singleLine = true,
                                                 textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                                    color = MaterialTheme.colorScheme.onSurface
+                                                    color = if (glassAppearance.enabled) glassAppearance.onSmokedContent else MaterialTheme.colorScheme.onSurface
                                                 ),
-                                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                cursorBrush = SolidColor(
+                                                    if (glassAppearance.enabled) glassAppearance.pastelPillSurface else MaterialTheme.colorScheme.primary
+                                                ),
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .testTag("home_search_input")
@@ -566,10 +576,32 @@ fun HomeScreen(
                                                 Icon(
                                                     imageVector = Icons.Rounded.Close,
                                                     contentDescription = "Clear search",
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    tint = if (glassAppearance.enabled) glassAppearance.onSmokedContent else MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
                                         }
+                                    }
+                                }
+                                if (glassAppearance.enabled) {
+                                    LiquidGlassSurface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp),
+                                        variant = LiquidGlassVariant.SMOKED,
+                                        cornerRadius = 25.dp,
+                                        sampleBackdrop = false
+                                    ) {
+                                        searchRowContent()
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(24.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(50.dp)
+                                    ) {
+                                        searchRowContent()
                                     }
                                 }
                             }
@@ -999,8 +1031,68 @@ fun HomeScreen(
                 }
             }
         }
-    }
-    }
+        }
+        }
+
+        if (glassAppearance.enabled && !isSelectionActive) {
+            val subtitleTracks = if (uiState.allSongsCount > 0) "${uiState.allSongsCount} tracks" else null
+            LiquidGlassTopBar(
+                title = "BitFlow",
+                subtitle = subtitleTracks,
+                leadingIcon = Icons.Rounded.DashboardCustomize,
+                leadingContentDescription = "Customize Home Layout",
+                onLeadingClick = onOpenCustomizeLayout,
+                trailingIcon = Icons.Rounded.Settings,
+                trailingContentDescription = "Open Settings",
+                onTrailingClick = onOpenSettings,
+                leadingTestTag = "home_customize_layout_button",
+                trailingTestTag = "home_settings_button",
+                secondaryActionIcon = if (uiState.hasAudioPermission) Icons.Rounded.Sync else null,
+                secondaryActionContentDescription = if (uiState.hasAudioPermission) "Rescan library" else null,
+                onSecondaryActionClick = if (uiState.hasAudioPermission) onSyncClick else null,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+
+            val homeActions = remember(uiState.allSongsCount, uiState.hasAudioPermission) {
+                listOf(
+                    GlassMorphStackAction(
+                        id = "sync",
+                        label = if (uiState.hasAudioPermission) "Rescan" else "Grant Access",
+                        icon = Icons.Rounded.Sync,
+                        onClick = { if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick() }
+                    ),
+                    GlassMorphStackAction(
+                        id = "import_folder",
+                        label = "Import Folder",
+                        icon = Icons.Rounded.FolderOpen,
+                        onClick = onImportFolderClick
+                    ),
+                    GlassMorphStackAction(
+                        id = "import_files",
+                        label = "Import Files",
+                        icon = Icons.Rounded.AudioFile,
+                        onClick = onImportFilesClick
+                    ),
+                    GlassMorphStackAction(
+                        id = "shuffle_all",
+                        label = "Shuffle All",
+                        icon = Icons.Rounded.Shuffle,
+                        onClick = onShuffleAll
+                    )
+                )
+            }
+            LiquidGlassMorphingStackMenu(
+                actions = homeActions,
+                expanded = homeStackExpanded,
+                onExpandedChange = { homeStackExpanded = it },
+                collapsedTestTag = "home_glass_morph_fab",
+                sampleBackdrop = false,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = bottomContentPadding + 14.dp)
+            )
+        }
+        }
     }
 
     if (showProfileEditDialog) {
