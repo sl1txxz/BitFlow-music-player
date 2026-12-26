@@ -158,21 +158,13 @@ import com.example.ui.components.LocalCustomBackgroundConfig
 import com.example.ui.components.PlayerProfileQuickActionsRow
 import com.example.ui.components.PlayerProfileSelectorRow
 import com.example.ui.components.SongListItem
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.LibraryAdd
-import androidx.compose.material.icons.rounded.MoreHoriz
-import com.example.ui.glass.GlassMorphStackAction
-import com.example.ui.glass.LiquidGlassMorphingStackMenu
-import com.example.ui.glass.LiquidGlassSegmentedStrip
-import com.example.ui.glass.LiquidGlassSurface
-import com.example.ui.glass.LiquidGlassTopBar
-import com.example.ui.glass.LiquidGlassVariant
-import com.example.ui.glass.LocalLiquidGlassAppearance
 import com.example.ui.theme.AnimationIntensity
+import com.example.ui.theme.AppFontPreset
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.HomeHeaderFontOption
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.LocalEchoXExtendedColors
 import com.example.ui.theme.LocalEchoXHaptics
@@ -233,20 +225,12 @@ fun LibraryScreen(
     quickActionsToggleNonce: Int = 0
 ) {
     val extendedColors = LocalEchoXExtendedColors.current
-    val glassAppearance = LocalLiquidGlassAppearance.current
     var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
-    var libraryStackExpanded by remember { mutableStateOf(false) }
     val songsListState = rememberLazyListState()
     val albumsGridState = rememberLazyGridState()
     val artistsListState = rememberLazyListState()
     val playlistsListState = rememberLazyListState()
-
-    LaunchedEffect(quickActionsToggleNonce) {
-        if (quickActionsToggleNonce > 0) {
-            libraryStackExpanded = !libraryStackExpanded
-        }
-    }
 
     val libraryBgTop = extendedColors.libraryBgTop
     val libraryBgBottom = extendedColors.libraryBgBottom
@@ -256,114 +240,57 @@ fun LibraryScreen(
 
     val customBgActive = LocalCustomBackgroundConfig.current.isActive
     val searchBoxUi: @Composable () -> Unit = {
-        if (glassAppearance.enabled) {
-            LiquidGlassSurface(
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .height(48.dp)
+        ) {
+            Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .height(48.dp),
-                variant = LiquidGlassVariant.SMOKED,
-                cornerRadius = 24.dp
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = glassAppearance.onSmokedContent.copy(alpha = 0.85f)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (uiState.searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search songs, artists, albums...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = glassAppearance.onSmokedContent.copy(alpha = 0.65f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = glassAppearance.onSmokedContent
-                            ),
-                            cursorBrush = SolidColor(glassAppearance.pastelPillSurface),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("library_search_input")
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (uiState.searchQuery.isEmpty()) {
+                        Text(
+                            text = "Search songs, artists, albums...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear search",
-                                tint = glassAppearance.onSmokedContent
-                            )
-                        }
-                    }
+                    BasicTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("library_search_input")
+                    )
                 }
-            }
-        } else {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                    .height(48.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (uiState.searchQuery.isEmpty()) {
-                            Text(
-                                text = "Search songs, artists, albums...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = onSearchQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("library_search_input")
+                if (uiState.searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Clear search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                    if (uiState.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChange("") }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear search",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                 }
             }
@@ -382,9 +309,7 @@ fun LibraryScreen(
                 PullToRefreshDefaults.LoadingIndicator(
                     state = libraryPullState,
                     isRefreshing = uiState.isSyncing,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = if (glassAppearance.enabled) innerTopPadding else 0.dp)
+                    modifier = Modifier.align(Alignment.TopCenter)
                 )
             },
             modifier = pullModifier
@@ -480,207 +405,114 @@ fun LibraryScreen(
         }
     }
 
-    if (glassAppearance.enabled) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("library_screen")
-        ) {
-            libraryPullContent(Modifier.fillMaxSize(), 196.dp)
-
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.background.copy(alpha = 0.24f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-            ) {
-                ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
-                    LiquidGlassTopBar(
-                        title = "Library",
-                        subtitle = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
-                        leadingIcon = Icons.Rounded.FolderOpen,
-                        leadingContentDescription = "Browse folders",
-                        leadingTestTag = "library_folders_button",
-                        onLeadingClick = onOpenFolderBrowser,
-                        secondaryActionIcon = Icons.Rounded.Sync,
-                        secondaryActionContentDescription = "Sync device music",
-                        secondaryActionTestTag = "library_sync_button",
-                        onSecondaryActionClick = {
-                            if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
-                        },
-                        trailingIcon = Icons.Rounded.MoreHoriz,
-                        trailingContentDescription = "Settings",
-                        trailingTestTag = "library_settings_button",
-                        onTrailingClick = onOpenSettings
-                    )
-                }
-                searchBoxUi()
-                Spacer(Modifier.height(8.dp))
-                LiquidGlassSegmentedStrip(
-                    items = LibraryTab.entries,
-                    selectedItem = selectedTab,
-                    labelProvider = { it.label },
-                    onSelect = { selectedTab = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    testTagProvider = { tab -> "library_tab_${tab.name.lowercase()}" }
-                )
-            }
-
-            LiquidGlassMorphingStackMenu(
-                actions = listOf(
-                    GlassMorphStackAction(
-                        id = "new_playlist",
-                        label = "New Playlist",
-                        icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                        onClick = { showCreatePlaylistDialog = true }
-                    ),
-                    GlassMorphStackAction(
-                        id = "smart_playlist",
-                        label = "Smart Playlist",
-                        icon = Icons.Rounded.AutoAwesome,
-                        onClick = onCreateSmartPlaylist
-                    ),
-                    GlassMorphStackAction(
-                        id = "import_m3u",
-                        label = "Import .m3u",
-                        icon = Icons.Rounded.LibraryAdd,
-                        onClick = onImportM3uPlaylist
-                    ),
-                    GlassMorphStackAction(
-                        id = "browse_folders",
-                        label = "Browse Folders",
-                        icon = Icons.Rounded.FolderOpen,
-                        onClick = onOpenFolderBrowser
-                    )
-                ),
-                expanded = libraryStackExpanded,
-                onExpandedChange = { libraryStackExpanded = it },
-                collapsedTestTag = "library_glass_morph_fab",
-                sampleBackdrop = false,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = bottomContentPadding + 14.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (customBgActive) Modifier else Modifier.background(bgBrush)
             )
-        }
-    } else {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (customBgActive) Modifier else Modifier.background(bgBrush)
-                )
-                .testTag("library_screen")
-        ) {
-            ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Library",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onOpenFolderBrowser,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("library_folders_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
-                                contentDescription = "Browse folders",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
-                            },
-                            enabled = !uiState.isSyncing,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("library_sync_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Sync,
-                                contentDescription = "Sync device music",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        IconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("library_settings_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                tint = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (uiState.isSyncing) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ExpressiveLoadingIndicator(size = 42.dp)
-                    Spacer(Modifier.width(10.dp))
+            .testTag("library_screen")
+    ) {
+        ContextualSelectionTopBarHost(scopeSongs = uiState.songs) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Refreshing music...",
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "Library",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${uiState.allSongsCount} tracks • ${uiState.albums.size} albums",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenFolderBrowser,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_folders_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderOpen,
+                            contentDescription = "Browse folders",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (uiState.hasAudioPermission) onSyncClick() else onRequestPermissionClick()
+                        },
+                        enabled = !uiState.isSyncing,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_sync_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = "Sync device music",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("library_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
+        }
 
-            searchBoxUi()
-
-            ExpressiveConnectedButtonGroup(
-                items = LibraryTab.entries,
-                selectedItem = selectedTab,
-                labelProvider = { it.label },
-                onSelect = { selectedTab = it },
-                testTagProvider = { tab -> "library_tab_${tab.name.lowercase()}" },
-                unselectedContainerColor = extendedColors.pillTabInactiveBg,
+        if (uiState.isSyncing) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            )
-
-            libraryPullContent(Modifier.weight(1f), 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ExpressiveLoadingIndicator(size = 42.dp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "Refreshing music...",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+
+        searchBoxUi()
+
+        ExpressiveConnectedButtonGroup(
+            items = LibraryTab.entries,
+            selectedItem = selectedTab,
+            labelProvider = { it.label },
+            onSelect = { selectedTab = it },
+            testTagProvider = { tab -> "library_tab_${tab.name.lowercase()}" },
+            unselectedContainerColor = extendedColors.pillTabInactiveBg,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+
+        libraryPullContent(Modifier.weight(1f), 4.dp)
     }
 
     if (showCreatePlaylistDialog) {
@@ -1240,15 +1072,13 @@ fun EchoXSettingsSheet(
     onTogglePreferLocalLyrics: (Boolean) -> Unit = {},
     onImportM3uPlaylist: () -> Unit = {},
     onReplayFirstTimeSetup: () -> Unit = {},
-    onLiquidGlassEnabledChange: (Boolean) -> Unit = {},
-    onGlassBlurRadiusChange: (Float) -> Unit = {},
-    onGlassRefractionStrengthChange: (Float) -> Unit = {},
-    onGlassOpacityChange: (Float) -> Unit = {},
-    onGlassRimIntensityChange: (Float) -> Unit = {},
-    onSpringPhysicsEnabledChange: (Boolean) -> Unit = {},
-    onResetGlassTuning: () -> Unit = {},
+    onAppFontPresetChange: (AppFontPreset) -> Unit = {},
+    onFontFlexWidthChange: (Float) -> Unit = {},
+    onFontFlexRoundnessChange: (Float) -> Unit = {},
+    onHomeHeaderFontChange: (HomeHeaderFontOption) -> Unit = {},
     onPickCustomFont: () -> Unit = {},
-    onResetCustomFont: () -> Unit = {}
+    onResetCustomFont: () -> Unit = {},
+    onResetFontStudio: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val echoXHaptics = LocalEchoXHaptics.current
@@ -1431,20 +1261,14 @@ fun EchoXSettingsSheet(
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
-                LiquidGlassSettingsSection(
+                FontStudioSettingsSection(
                     uiState = uiState,
-                    onLiquidGlassEnabledChange = onLiquidGlassEnabledChange,
-                    onBlurRadiusChange = onGlassBlurRadiusChange,
-                    onRefractionStrengthChange = onGlassRefractionStrengthChange,
-                    onOpacityChange = onGlassOpacityChange,
-                    onRimIntensityChange = onGlassRimIntensityChange,
-                    onSpringPhysicsChange = onSpringPhysicsEnabledChange,
-                    onResetGlassTuning = onResetGlassTuning,
-                    onUseLiquidGlassPlayer = {
-                        onNowPlayingLookChange(NowPlayingLook.LIQUID_GLASS)
-                    },
+                    onAppFontPresetChange = onAppFontPresetChange,
+                    onFontFlexWidthChange = onFontFlexWidthChange,
+                    onFontFlexRoundnessChange = onFontFlexRoundnessChange,
+                    onHomeHeaderFontChange = onHomeHeaderFontChange,
                     onPickCustomFont = onPickCustomFont,
-                    onResetCustomFont = onResetCustomFont
+                    onResetFontStudio = onResetFontStudio
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
 
@@ -3325,7 +3149,7 @@ fun EchoXSettingsSheet(
                                     }
                                     Spacer(Modifier.width(8.dp))
                                     Icon(
-                                        imageVector = Icons.Rounded.OpenInNew,
+                                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                         contentDescription = "Open GPL v3 license",
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
@@ -3407,7 +3231,7 @@ fun EchoXSettingsSheet(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Icon(
-                                            imageVector = Icons.Rounded.OpenInNew,
+                                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                                             contentDescription = "Open Retro Music Player on GitHub",
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(13.dp)

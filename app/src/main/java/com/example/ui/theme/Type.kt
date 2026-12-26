@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -10,6 +11,64 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+enum class AppFontPreset(
+    val label: String,
+    val subtitle: String,
+    val defaultFlexWidth: Float = 100f,
+    val defaultFlexRoundness: Float = 100f
+) {
+    GOOGLE_SANS_ROUNDED(
+        label = "Google Sans Rounded",
+        subtitle = "Warm rounded geometric default",
+        defaultFlexWidth = 100f,
+        defaultFlexRoundness = 100f
+    ),
+    GOOGLE_SANS_FLEX_WIDE_ROUNDED(
+        label = "Wide Google Sans Flex Rounded",
+        subtitle = "Expanded variable width with rounded Flex strokes",
+        defaultFlexWidth = 138f,
+        defaultFlexRoundness = 100f
+    ),
+    GOOGLE_SANS_FLEX(
+        label = "Google Sans Flex",
+        subtitle = "Crisp geometric sans",
+        defaultFlexWidth = 100f,
+        defaultFlexRoundness = 0f
+    ),
+    OUTFIT(
+        label = "Outfit",
+        subtitle = "Modern wide-cut geometric sans"
+    ),
+    PLUS_JAKARTA_SANS(
+        label = "Plus Jakarta Sans",
+        subtitle = "Balanced editorial humanist sans"
+    ),
+    PLAYFAIR_DISPLAY(
+        label = "Playfair Display",
+        subtitle = "High-contrast serif display"
+    ),
+    CUSTOM(
+        label = "Custom Font",
+        subtitle = "Imported .ttf / .otf file"
+    );
+
+    val supportsFlexAxes: Boolean
+        get() = this == GOOGLE_SANS_ROUNDED ||
+            this == GOOGLE_SANS_FLEX_WIDE_ROUNDED ||
+            this == GOOGLE_SANS_FLEX
+}
+
+enum class HomeHeaderFontOption(val label: String) {
+    MATCH_APP("Match App"),
+    GOOGLE_SANS_ROUNDED("GS Rounded"),
+    GOOGLE_SANS_FLEX_WIDE_ROUNDED("Wide Flex Rounded"),
+    GOOGLE_SANS_FLEX("GS Flex"),
+    OUTFIT("Outfit"),
+    PLUS_JAKARTA_SANS("Plus Jakarta"),
+    PLAYFAIR_DISPLAY("Playfair"),
+    CUSTOM("Custom .ttf/.otf")
+}
+
 private val GoogleSansWeights = listOf(
     FontWeight.Light,
     FontWeight.Normal,
@@ -18,10 +77,16 @@ private val GoogleSansWeights = listOf(
     FontWeight.Bold
 )
 
-/**
- * Variable Google Sans Flex at a single optical size (`opsz`). Display text gets
- * tighter cuts while small labels stay open and crisp.
- */
+private val VariableFlexWeights = listOf(
+    FontWeight.Thin,
+    FontWeight.Light,
+    FontWeight.Normal,
+    FontWeight.Medium,
+    FontWeight.SemiBold,
+    FontWeight.Bold,
+    FontWeight.ExtraBold
+)
+
 @OptIn(ExperimentalTextApi::class)
 private fun googleSansFlexOptical(opticalSize: Float): FontFamily = FontFamily(
     GoogleSansWeights.map { weight ->
@@ -35,6 +100,43 @@ private fun googleSansFlexOptical(opticalSize: Float): FontFamily = FontFamily(
         )
     }
 )
+
+/**
+ * Builds a true variable Google Sans Flex Rounded [FontFamily] backed by
+ * `google_sans_rounded_regular.ttf` (which exposes `wdth` 25..151, `wght` 1..1000,
+ * `opsz` 6..144, and `GRAD` 0..100). When [roundness] drops below 35 near normal width,
+ * switches smoothly to the crisp unrounded geometric [GoogleSansFlexGeometricFontFamily].
+ */
+@OptIn(ExperimentalTextApi::class)
+fun buildGoogleSansFlexRoundedFontFamily(
+    width: Float = 100f,
+    roundness: Float = 100f
+): FontFamily {
+    val clampedWidth = width.coerceIn(75f, 150f)
+    val clampedRoundness = roundness.coerceIn(0f, 100f)
+    if (clampedRoundness < 35f && clampedWidth in 97f..103f) {
+        return GoogleSansFlexFontFamily
+    }
+    if (clampedRoundness >= 95f && clampedWidth in 98.5f..101.5f) {
+        return GoogleSansRoundedFontFamily
+    }
+    val opsz = (16f + (clampedRoundness / 100f) * 20f).coerceIn(6f, 144f)
+    val grade = ((clampedRoundness / 100f) * 14f).coerceIn(0f, 100f)
+    return FontFamily(
+        VariableFlexWeights.map { weight ->
+            Font(
+                resId = R.font.google_sans_rounded_regular,
+                weight = weight,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(weight.weight),
+                    FontVariation.Setting("wdth", clampedWidth),
+                    FontVariation.Setting("opsz", opsz),
+                    FontVariation.Setting("GRAD", grade)
+                )
+            )
+        }
+    )
+}
 
 val GoogleSansRoundedFontFamily: FontFamily = FontFamily(
     Font(R.font.google_sans_rounded_thin, FontWeight.Thin),
@@ -57,13 +159,24 @@ val GoogleSansRoundedThinFontFamily: FontFamily = FontFamily(
     Font(R.font.google_sans_rounded_thin, FontWeight.Normal)
 )
 
-val GoogleSansRoundedWideFontFamily: FontFamily = FontFamily(
-    Font(R.font.outfit, FontWeight.Bold),
-    Font(R.font.google_sans_rounded_bold, FontWeight.SemiBold),
-    Font(R.font.google_sans_rounded_medium, FontWeight.Medium)
-)
+val GoogleSansRoundedWideFontFamily: FontFamily =
+    buildGoogleSansFlexRoundedFontFamily(width = 138f, roundness = 100f)
 
 val GoogleSansFlexFontFamily: FontFamily = googleSansFlexOptical(16f)
+
+val OutfitFontFamily: FontFamily = FontFamily(
+    Font(R.font.outfit, FontWeight.Normal),
+    Font(R.font.outfit, FontWeight.Medium),
+    Font(R.font.outfit, FontWeight.SemiBold),
+    Font(R.font.outfit, FontWeight.Bold)
+)
+
+val PlusJakartaSansFontFamily: FontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+)
 
 val PlayfairDisplayFontFamily: FontFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.Normal),
@@ -71,6 +184,52 @@ val PlayfairDisplayFontFamily: FontFamily = FontFamily(
     Font(R.font.playfair_display, FontWeight.SemiBold),
     Font(R.font.playfair_display, FontWeight.Bold)
 )
+
+fun resolveAppFontFamily(
+    preset: AppFontPreset = AppFontPreset.GOOGLE_SANS_ROUNDED,
+    flexWidth: Float = 100f,
+    flexRoundness: Float = 100f,
+    customFontPath: String? = null
+): FontFamily = when (preset) {
+    AppFontPreset.GOOGLE_SANS_ROUNDED ->
+        buildGoogleSansFlexRoundedFontFamily(width = flexWidth, roundness = flexRoundness)
+    AppFontPreset.GOOGLE_SANS_FLEX_WIDE_ROUNDED ->
+        buildGoogleSansFlexRoundedFontFamily(width = flexWidth.coerceAtLeast(112f), roundness = flexRoundness.coerceAtLeast(50f))
+    AppFontPreset.GOOGLE_SANS_FLEX ->
+        if (flexRoundness >= 35f || flexWidth !in 97f..103f) {
+            buildGoogleSansFlexRoundedFontFamily(width = flexWidth, roundness = flexRoundness)
+        } else {
+            GoogleSansFlexFontFamily
+        }
+    AppFontPreset.OUTFIT -> OutfitFontFamily
+    AppFontPreset.PLUS_JAKARTA_SANS -> PlusJakartaSansFontFamily
+    AppFontPreset.PLAYFAIR_DISPLAY -> PlayfairDisplayFontFamily
+    AppFontPreset.CUSTOM ->
+        CustomFontManager.resolveFontFamily(customFontPath)
+            ?: buildGoogleSansFlexRoundedFontFamily(width = flexWidth, roundness = flexRoundness)
+}
+
+fun resolveHomeHeaderFontFamily(
+    option: HomeHeaderFontOption = HomeHeaderFontOption.MATCH_APP,
+    appPreset: AppFontPreset = AppFontPreset.GOOGLE_SANS_ROUNDED,
+    flexWidth: Float = 100f,
+    flexRoundness: Float = 100f,
+    customFontPath: String? = null
+): FontFamily = when (option) {
+    HomeHeaderFontOption.MATCH_APP ->
+        resolveAppFontFamily(appPreset, flexWidth, flexRoundness, customFontPath)
+    HomeHeaderFontOption.GOOGLE_SANS_ROUNDED -> GoogleSansRoundedFontFamily
+    HomeHeaderFontOption.GOOGLE_SANS_FLEX_WIDE_ROUNDED ->
+        buildGoogleSansFlexRoundedFontFamily(width = flexWidth.coerceAtLeast(138f), roundness = 100f)
+    HomeHeaderFontOption.GOOGLE_SANS_FLEX -> GoogleSansFlexFontFamily
+    HomeHeaderFontOption.OUTFIT -> OutfitFontFamily
+    HomeHeaderFontOption.PLUS_JAKARTA_SANS -> PlusJakartaSansFontFamily
+    HomeHeaderFontOption.PLAYFAIR_DISPLAY -> PlayfairDisplayFontFamily
+    HomeHeaderFontOption.CUSTOM ->
+        CustomFontManager.resolveFontFamily(customFontPath) ?: GoogleSansRoundedFontFamily
+}
+
+val LocalHomeHeaderFontFamily = staticCompositionLocalOf<FontFamily> { GoogleSansRoundedFontFamily }
 
 private fun TextStyle.withAppFont(customFont: FontFamily?): TextStyle {
     val family = customFont ?: GoogleSansRoundedFontFamily
@@ -158,8 +317,8 @@ private val BaseSonoraTypography = Typography(
 )
 
 /**
- * Builds the app-wide Material 3 typography using either the user's custom `.ttf`/`.otf`
- * font or the default Google Sans Rounded font family.
+ * Builds the app-wide Material 3 typography using the resolved [FontFamily]
+ * (selected preset, Flex width/roundness axes, or imported `.ttf`/`.otf`).
  */
 fun buildAppTypography(customFont: FontFamily? = null): Typography = with(BaseSonoraTypography) {
     Typography(

@@ -469,10 +469,10 @@ enum class NowPlayingLook(val label: String) {
     EXPRESSIVE_PLUS("Expressive+"),
     CARD_STYLE("Card Style"),
     EXTERA("Extera"),
+    ACCORD("Accord"),
     EDITORIAL("Editorial"),
     POSTER("Poster"),
-    SHIFT("Shift"),
-    LIQUID_GLASS("Liquid Glass")
+    SHIFT("Shift")
 }
 
 enum class MiniPlayerStyle(val label: String) {
@@ -511,7 +511,10 @@ fun SonoraTheme(
     hapticStrength: HapticStrength = HapticStrength.MEDIUM,
     springPhysicsEnabled: Boolean = true,
     customFontPath: String? = null,
-    liquidGlassEnabled: Boolean = false,
+    appFontPreset: AppFontPreset = AppFontPreset.GOOGLE_SANS_ROUNDED,
+    fontFlexWidth: Float = 100f,
+    fontFlexRoundness: Float = 100f,
+    homeHeaderFont: HomeHeaderFontOption = HomeHeaderFontOption.MATCH_APP,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -522,8 +525,8 @@ fun SonoraTheme(
     }
 
     var extractedPalette by remember { mutableStateOf<AlbumArtPalette?>(null) }
-    LaunchedEffect(albumArtTheme, liquidGlassEnabled, activeArtUri) {
-        extractedPalette = if ((albumArtTheme || liquidGlassEnabled) && !activeArtUri.isNullOrBlank()) {
+    LaunchedEffect(albumArtTheme, activeArtUri) {
+        extractedPalette = if (albumArtTheme && !activeArtUri.isNullOrBlank()) {
             extractAlbumArtPalette(context, activeArtUri)
         } else {
             null
@@ -583,11 +586,31 @@ fun SonoraTheme(
     )
     ExpressiveMotion.currentIntensity = animationIntensity
 
-    val customFontFamily = remember(customFontPath) {
-        CustomFontManager.resolveFontFamily(customFontPath)
+    val resolvedFontFamily = remember(appFontPreset, fontFlexWidth, fontFlexRoundness, customFontPath) {
+        resolveAppFontFamily(
+            preset = appFontPreset,
+            flexWidth = fontFlexWidth,
+            flexRoundness = fontFlexRoundness,
+            customFontPath = customFontPath
+        )
     }
-    val appTypography = remember(customFontFamily) {
-        buildAppTypography(customFontFamily)
+    val resolvedHomeHeaderFont = remember(
+        homeHeaderFont,
+        appFontPreset,
+        fontFlexWidth,
+        fontFlexRoundness,
+        customFontPath
+    ) {
+        resolveHomeHeaderFontFamily(
+            option = homeHeaderFont,
+            appPreset = appFontPreset,
+            flexWidth = fontFlexWidth,
+            flexRoundness = fontFlexRoundness,
+            customFontPath = customFontPath
+        )
+    }
+    val appTypography = remember(resolvedFontFamily) {
+        buildAppTypography(resolvedFontFamily)
     }
 
     CompositionLocalProvider(
@@ -595,7 +618,8 @@ fun SonoraTheme(
         LocalAlbumArtPalette provides extractedPalette,
         LocalReducedMotion provides reducedMotion,
         LocalAnimationIntensity provides animationIntensity,
-        LocalEchoXHaptics provides echoXHaptics
+        LocalEchoXHaptics provides echoXHaptics,
+        LocalHomeHeaderFontFamily provides resolvedHomeHeaderFont
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

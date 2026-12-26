@@ -130,6 +130,7 @@ import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.GoogleSansFlexFontFamily
 import com.example.ui.theme.GoogleSansRoundedBoldFontFamily
 import com.example.ui.theme.LocalEchoXExtendedColors
+import com.example.ui.theme.LocalHomeHeaderFontFamily
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -503,9 +504,10 @@ private fun RetroDefaultHomeTopBar(
                 append("Flow")
             }
         }
+        val homeHeaderFontFamily = LocalHomeHeaderFontFamily.current
         Text(
             text = brandTitle,
-            fontFamily = GoogleSansFlexFontFamily,
+            fontFamily = homeHeaderFontFamily,
             fontSize = 26.sp,
             letterSpacing = (-0.5).sp,
             maxLines = 1,
@@ -576,6 +578,7 @@ private fun ScenicWelcomeBannerCard(
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val homeHeaderFontFamily = LocalHomeHeaderFontFamily.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val corner by animateDpAsState(
@@ -654,7 +657,7 @@ private fun ScenicWelcomeBannerCard(
                     )
                     Text(
                         text = "Customize",
-                        fontFamily = GoogleSansFlexFontFamily,
+                        fontFamily = homeHeaderFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 11.sp,
                         color = Color.White
@@ -706,14 +709,14 @@ private fun ScenicWelcomeBannerCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Welcome,",
-                        fontFamily = GoogleSansFlexFontFamily,
+                        fontFamily = homeHeaderFontFamily,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         color = Color.White.copy(alpha = 0.94f)
                     )
                     Text(
                         text = displayName,
-                        fontFamily = GoogleSansRoundedBoldFontFamily,
+                        fontFamily = homeHeaderFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 24.sp,
                         lineHeight = 28.sp,

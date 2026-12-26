@@ -1,7 +1,7 @@
 GNU GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007 (or any later version)
 
-Copyright (C) 2026 EchoX contributors
+Copyright (C) 2026 BitFlow contributors (formerly EchoX)
 Telegram: https://t.me/undyingterminal
 
 This program is free software: you can redistribute it and/or modify
@@ -22,17 +22,22 @@ https://www.gnu.org/licenses/gpl-3.0.txt
 
 Third-Party Attributions:
 
-1. exteraGram (https://github.com/exteraSquad/exteraGram)
+1. Retro Music Player (https://github.com/RetroMusicPlayer/RetroMusicPlayer)
+   License: GNU General Public License v3.0 (GPL-3.0)
+   Default Home screen layout, welcome banner, quick action pills, and Suggestions
+   collage inspired by and adapted in RetroDefaultHomeSection.kt.
+
+2. exteraGram (https://github.com/exteraSquad/exteraGram)
    Copyright (C) 2022-2026 @exteraGram
    License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
    Adapted in ExteraPlayer.kt, ExteraPlayerComponents.kt, and ExteraMiniPlayer.kt.
 
-2. Koda (com.ivor.ivormusic) by Ivor
+3. Koda (com.ivor.ivormusic) by Ivor
    Editorial two-tone player look, morphing die-cut polygon artwork, italic serif
    headline, and asymmetric PLAY/PAUSE word-pill layout inspired by and adapted in
    EditorialPlayer.kt.
 
-3. Shift (https://github.com/isaiahscape/shift)
+4. Shift (https://github.com/isaiahscape/shift)
    License: GNU General Public License v3.0 (GPL-3.0)
    Shift Apple-style player, Poster player layout, swept word-by-word lyrics,
    and swipeable visual layout picker adapted in
@@ -40,15 +45,15 @@ Third-Party Attributions:
    NowPlayingLayoutPicker.kt. Upstream inspirations credited by Shift: ReChord
    (@dabestakoh) and BitChord (Kushagra Singh & contributors).
 
-4. Mochy Music (https://github.com/realidkroo/Mochy-Music) by @realidkroo
+5. Mochy Music (https://github.com/realidkroo/Mochy-Music) by @realidkroo
    License: GNU General Public License v3.0 (GPL-3.0)
    Poster skin concept (curved bottom rim artwork mask and curved seek arc with
    tangent-rotated timestamps).
 
-5. Auris by OreoMuncher45
+6. Auris by OreoMuncher45
    Lyrics loading shimmer skeleton placeholder concept.
 
-6. Open-source libraries (Apache License 2.0):
+7. Open-source libraries (Apache License 2.0):
    - AndroidX (Compose, Material 3, Media3, Room, Navigation, DataStore, Lifecycle)
    - Miuix (top.yukonga.miuix)
    - Coil (io.coil-kt)

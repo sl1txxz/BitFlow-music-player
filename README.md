@@ -65,10 +65,13 @@ Build Debug APK, Release APK, and Release AAB:
 ```
 
 ## CI / GitHub Actions
-The workflow at `.github/workflows/build.yml` runs on every push to `main`/`master` and manual dispatch to:
-1. Restore the signing keystore from `debug.keystore.base64` (falling back to the `DEBUG_KEYSTORE_BASE64` secret or a generated keystore if needed).
-2. Build the Debug and Release APKs with `./gradlew :app:assembleDebug :app:assembleRelease --no-daemon`.
-3. Upload the APKs as `BitFlow-debug-apk` and `BitFlow-release-apk` artifacts.
+The workflow at `.github/workflows/build.yml` runs on every push to `main`/`master`, pull request, version tag (`v*`), and manual dispatch to:
+1. Set up JDK 21 and Android SDK with API 37/36 compatibility and symlinking.
+2. Restore the signing keystore from `debug.keystore.base64` (falling back to the `DEBUG_KEYSTORE_BASE64` secret or generating a temporary debug keystore for external PRs/forks).
+3. Run local unit and Robolectric tests (`./gradlew :app:testDebugUnitTest --no-daemon`).
+4. Build Debug APK, Release APK, and Release Bundle (`./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon`).
+5. Upload the outputs as `BitFlow-debug-apk`, `BitFlow-release-apk`, and `BitFlow-release-bundle` artifacts.
+6. Automatically draft and publish a GitHub Release with assets when a release tag is pushed.
 
 ## Community
 - **Telegram**: [t.me/undyingterminal](https://t.me/undyingterminal) — updates, feedback, and discussion.

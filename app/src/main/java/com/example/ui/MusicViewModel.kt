@@ -44,8 +44,10 @@ import com.example.player.PlaybackProgress
 import com.example.player.PlaybackUiState
 import com.example.ui.screens.HomeSectionId
 import com.example.ui.theme.AnimationIntensity
+import com.example.ui.theme.AppFontPreset
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.HomeHeaderFontOption
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.CustomFontManager
@@ -179,11 +181,10 @@ data class MusicLibraryUiState(
     val preferLocalLyrics: Boolean = false,
     val firstTimeSetupCompleted: Boolean = false,
     val hasExistingUserFootprint: Boolean = false,
-    val liquidGlassEnabled: Boolean = false,
-    val glassBlurRadiusDp: Float = 20f,
-    val glassRefractionStrength: Float = 0.65f,
-    val glassOpacity: Float = 0.52f,
-    val glassRimIntensity: Float = 0.72f
+    val appFontPreset: AppFontPreset = AppFontPreset.GOOGLE_SANS_ROUNDED,
+    val fontFlexWidth: Float = 100f,
+    val fontFlexRoundness: Float = 100f,
+    val homeHeaderFont: HomeHeaderFontOption = HomeHeaderFontOption.MATCH_APP
 ) {
     /** Returns the saved customization profile for [look], falling back to flat active fields. */
     fun settingsFor(look: NowPlayingLook): NowPlayingLookSettings =
@@ -463,11 +464,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             preferLocalLyrics = inter.prefs.preferLocalLyrics,
             firstTimeSetupCompleted = inter.prefs.firstTimeSetupCompleted,
             hasExistingUserFootprint = inter.prefs.hasPersistedPreferences || unfiltered.isNotEmpty(),
-            liquidGlassEnabled = inter.prefs.liquidGlassEnabled,
-            glassBlurRadiusDp = inter.prefs.glassBlurRadiusDp,
-            glassRefractionStrength = inter.prefs.glassRefractionStrength,
-            glassOpacity = inter.prefs.glassOpacity,
-            glassRimIntensity = inter.prefs.glassRimIntensity
+            appFontPreset = inter.prefs.appFontPreset,
+            fontFlexWidth = inter.prefs.fontFlexWidth,
+            fontFlexRoundness = inter.prefs.fontFlexRoundness,
+            homeHeaderFont = inter.prefs.homeHeaderFont
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -1024,7 +1024,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             errorMessage = null
                         )
                     }
-                    if (matchesActiveSong && activeSong != null) {
+                    if (matchesActiveSong) {
                         EchoXLyricsWidgetProvider.onLyricsUpdated(
                             context = getApplication(),
                             song = activeSong,
@@ -1242,28 +1242,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefsRepository.setSpringPhysicsEnabled(enabled) }
     }
 
-    fun setLiquidGlassEnabled(enabled: Boolean) {
-        viewModelScope.launch { prefsRepository.setLiquidGlassEnabled(enabled) }
+    fun setAppFontPreset(preset: AppFontPreset) {
+        viewModelScope.launch { prefsRepository.setAppFontPreset(preset) }
     }
 
-    fun setGlassBlurRadiusDp(radiusDp: Float) {
-        viewModelScope.launch { prefsRepository.setGlassBlurRadiusDp(radiusDp) }
+    fun setFontFlexWidth(width: Float) {
+        viewModelScope.launch { prefsRepository.setFontFlexWidth(width) }
     }
 
-    fun setGlassRefractionStrength(strength: Float) {
-        viewModelScope.launch { prefsRepository.setGlassRefractionStrength(strength) }
+    fun setFontFlexRoundness(roundness: Float) {
+        viewModelScope.launch { prefsRepository.setFontFlexRoundness(roundness) }
     }
 
-    fun setGlassOpacity(opacity: Float) {
-        viewModelScope.launch { prefsRepository.setGlassOpacity(opacity) }
+    fun setHomeHeaderFont(option: HomeHeaderFontOption) {
+        viewModelScope.launch { prefsRepository.setHomeHeaderFont(option) }
     }
 
-    fun setGlassRimIntensity(intensity: Float) {
-        viewModelScope.launch { prefsRepository.setGlassRimIntensity(intensity) }
-    }
-
-    fun resetGlassTuning() {
-        viewModelScope.launch { prefsRepository.resetGlassTuning() }
+    fun resetFontStudio() {
+        viewModelScope.launch {
+            _customFontError.value = null
+            val currentPath = uiState.value.customFontPath
+            if (!currentPath.isNullOrBlank()) {
+                CustomFontManager.clearCustomFont(app, currentPath)
+                prefsRepository.setCustomFont(null, null)
+            }
+            prefsRepository.resetFontStudio()
+            _events.emit("Restored default Google Sans Rounded font")
+        }
     }
 
     fun importCustomFont(uri: android.net.Uri) {
@@ -1287,7 +1292,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val currentPath = uiState.value.customFontPath
             CustomFontManager.clearCustomFont(app, currentPath)
             prefsRepository.setCustomFont(null, null)
-            _events.emit("Restored Google Sans Flex font")
+            _events.emit("Restored Google Sans Rounded font")
         }
     }
 

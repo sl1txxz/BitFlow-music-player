@@ -190,10 +190,6 @@ import com.example.ui.components.LocalCustomBackgroundConfig
 import com.example.ui.components.PlayerProfileQuickActionsRow
 import com.example.ui.components.PlayerProfileSelectorRow
 import com.example.ui.components.formatDuration
-import com.example.ui.glass.LiquidGlassSegmentedStrip
-import com.example.ui.glass.LiquidGlassSurface
-import com.example.ui.glass.LiquidGlassVariant
-import com.example.ui.glass.LocalLiquidGlassAppearance
 import com.example.ui.theme.AlbumArtPalette
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.ExpressiveMotion
@@ -280,23 +276,6 @@ fun MiniPlayerBar(
         Modifier
     }
 
-    val glassAppearance = LocalLiquidGlassAppearance.current
-    val resolvedMiniBg = if (glassAppearance.enabled) {
-        glassAppearance.smokedSurface.copy(alpha = (glassAppearance.effectiveOpacity + 0.14f).coerceIn(0.45f, 0.88f))
-    } else {
-        miniBarColor
-    }
-    val resolvedMiniBorder = if (glassAppearance.enabled) {
-        BorderStroke(
-            width = 1.dp,
-            brush = Brush.linearGradient(
-                colors = listOf(glassAppearance.rimHighlightLight, glassAppearance.rimHighlightDark)
-            )
-        )
-    } else {
-        null
-    }
-
     val density = LocalDensity.current
     Box(
         modifier = modifier.fillMaxWidth()
@@ -315,9 +294,8 @@ fun MiniPlayerBar(
 
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = resolvedMiniBg,
-            border = resolvedMiniBorder,
-            shadowElevation = if (glassAppearance.enabled) 10.dp else 8.dp,
+            color = miniBarColor,
+            shadowElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -1082,7 +1060,7 @@ fun NowPlayingOverlay(
     val isEditorialLook = liveDraft.nowPlayingLook == NowPlayingLook.EDITORIAL
     val isPosterLook = liveDraft.nowPlayingLook == NowPlayingLook.POSTER
     val isShiftLook = liveDraft.nowPlayingLook == NowPlayingLook.SHIFT
-    val isLiquidGlassLook = liveDraft.nowPlayingLook == NowPlayingLook.LIQUID_GLASS
+    val isAccordLook = liveDraft.nowPlayingLook == NowPlayingLook.ACCORD
     val isLightCardStyle = isCardStyleLook && !isDarkTheme
     val useLightMenuChrome = isLightCardStyle || ((isExteraLook || isEditorialLook) && !isDarkTheme)
     val hasRichPaletteLook = isExpressiveLook || isExpressivePlusLook
@@ -1133,10 +1111,17 @@ fun NowPlayingOverlay(
                         (if (isDarkTheme) Color(0xFF140F11) else Color(0xFFEDE6DF)).copy(alpha = 0.62f)
                     )
                 )
-                NowPlayingLook.POSTER, NowPlayingLook.SHIFT, NowPlayingLook.LIQUID_GLASS -> Brush.verticalGradient(
+                NowPlayingLook.POSTER, NowPlayingLook.SHIFT -> Brush.verticalGradient(
                     colors = listOf(
                         expBgTop.copy(alpha = 0.48f),
                         Color(0xFF141417).copy(alpha = 0.72f)
+                    )
+                )
+                NowPlayingLook.ACCORD -> Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFF0E1715).copy(alpha = 0.56f),
+                        expBgTop.copy(alpha = 0.44f),
+                        Color(0xFF0A0D0E).copy(alpha = 0.72f)
                     )
                 )
                 NowPlayingLook.DEFAULT -> Brush.verticalGradient(
@@ -1161,8 +1146,11 @@ fun NowPlayingOverlay(
                     val c = if (isDarkTheme) Color(0xFF1A1416) else Color(0xFFF4EFEA)
                     Brush.verticalGradient(colors = listOf(c, c))
                 }
-                NowPlayingLook.POSTER, NowPlayingLook.SHIFT, NowPlayingLook.LIQUID_GLASS -> Brush.verticalGradient(
+                NowPlayingLook.POSTER, NowPlayingLook.SHIFT -> Brush.verticalGradient(
                     colors = listOf(Color(0xFF18161C), Color(0xFF121216))
+                )
+                NowPlayingLook.ACCORD -> Brush.linearGradient(
+                    colors = listOf(Color(0xFF0E1715), Color(0xFF101417), Color(0xFF0A0D0E))
                 )
                 NowPlayingLook.DEFAULT -> Brush.verticalGradient(colors = listOf(animatedBaseBg, deeperTint, NowPlayingBerryDeep))
             }
@@ -1172,18 +1160,18 @@ fun NowPlayingOverlay(
         NowPlayingLook.EXPRESSIVE -> Color.Black.copy(alpha = 0.30f)
         NowPlayingLook.EXPRESSIVE_PLUS -> Color.Black.copy(alpha = 0.46f)
         NowPlayingLook.CARD_STYLE -> rawCardStylePalette.cardSurface
-        NowPlayingLook.EXTERA, NowPlayingLook.EDITORIAL, NowPlayingLook.POSTER, NowPlayingLook.SHIFT, NowPlayingLook.LIQUID_GLASS -> Color.Transparent
+        NowPlayingLook.EXTERA, NowPlayingLook.EDITORIAL, NowPlayingLook.POSTER, NowPlayingLook.SHIFT, NowPlayingLook.ACCORD -> Color.Transparent
         NowPlayingLook.DEFAULT -> NowPlayingControlSurface
     }
     val menuAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) lerp(rawCardStylePalette.playCard, Color.Black, 0.52f) else rawCardStylePalette.onActiveChipCard
-        isExteraLook || isEditorialLook || isPosterLook || isShiftLook || isLiquidGlassLook -> expPillAccent
+        isExteraLook || isEditorialLook || isPosterLook || isShiftLook || isAccordLook -> expPillAccent
         hasRichPaletteLook -> expPillAccent
         else -> NowPlayingPlaySurface
     }
     val menuOnAccentColor = when {
         isCardStyleLook -> if (isLightCardStyle) Color.White else Color(0xFF062024)
-        isExteraLook || isEditorialLook || isPosterLook || isShiftLook || isLiquidGlassLook -> expOnPillAccent
+        isExteraLook || isEditorialLook || isPosterLook || isShiftLook || isAccordLook -> expOnPillAccent
         hasRichPaletteLook -> expOnPillAccent
         else -> NowPlayingPlayIcon
     }
@@ -1195,7 +1183,7 @@ fun NowPlayingOverlay(
     val menuContainerColor = when {
         isCardStyleLook -> if (isLightCardStyle) Color(0xFFF3F7F7) else Color(0xFF15181A)
         isExteraLook || isEditorialLook -> if (isDarkTheme) Color(0xFF1E1D1C) else Color(0xFFF5F4F2)
-        isPosterLook || isShiftLook -> Color(0xFF1C1C22)
+        isPosterLook || isShiftLook || isAccordLook -> Color(0xFF1C1C22)
         isExpressivePlusLook -> Color(0xFF18181C)
         isExpressiveLook -> expMenuBg.copy(alpha = 1f)
         else -> NowPlayingDockBackground
@@ -1717,22 +1705,6 @@ fun NowPlayingOverlay(
                                         color = menuAccentColor
                                     )
                                 }
-                                val glassForMenu = LocalLiquidGlassAppearance.current
-                                if (glassForMenu.enabled || isLiquidGlassLook) {
-                                    val speedPresets = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
-                                    val nearestSpeed = speedPresets.minByOrNull { abs(it - playbackState.playbackSpeed) } ?: 1.0f
-                                    Spacer(Modifier.height(6.dp))
-                                    LiquidGlassSegmentedStrip(
-                                        items = speedPresets,
-                                        selectedItem = nearestSpeed,
-                                        labelProvider = { spd ->
-                                            if (spd == 1.0f || spd == 2.0f) "${spd.toInt()}×" else "${spd}×"
-                                        },
-                                        onSelect = onSpeedChange,
-                                        sampleBackdrop = false,
-                                        testTagProvider = { spd -> "now_playing_speed_preset_${spd}" }
-                                    )
-                                }
                                 Slider(
                                     value = playbackState.playbackSpeed,
                                     onValueChange = { raw ->
@@ -1800,30 +1772,44 @@ fun NowPlayingOverlay(
                     }
                 }
 
-                if (isLiquidGlassLook) {
-                    LiquidGlassNowPlayingContent(
+                if (isAccordLook) {
+                    AccordNowPlayingContent(
                         song = song,
                         playbackState = playbackState,
                         favoriteSong = favoriteSong,
                         lyricsState = lyricsState,
                         albumArtPalette = albumArtPalette,
+                        artCornerRadiusDp = liveDraft.artCornerRadiusDp,
+                        showArtShadow = liveDraft.showArtShadow,
                         showArtistName = liveDraft.showArtistName,
+                        showAlbumName = liveDraft.showAlbumName,
+                        showTrackBadge = liveDraft.showTrackBadge,
                         showFavoriteButton = liveDraft.showFavoriteButton,
+                        showLyricsPreview = liveDraft.showLyricsPreview,
+                        showBottomDock = liveDraft.showBottomDock,
                         showSeekTimes = liveDraft.showSeekTimes,
                         showRemainingTime = liveDraft.showRemainingTime,
-                        showLyricsPreview = liveDraft.showLyricsPreview,
                         showSecondaryControls = liveDraft.showSecondaryControls,
+                        showVolumeSlider = liveDraft.showVolumeSlider,
                         playPauseArtZoom = liveDraft.playPauseArtZoom,
+                        titleScale = liveDraft.titleScale,
+                        controlScale = liveDraft.controlScale,
                         lyricsTextScale = liveDraft.lyricsTextScale,
+                        accentMode = liveDraft.nowPlayingAccentMode,
                         lyricsOffsetMs = lyricsOffsetMs,
                         lyricsRomanizationEnabled = lyricsRomanizationEnabled,
+                        liveArtScale = liveArtScale,
+                        onLiveArtScaleChange = { liveArtScale = it },
+                        onAlbumArtScaleCommit = handleArtScaleCommit,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
                         onCollapse = onCollapse,
                         onPrepareLyrics = onPrepareLyrics,
                         onOpenFullLyricsEditor = { showLyricsPanel = true },
-                        onOpenQueue = { showQueueSheet = true },
                         onOpenMoreMenu = { audioMenuExpanded = true },
-                        moreDropdownContent = { playerMoreMenu() },
+                        moreDropdownContent = playerMoreMenu,
                         onScrubStateChange = { isScrubbingSeekBar = it },
+                        onSubPaneOpenChange = { playerSubPaneOpen = it },
                         onSeekTo = onSeekTo,
                         onToggleFavorite = { onToggleFavorite(song) },
                         onToggleShuffle = onToggleShuffle,
@@ -1831,7 +1817,7 @@ fun NowPlayingOverlay(
                         onSkipPrevious = rawSkipPrevious,
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipNext = rawSkipNext,
-                        onSpeedChange = onSpeedChange
+                        onSelectQueueIndex = onSelectQueueIndex
                     )
                 } else if (isPosterLook) {
                     PosterNowPlayingContent(

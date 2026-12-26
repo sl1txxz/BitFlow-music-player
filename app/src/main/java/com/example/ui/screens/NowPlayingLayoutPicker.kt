@@ -120,7 +120,7 @@ internal fun lookSubtitle(look: NowPlayingLook): String = when (look) {
     NowPlayingLook.EDITORIAL -> "Two-tone magazine layout with asymmetric word-pill"
     NowPlayingLook.POSTER -> "Curved bottom rim cover, arc scrubber & right pill rail"
     NowPlayingLook.SHIFT -> "Minimal rounded square cover, hairline scrubber & volume"
-    NowPlayingLook.LIQUID_GLASS -> "Full-bleed blurred art with morphing dark & pastel glass"
+    NowPlayingLook.ACCORD -> "Diagonal studio gradient, bold controls & inline lyrics/queue"
 }
 
 @Composable
@@ -506,7 +506,7 @@ internal fun LayoutMiniPreview(
         NowPlayingLook.EXPRESSIVE_PLUS -> MiniExpressivePlusPreview(songTitle, songArtist, artUri, seed)
         NowPlayingLook.EXPRESSIVE -> MiniDefaultPreview(songTitle, songArtist, artUri, softTint, deep, expressive = true)
         NowPlayingLook.DEFAULT -> MiniDefaultPreview(songTitle, songArtist, artUri, lerp(Color(0xFF231828), seed, 0.3f), Color(0xFF140D19), expressive = false)
-        NowPlayingLook.LIQUID_GLASS -> MiniLiquidGlassPreview(songTitle, songArtist, artUri, seed, deep)
+        NowPlayingLook.ACCORD -> MiniAccordPreview(songTitle, songArtist, artUri, seed, deep)
     }
 }
 
@@ -971,109 +971,61 @@ private fun MiniWavyBar(color: Color, withThumb: Boolean = false) {
 }
 
 @Composable
-private fun MiniLiquidGlassPreview(
+private fun MiniAccordPreview(
     title: String,
     artist: String,
     artUri: String?,
     seed: Color,
     deep: Color
 ) {
-    val pastelTint = lerp(seed, Color(0xFFEBE8FF), 0.72f)
-    Box(
+    val accent = lerp(seed, Color(0xFFD8F3DC), 0.42f)
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(lerp(seed, Color(0xFF283148), 0.45f), deep)))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(lerp(Color(0xFF0E1715), seed, 0.34f), deep, Color(0xFF0A0D0E)),
+                    start = Offset.Zero,
+                    end = Offset(400f, 900f)
+                )
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        if (!artUri.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.25f))
-            )
-            com.example.ui.components.AlbumArtwork(
-                artUri = artUri,
-                contentDescription = null,
-                shape = RoundedCornerShape(0.dp),
-                modifier = Modifier.fillMaxSize()
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.56f))
-                        )
-                    )
-            )
+        Box(Modifier.width(26.dp).height(3.dp).clip(CircleShape).background(Color.White.copy(0.4f)))
+        AlbumArtwork(
+            artUri = artUri,
+            contentDescription = null,
+            shape = RoundedCornerShape(16.dp),
+            iconSize = 36.dp,
+            decodeSizePx = 320,
+            modifier = Modifier.fillMaxWidth(0.9f).aspectRatio(1f)
+        )
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(artist, color = Color.White.copy(0.7f), fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(18.dp).clip(CircleShape).background(accent.copy(0.28f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Star, null, tint = accent, modifier = Modifier.size(10.dp))
+            }
         }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(pastelTint.copy(alpha = 0.85f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, null, tint = Color(0xFF131720), modifier = Modifier.size(12.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(pastelTint.copy(alpha = 0.85f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.MoreVert, null, tint = Color(0xFF131720), modifier = Modifier.size(11.dp))
-                }
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(0.22f))) {
+            Box(Modifier.fillMaxWidth(0.48f).fillMaxHeight().clip(CircleShape).background(accent))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            Box(Modifier.size(34.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Pause, null, tint = Color(0xFF0D1412), modifier = Modifier.size(18.dp))
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 22.dp, height = 28.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(pastelTint.copy(alpha = 0.86f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.SkipPrevious, null, tint = Color(0xFF131720), modifier = Modifier.size(13.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(width = 36.dp, height = 30.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0xFF13161E).copy(alpha = 0.72f))
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Pause, null, tint = Color.White, modifier = Modifier.size(15.dp))
-                }
-                Box(
-                    modifier = Modifier
-                        .size(width = 22.dp, height = 28.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(pastelTint.copy(alpha = 0.86f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.SkipNext, null, tint = Color(0xFF131720), modifier = Modifier.size(13.dp))
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(title, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(artist, color = Color.White.copy(alpha = 0.76f), fontSize = 8.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
-                    Box(Modifier.fillMaxWidth(0.54f).fillMaxHeight().clip(CircleShape).background(pastelTint))
-                }
-            }
+            Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Icon(Icons.Rounded.Lyrics, null, tint = accent, modifier = Modifier.size(12.dp))
+            Icon(Icons.Rounded.Shuffle, null, tint = Color.White.copy(0.6f), modifier = Modifier.size(12.dp))
+            Icon(Icons.Rounded.Repeat, null, tint = Color.White.copy(0.6f), modifier = Modifier.size(12.dp))
+            Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = Color.White.copy(0.6f), modifier = Modifier.size(12.dp))
         }
     }
 }

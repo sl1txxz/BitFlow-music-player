@@ -71,9 +71,6 @@ import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.ContextualSelectionTopBarHost
 import com.example.ui.components.SongListItem
 import com.example.ui.components.formatDuration
-import com.example.ui.glass.LocalLiquidGlassAppearance
-import com.example.ui.glass.LocalLiquidGlassRadialController
-import com.example.ui.glass.RadialMenuAction
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -87,9 +84,6 @@ fun AlbumsGridContent(
     onShuffleAlbum: ((AlbumGroup) -> Unit)? = null,
     onQueueAlbum: ((AlbumGroup) -> Unit)? = null
 ) {
-    val glassAppearance = LocalLiquidGlassAppearance.current
-    val radialController = LocalLiquidGlassRadialController.current
-    val haptics = LocalHapticFeedback.current
     if (albums.isEmpty()) {
         Box(
             modifier = Modifier
@@ -127,73 +121,20 @@ fun AlbumsGridContent(
             contentType = { "album_grid_card" }
         ) { album ->
             val cardShape = RoundedCornerShape(22.dp)
-            var cardCenterInWindow by remember(album.albumKey) { mutableStateOf(Offset.Zero) }
             Surface(
                 shape = cardShape,
-                color = if (glassAppearance.enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onGloballyPositioned { coords ->
-                        val pos = coords.positionInWindow()
-                        cardCenterInWindow = Offset(
-                            x = pos.x + coords.size.width / 2f,
-                            y = pos.y + coords.size.height / 2f
-                        )
-                    }
                     .clip(cardShape)
-                    .combinedClickable(
-                        onClick = { onAlbumClick(album) },
-                        onLongClick = {
-                            if (glassAppearance.enabled && radialController != null) {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                radialController.show(
-                                    anchorInWindow = cardCenterInWindow,
-                                    title = album.title,
-                                    actions = listOfNotNull(
-                                        onPlayAlbum?.let { play ->
-                                            RadialMenuAction(
-                                                id = "album_play",
-                                                label = "Play Album",
-                                                icon = Icons.Rounded.PlayArrow,
-                                                onClick = { play(album) }
-                                            )
-                                        },
-                                        onShuffleAlbum?.let { shuffle ->
-                                            RadialMenuAction(
-                                                id = "album_shuffle",
-                                                label = "Shuffle",
-                                                icon = Icons.Rounded.Shuffle,
-                                                onClick = { shuffle(album) }
-                                            )
-                                        },
-                                        onQueueAlbum?.let { queue ->
-                                            RadialMenuAction(
-                                                id = "album_queue",
-                                                label = "Add to Queue",
-                                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                                onClick = { queue(album) }
-                                            )
-                                        },
-                                        RadialMenuAction(
-                                            id = "album_open",
-                                            label = "Open Album",
-                                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                                            onClick = { onAlbumClick(album) }
-                                        )
-                                    )
-                                )
-                            } else {
-                                onAlbumClick(album)
-                            }
-                        }
-                    )
+                    .clickable(onClick = { onAlbumClick(album) })
             ) {
-                Column(modifier = Modifier.padding(if (glassAppearance.enabled) 4.dp else 10.dp)) {
+                Column(modifier = Modifier.padding(10.dp)) {
                     AlbumArtwork(
                         artUri = album.artUri,
                         contentDescription = album.title,
-                        shape = RoundedCornerShape(if (glassAppearance.enabled) 18.dp else 14.dp),
+                        shape = RoundedCornerShape(14.dp),
                         iconSize = 42.dp,
                         decodeSizePx = 420,
                         modifier = Modifier
@@ -234,7 +175,6 @@ fun ArtistsListContent(
     listState: LazyListState = rememberLazyListState(),
     topContentPadding: Dp = 8.dp
 ) {
-    val glassAppearance = LocalLiquidGlassAppearance.current
     if (artists.isEmpty()) {
         Box(
             modifier = Modifier
@@ -272,7 +212,7 @@ fun ArtistsListContent(
             val cardShape = RoundedCornerShape(18.dp)
             Surface(
                 shape = cardShape,
-                color = if (glassAppearance.enabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 border = null,
                 modifier = Modifier
                     .fillMaxWidth()

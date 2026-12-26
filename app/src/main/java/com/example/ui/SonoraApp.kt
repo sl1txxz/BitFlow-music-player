@@ -152,14 +152,6 @@ import com.example.ui.screens.ShiftMiniPlayerBar
 import com.example.ui.screens.ShiftNavigationBar
 import com.example.ui.screens.SmartCollectionType
 import androidx.compose.foundation.isSystemInDarkTheme
-import com.example.ui.glass.GlassFloatingNavigationBar
-import com.example.ui.glass.LiquidGlassBackdropHost
-import com.example.ui.glass.LiquidGlassRadialController
-import com.example.ui.glass.LiquidGlassRadialOverlay
-import com.example.ui.glass.LocalLiquidGlassAppearance
-import com.example.ui.glass.LocalLiquidGlassRadialController
-import com.example.ui.glass.VividAlbumArtBackdropCanvas
-import com.example.ui.glass.rememberLiquidGlassAppearance
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.EchoXHapticAction
 import com.example.ui.theme.LocalAlbumArtPalette
@@ -698,17 +690,6 @@ fun SonoraApp(viewModel: MusicViewModel) {
         }
 
         val albumArtPalette = LocalAlbumArtPalette.current
-        val radialController = remember { LiquidGlassRadialController() }
-        val liquidGlassAppearance = rememberLiquidGlassAppearance(
-            enabled = uiState.liquidGlassEnabled,
-            isDark = isDarkTheme,
-            blurRadiusDp = uiState.glassBlurRadiusDp,
-            refractionStrength = uiState.glassRefractionStrength,
-            glassOpacity = uiState.glassOpacity,
-            rimIntensity = uiState.glassRimIntensity,
-            springPhysicsEnabled = uiState.springPhysicsEnabled,
-            albumArtPalette = albumArtPalette
-        )
         var libraryQuickMenuNonce by remember { mutableIntStateOf(0) }
         LaunchedEffect(currentRoute) {
             if (currentRoute != SonoraRoutes.ROUTE_LIBRARY) {
@@ -719,9 +700,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
         CompositionLocalProvider(
             LocalPlaybackProgress provides viewModel.playbackProgress,
             LocalSongLaunchOriginRecorder provides recordSongOrigin,
-            LocalCustomBackgroundConfig provides customBgConfig,
-            LocalLiquidGlassAppearance provides liquidGlassAppearance,
-            LocalLiquidGlassRadialController provides radialController
+            LocalCustomBackgroundConfig provides customBgConfig
         ) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -733,28 +712,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 navBarBottomInset + 82.dp + if (hasMiniPlayer) 78.dp else 0.dp
             }
 
-            LiquidGlassBackdropHost(
-                modifier = Modifier.fillMaxSize(),
-                enabled = uiState.liquidGlassEnabled,
-                backdrop = {
-                    if (customBgConfig.isActive) {
-                        CustomBackgroundLayer(
-                            config = customBgConfig,
-                            scrimColor = MaterialTheme.colorScheme.background,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        VividAlbumArtBackdropCanvas(
-                            artUri = playbackState.currentSong?.effectiveArtUri,
-                            albumArtPalette = albumArtPalette,
-                            isDark = isDarkTheme,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                },
-                recordedContent = {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        if (!uiState.liquidGlassEnabled && customBgConfig.isActive) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                        if (customBgConfig.isActive) {
                             CustomBackgroundLayer(
                                 config = customBgConfig,
                                 scrimColor = MaterialTheme.colorScheme.background,
@@ -763,7 +722,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         }
 
                         Scaffold(
-                            containerColor = if (customBgConfig.isActive || uiState.liquidGlassEnabled) {
+                            containerColor = if (customBgConfig.isActive) {
                                 Color.Transparent
                             } else {
                                 MaterialTheme.colorScheme.background
@@ -789,8 +748,6 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 if (useRail) {
                                     NavigationRail(
                                         containerColor = when {
-                                            uiState.liquidGlassEnabled ->
-                                                liquidGlassAppearance.smokedSurface.copy(alpha = 0.72f)
                                             customBgConfig.isActive ->
                                                 MaterialTheme.colorScheme.surfaceContainer.copy(
                                                     alpha = customBgConfig.cardOpacity.coerceIn(0.28f, 0.90f)
@@ -1223,10 +1180,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                     }
                 }
             }
-                    }
-                    }
-                },
-                overlayContent = {
+            }
                     if (!useRail) {
                         Column(
                             modifier = Modifier
@@ -1297,31 +1251,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 }
                             }
 
-                            if (uiState.liquidGlassEnabled && uiState.navigationStyle == NavigationStyle.DEFAULT) {
-                                GlassFloatingNavigationBar(
-                                    tabs = topLevelDestinations,
-                                    currentRoute = currentRoute,
-                                    onSelectRoute = navigateTopLevel,
-                                    visible = isBottomNavVisible,
-                                    applyNavigationBarsPadding = false,
-                                    onDetachedActionClick = {
-                                        if (currentRoute == SonoraRoutes.ROUTE_LIBRARY) {
-                                            libraryQuickMenuNonce++
-                                        } else {
-                                            navigateTopLevel(SonoraRoutes.ROUTE_SEARCH)
-                                        }
-                                    }
-                                )
-                            } else {
-                                SonoraBottomNavigationBar(
-                                    currentRoute = currentRoute,
-                                    onNavigate = navigateTopLevel,
-                                    visible = isBottomNavVisible,
-                                    applyNavigationBarsPadding = false,
-                                    navigationStyle = uiState.navigationStyle,
-                                    activeArtUri = playbackState.currentSong?.effectiveArtUri
-                                )
-                            }
+                            SonoraBottomNavigationBar(
+                                currentRoute = currentRoute,
+                                onNavigate = navigateTopLevel,
+                                visible = isBottomNavVisible,
+                                applyNavigationBarsPadding = false,
+                                navigationStyle = uiState.navigationStyle,
+                                activeArtUri = playbackState.currentSong?.effectiveArtUri
+                            )
                         }
                     } else {
                         androidx.compose.animation.AnimatedVisibility(
@@ -1384,11 +1321,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         }
                     }
 
-                    if (uiState.liquidGlassEnabled) {
-                        LiquidGlassRadialOverlay(controller = radialController)
-                    }
-                }
-            )
+            }
 
             // Smooth backdrop veil synchronized with the Now Playing container morph / sheet rise
             AnimatedVisibility(
@@ -1732,15 +1665,13 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             }
                         }
                     },
-                    onLiquidGlassEnabledChange = viewModel::setLiquidGlassEnabled,
-                    onGlassBlurRadiusChange = viewModel::setGlassBlurRadiusDp,
-                    onGlassRefractionStrengthChange = viewModel::setGlassRefractionStrength,
-                    onGlassOpacityChange = viewModel::setGlassOpacity,
-                    onGlassRimIntensityChange = viewModel::setGlassRimIntensity,
-                    onSpringPhysicsEnabledChange = viewModel::setSpringPhysicsEnabled,
-                    onResetGlassTuning = viewModel::resetGlassTuning,
+                    onAppFontPresetChange = viewModel::setAppFontPreset,
+                    onFontFlexWidthChange = viewModel::setFontFlexWidth,
+                    onFontFlexRoundnessChange = viewModel::setFontFlexRoundness,
+                    onHomeHeaderFontChange = viewModel::setHomeHeaderFont,
                     onPickCustomFont = launchCustomFontPicker,
-                    onResetCustomFont = viewModel::resetCustomFont
+                    onResetCustomFont = viewModel::resetCustomFont,
+                    onResetFontStudio = viewModel::resetFontStudio
                 )
             }
 
@@ -2061,11 +1992,14 @@ fun SonoraApp(viewModel: MusicViewModel) {
         activeArtUri = playbackState.currentSong?.effectiveArtUri,
         customBackgroundActive = customBgConfig.isActive,
         customBackgroundCardOpacity = customBgConfig.cardOpacity,
-        liquidGlassEnabled = uiState.liquidGlassEnabled,
         animationIntensity = uiState.animationIntensity,
         hapticsEnabled = uiState.hapticsEnabled,
         hapticStrength = uiState.hapticStrength,
         springPhysicsEnabled = uiState.springPhysicsEnabled,
+        appFontPreset = uiState.appFontPreset,
+        fontFlexWidth = uiState.fontFlexWidth,
+        fontFlexRoundness = uiState.fontFlexRoundness,
+        homeHeaderFont = uiState.homeHeaderFont,
         customFontPath = uiState.customFontPath,
         content = appContent
     )

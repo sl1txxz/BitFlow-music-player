@@ -19,8 +19,10 @@ import com.example.player.DEFAULT_SHAKE_SENSITIVITY
 import com.example.player.EqualizerSpec
 import com.example.ui.screens.HomeSectionId
 import com.example.ui.theme.AnimationIntensity
+import com.example.ui.theme.AppFontPreset
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HapticStrength
+import com.example.ui.theme.HomeHeaderFontOption
 import com.example.ui.theme.HomeStyle
 import com.example.ui.theme.MiniPlayerStyle
 import com.example.ui.theme.NavigationStyle
@@ -173,11 +175,10 @@ data class UserPreferences(
     val preferLocalLyrics: Boolean = false,
     val firstTimeSetupCompleted: Boolean = false,
     val hasPersistedPreferences: Boolean = false,
-    val liquidGlassEnabled: Boolean = false,
-    val glassBlurRadiusDp: Float = 20f,
-    val glassRefractionStrength: Float = 0.65f,
-    val glassOpacity: Float = 0.52f,
-    val glassRimIntensity: Float = 0.72f
+    val appFontPreset: AppFontPreset = AppFontPreset.GOOGLE_SANS_ROUNDED,
+    val fontFlexWidth: Float = 100f,
+    val fontFlexRoundness: Float = 100f,
+    val homeHeaderFont: HomeHeaderFontOption = HomeHeaderFontOption.MATCH_APP
 ) {
     /**
      * Returns the saved settings profile for [look], falling back to the flat
@@ -331,11 +332,10 @@ object SettingsBackupCodec {
             put("perPlayerSettings", NowPlayingLookSettings.encodeMapToJson(effectiveMap))
             put("blacklistedFolders", encodeStringSet(prefs.blacklistedFolders))
             put("preferLocalLyrics", prefs.preferLocalLyrics)
-            put("liquidGlassEnabled", prefs.liquidGlassEnabled)
-            put("glassBlurRadiusDp", prefs.glassBlurRadiusDp.toDouble())
-            put("glassRefractionStrength", prefs.glassRefractionStrength.toDouble())
-            put("glassOpacity", prefs.glassOpacity.toDouble())
-            put("glassRimIntensity", prefs.glassRimIntensity.toDouble())
+            put("appFontPreset", prefs.appFontPreset.name)
+            put("fontFlexWidth", prefs.fontFlexWidth.toDouble())
+            put("fontFlexRoundness", prefs.fontFlexRoundness.toDouble())
+            put("homeHeaderFont", prefs.homeHeaderFont.name)
         }.toString(2)
     }
 
@@ -453,11 +453,10 @@ object SettingsBackupCodec {
             imported.copy(
                 blacklistedFolders = decodeStringSet(obj.optString("blacklistedFolders")),
                 preferLocalLyrics = obj.optBoolean("preferLocalLyrics", false),
-                liquidGlassEnabled = obj.optBoolean("liquidGlassEnabled", false),
-                glassBlurRadiusDp = obj.optDouble("glassBlurRadiusDp", 20.0).toFloat().coerceIn(4f, 36f),
-                glassRefractionStrength = obj.optDouble("glassRefractionStrength", 0.65).toFloat().coerceIn(0f, 1f),
-                glassOpacity = obj.optDouble("glassOpacity", 0.52).toFloat().coerceIn(0.20f, 0.85f),
-                glassRimIntensity = obj.optDouble("glassRimIntensity", 0.72).toFloat().coerceIn(0f, 1f)
+                appFontPreset = parseEnum(obj.optString("appFontPreset"), AppFontPreset.GOOGLE_SANS_ROUNDED),
+                fontFlexWidth = obj.optDouble("fontFlexWidth", 100.0).toFloat().coerceIn(75f, 150f),
+                fontFlexRoundness = obj.optDouble("fontFlexRoundness", 100.0).toFloat().coerceIn(0f, 100f),
+                homeHeaderFont = parseEnum(obj.optString("homeHeaderFont"), HomeHeaderFontOption.MATCH_APP)
             ).withActiveLookSettingsMirrored(activeProfile, perPlayer)
         }
     }
@@ -506,7 +505,7 @@ object SettingsBackupCodec {
     }
 
     internal fun parseNowPlayingLookMigrated(raw: String?): NowPlayingLook {
-        if (raw.equals("ACCORD", ignoreCase = true)) {
+        if (raw.equals("LIQUID_GLASS", ignoreCase = true)) {
             return NowPlayingLook.DEFAULT
         }
         return parseEnum(raw, NowPlayingLook.DEFAULT)
@@ -518,7 +517,13 @@ object SettingsBackupCodec {
     }
 }
 
-class UserPreferencesRepository(private val context: Context) {
+class UserPreferencesRepository @JvmOverloads constructor(
+    private val context: Context,
+    private val customDataStore: DataStore<Preferences>? = null
+) {
+
+    private val dataStore: DataStore<Preferences>
+        get() = customDataStore ?: context.userPreferencesDataStore
 
     private object Keys {
         val SORT_ORDER = stringPreferencesKey("sort_order")
@@ -606,14 +611,13 @@ class UserPreferencesRepository(private val context: Context) {
         val LRC_FOLDER_URI = stringPreferencesKey("lrc_folder_uri")
         val PREFER_LOCAL_LYRICS = booleanPreferencesKey("prefer_local_lyrics")
         val FIRST_TIME_SETUP_COMPLETED = booleanPreferencesKey("first_time_setup_completed")
-        val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
-        val GLASS_BLUR_RADIUS_DP = floatPreferencesKey("glass_blur_radius_dp")
-        val GLASS_REFRACTION_STRENGTH = floatPreferencesKey("glass_refraction_strength")
-        val GLASS_OPACITY = floatPreferencesKey("glass_opacity")
-        val GLASS_RIM_INTENSITY = floatPreferencesKey("glass_rim_intensity")
+        val APP_FONT_PRESET = stringPreferencesKey("app_font_preset")
+        val FONT_FLEX_WIDTH = floatPreferencesKey("font_flex_width")
+        val FONT_FLEX_ROUNDNESS = floatPreferencesKey("font_flex_roundness")
+        val HOME_HEADER_FONT = stringPreferencesKey("home_header_font")
     }
 
-    val preferencesFlow: Flow<UserPreferences> = context.userPreferencesDataStore.data
+    val preferencesFlow: Flow<UserPreferences> = dataStore.data
         .catch { err ->
             if (err is IOException) emit(emptyPreferences()) else throw err
         }
@@ -643,26 +647,45 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setFirstTimeSetupCompleted(completed: Boolean) = edit {
         it[Keys.FIRST_TIME_SETUP_COMPLETED] = completed
     }
-    suspend fun setLiquidGlassEnabled(enabled: Boolean) = edit {
-        it[Keys.LIQUID_GLASS_ENABLED] = enabled
+    suspend fun setAppFontPreset(preset: AppFontPreset) = edit { prefs ->
+        prefs[Keys.APP_FONT_PRESET] = preset.name
+        if (preset.supportsFlexAxes) {
+            prefs[Keys.FONT_FLEX_WIDTH] = preset.defaultFlexWidth
+            prefs[Keys.FONT_FLEX_ROUNDNESS] = preset.defaultFlexRoundness
+        }
     }
-    suspend fun setGlassBlurRadiusDp(radiusDp: Float) = edit {
-        it[Keys.GLASS_BLUR_RADIUS_DP] = radiusDp.coerceIn(4f, 36f)
+    suspend fun setFontFlexWidth(width: Float) = edit { prefs ->
+        val clamped = width.coerceIn(75f, 150f)
+        prefs[Keys.FONT_FLEX_WIDTH] = clamped
+        val current = parseEnum(prefs[Keys.APP_FONT_PRESET], AppFontPreset.GOOGLE_SANS_ROUNDED)
+        if (!current.supportsFlexAxes) {
+            prefs[Keys.APP_FONT_PRESET] = if (clamped >= 115f) {
+                AppFontPreset.GOOGLE_SANS_FLEX_WIDE_ROUNDED.name
+            } else {
+                AppFontPreset.GOOGLE_SANS_ROUNDED.name
+            }
+        }
     }
-    suspend fun setGlassRefractionStrength(strength: Float) = edit {
-        it[Keys.GLASS_REFRACTION_STRENGTH] = strength.coerceIn(0f, 1f)
+    suspend fun setFontFlexRoundness(roundness: Float) = edit { prefs ->
+        val clamped = roundness.coerceIn(0f, 100f)
+        prefs[Keys.FONT_FLEX_ROUNDNESS] = clamped
+        val current = parseEnum(prefs[Keys.APP_FONT_PRESET], AppFontPreset.GOOGLE_SANS_ROUNDED)
+        if (!current.supportsFlexAxes) {
+            prefs[Keys.APP_FONT_PRESET] = if (clamped < 35f) {
+                AppFontPreset.GOOGLE_SANS_FLEX.name
+            } else {
+                AppFontPreset.GOOGLE_SANS_ROUNDED.name
+            }
+        }
     }
-    suspend fun setGlassOpacity(opacity: Float) = edit {
-        it[Keys.GLASS_OPACITY] = opacity.coerceIn(0.20f, 0.85f)
+    suspend fun setHomeHeaderFont(option: HomeHeaderFontOption) = edit {
+        it[Keys.HOME_HEADER_FONT] = option.name
     }
-    suspend fun setGlassRimIntensity(intensity: Float) = edit {
-        it[Keys.GLASS_RIM_INTENSITY] = intensity.coerceIn(0f, 1f)
-    }
-    suspend fun resetGlassTuning() = edit {
-        it[Keys.GLASS_BLUR_RADIUS_DP] = 20f
-        it[Keys.GLASS_REFRACTION_STRENGTH] = 0.65f
-        it[Keys.GLASS_OPACITY] = 0.52f
-        it[Keys.GLASS_RIM_INTENSITY] = 0.72f
+    suspend fun resetFontStudio() = edit {
+        it[Keys.APP_FONT_PRESET] = AppFontPreset.GOOGLE_SANS_ROUNDED.name
+        it[Keys.FONT_FLEX_WIDTH] = 100f
+        it[Keys.FONT_FLEX_ROUNDNESS] = 100f
+        it[Keys.HOME_HEADER_FONT] = HomeHeaderFontOption.MATCH_APP.name
     }
     suspend fun setRepeatMode(value: RepeatMode) = edit { it[Keys.REPEAT_MODE] = value.name }
     suspend fun setPlaybackSpeed(value: Float) = edit { it[Keys.PLAYBACK_SPEED] = value.coerceIn(0.5f, 2.0f) }
@@ -786,8 +809,14 @@ class UserPreferencesRepository(private val context: Context) {
         if (path.isNullOrBlank()) {
             it.remove(Keys.CUSTOM_FONT_PATH)
             it.remove(Keys.CUSTOM_FONT_NAME)
+            if (it[Keys.APP_FONT_PRESET] == AppFontPreset.CUSTOM.name) {
+                it[Keys.APP_FONT_PRESET] = AppFontPreset.GOOGLE_SANS_ROUNDED.name
+                it[Keys.FONT_FLEX_WIDTH] = 100f
+                it[Keys.FONT_FLEX_ROUNDNESS] = 100f
+            }
         } else {
             it[Keys.CUSTOM_FONT_PATH] = path
+            it[Keys.APP_FONT_PRESET] = AppFontPreset.CUSTOM.name
             if (name.isNullOrBlank()) it.remove(Keys.CUSTOM_FONT_NAME) else it[Keys.CUSTOM_FONT_NAME] = name
         }
     }
@@ -1041,17 +1070,16 @@ class UserPreferencesRepository(private val context: Context) {
                 if (snapshot.lrcFolderUri.isBlank()) prefs.remove(Keys.LRC_FOLDER_URI)
                 else prefs[Keys.LRC_FOLDER_URI] = snapshot.lrcFolderUri
             }
-            prefs[Keys.LIQUID_GLASS_ENABLED] = snapshot.liquidGlassEnabled
-            prefs[Keys.GLASS_BLUR_RADIUS_DP] = snapshot.glassBlurRadiusDp.coerceIn(4f, 36f)
-            prefs[Keys.GLASS_REFRACTION_STRENGTH] = snapshot.glassRefractionStrength.coerceIn(0f, 1f)
-            prefs[Keys.GLASS_OPACITY] = snapshot.glassOpacity.coerceIn(0.20f, 0.85f)
-            prefs[Keys.GLASS_RIM_INTENSITY] = snapshot.glassRimIntensity.coerceIn(0f, 1f)
+            prefs[Keys.APP_FONT_PRESET] = snapshot.appFontPreset.name
+            prefs[Keys.FONT_FLEX_WIDTH] = snapshot.fontFlexWidth.coerceIn(75f, 150f)
+            prefs[Keys.FONT_FLEX_ROUNDNESS] = snapshot.fontFlexRoundness.coerceIn(0f, 100f)
+            prefs[Keys.HOME_HEADER_FONT] = snapshot.homeHeaderFont.name
             prefs[Keys.FIRST_TIME_SETUP_COMPLETED] = true
         }
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        context.userPreferencesDataStore.edit(block)
+        dataStore.edit(block)
     }
 
     private fun mapPreferences(prefs: Preferences): UserPreferences {
@@ -1172,11 +1200,13 @@ class UserPreferencesRepository(private val context: Context) {
                 preferLocalLyrics = prefs[Keys.PREFER_LOCAL_LYRICS] ?: false,
                 firstTimeSetupCompleted = prefs[Keys.FIRST_TIME_SETUP_COMPLETED] ?: false,
                 hasPersistedPreferences = prefs.asMap().isNotEmpty(),
-                liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false,
-                glassBlurRadiusDp = (prefs[Keys.GLASS_BLUR_RADIUS_DP] ?: 20f).coerceIn(4f, 36f),
-                glassRefractionStrength = (prefs[Keys.GLASS_REFRACTION_STRENGTH] ?: 0.65f).coerceIn(0f, 1f),
-                glassOpacity = (prefs[Keys.GLASS_OPACITY] ?: 0.52f).coerceIn(0.20f, 0.85f),
-                glassRimIntensity = (prefs[Keys.GLASS_RIM_INTENSITY] ?: 0.72f).coerceIn(0f, 1f)
+                appFontPreset = parseEnum(
+                    prefs[Keys.APP_FONT_PRESET],
+                    if (!mapped.customFontPath.isNullOrBlank()) AppFontPreset.CUSTOM else AppFontPreset.GOOGLE_SANS_ROUNDED
+                ),
+                fontFlexWidth = (prefs[Keys.FONT_FLEX_WIDTH] ?: 100f).coerceIn(75f, 150f),
+                fontFlexRoundness = (prefs[Keys.FONT_FLEX_ROUNDNESS] ?: 100f).coerceIn(0f, 100f),
+                homeHeaderFont = parseEnum(prefs[Keys.HOME_HEADER_FONT], HomeHeaderFontOption.MATCH_APP)
             ).withActiveLookSettingsMirrored(activeProfile, perPlayer)
         }
     }

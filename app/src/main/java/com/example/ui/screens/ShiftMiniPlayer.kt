@@ -230,7 +230,7 @@ internal fun Modifier.shiftMiniPlayerGestures(
                 change.consume()
                 start = change
             }
-            val slopped = start ?: return@awaitEachGesture
+            val slopped = start
             settleJob[0]?.cancel()
 
             if (!vertical) {
