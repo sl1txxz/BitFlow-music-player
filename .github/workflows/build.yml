@@ -85,8 +85,25 @@ jobs:
           test -s debug.keystore
           keytool -list -v -keystore debug.keystore -storepass android | grep -E "Alias name:|SHA1:|SHA256:" || true
 
+      - name: Cache Robolectric runtime JARs
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-
+
       - name: Run Unit Tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: |
+          set -o pipefail
+          if ! ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee /tmp/unit-tests.log; then
+            if grep -q "MavenArtifactFetcher" /tmp/unit-tests.log; then
+              echo "::warning::Robolectric artifact download failed; retrying unit tests once."
+              ./gradlew :app:testDebugUnitTest --no-daemon
+            else
+              exit 1
+            fi
+          fi
 
       - name: Build Debug & Release APKs and Release Bundle
         run: |
