@@ -25,7 +25,7 @@ Switch anytime from **Settings** or **First-Time Setup**:
 - **Extera**: Palette-matched compact bar with circular ring progress and horizontal swipe-to-skip gestures.
 - **Shift**: `SquirclePillShape` capsule with upward pull-to-expand gesture, sideways skip gesture, and bottom hairline progress bar.
 - **shiftXpressive**: Extended Shift-inspired expressive bar with quick Favorite toggle and Up Next Queue sheet access.
-- **Koda**: `primaryContainer`-tinted full pill adapted from **Koda (Ivor)** with a travelling wavy accent fill across the bar, continuous spinning and morphing `MaterialShapes` cover artwork ringed by a clockwise shape progress outline, tap-to-play/pause artwork toggle, Play/Pause + Next controls, artist subtitle, and inline queue-peeking swipe carousel.
+- **Koda**: `primaryContainer`-tinted full pill adapted from **Koda (Ivor)** with a travelling wavy accent fill across the bar, continuous spinning and morphing `MaterialShapes` cover artwork ringed by a clockwise shape progress outline, tap-to-play/pause artwork toggle, Play/Pause + Next controls, artist subtitle, inline queue-peeking swipe carousel, and scroll-to-shrink corner bubble (tap or scroll back up to expand).
 
 ### Live Edit & Deep Now Playing Customization
 Customize every player look independently with live preview (`Apply` / `Cancel` / `Peek` 1:1) and profile copy/reset tools from the **Style** editor in the Now Playing menu or **Settings**:
@@ -77,15 +77,6 @@ Build Debug APK, Release APK, and Release AAB:
 ```bash
 ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease
 ```
-
-## CI / GitHub Actions
-The workflow at `.github/workflows/build.yml` runs on every push to `main`/`master`, pull request, version tag (`v*`), and manual dispatch to:
-1. Set up JDK 21 and Android SDK with API 37/36 compatibility and symlinking.
-2. Restore the signing keystore from `debug.keystore.base64` (falling back to the `DEBUG_KEYSTORE_BASE64` secret or generating a temporary debug keystore for external PRs/forks).
-3. Run local unit and Robolectric tests (`./gradlew :app:testDebugUnitTest --no-daemon`).
-4. Build Debug APK, Release APK, and Release Bundle (`./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon`).
-5. Upload the outputs as `BitFlow-debug-apk`, `BitFlow-release-apk`, and `BitFlow-release-bundle` artifacts.
-6. Automatically draft and publish a GitHub Release with assets when a release tag is pushed.
 
 ## Community
 - **Telegram**: [t.me/undyingterminal](https://t.me/undyingterminal) — updates, feedback, and discussion.
