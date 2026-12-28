@@ -10,7 +10,8 @@ val rootKeystore = rootProject.file("debug.keystore")
 val rootKeystoreBase64 = rootProject.file("debug.keystore.base64")
 if (!rootKeystore.exists() && rootKeystoreBase64.exists()) {
     try {
-        val decoded = Base64.getDecoder().decode(rootKeystoreBase64.readText().trim())
+        val cleanedBase64 = rootKeystoreBase64.readText().filterNot { it.isWhitespace() }
+        val decoded = Base64.getDecoder().decode(cleanedBase64)
         rootKeystore.writeBytes(decoded)
     } catch (_: Exception) {
     }
@@ -24,8 +25,8 @@ android {
         applicationId = "com.bitflow.music.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = (providers.gradleProperty("versionCode").orNull?.toIntOrNull()?.coerceAtLeast(3)) ?: 3
+        versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -105,6 +106,7 @@ dependencies {
     implementation(libs.coil.gif)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.jaudiotagger)
 
     testImplementation(libs.junit)
     testImplementation(libs.androidx.test.core)

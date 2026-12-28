@@ -87,6 +87,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -184,6 +185,8 @@ import com.example.ui.LyricsUiState
 import com.example.ui.components.AlbumArtwork
 import com.example.ui.components.CopyPlayerSettingsDialog
 import com.example.ui.components.CustomBackgroundLayer
+import com.example.data.tags.EditableAudioTags
+import com.example.data.tags.TagWriteOutcome
 import com.example.ui.components.EditTrackMetadataDialog
 import com.example.ui.components.ExpressiveConnectedButtonGroup
 import com.example.ui.components.LocalCustomBackgroundConfig
@@ -600,6 +603,25 @@ fun NowPlayingOverlay(
         resetCustomCover: Boolean,
         refetchLyrics: Boolean
     ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onEditTrackTags: (
+        songId: Long,
+        tags: EditableAudioTags,
+        newCoverUri: android.net.Uri?,
+        deleteArtwork: Boolean,
+        writeToFile: Boolean,
+        refetchLyrics: Boolean,
+        onResult: (TagWriteOutcome) -> Unit
+    ) -> Unit = { _, _, _, _, _, _, onResult ->
+        onResult(TagWriteOutcome.Success(wroteEmbeddedFile = false, message = "Saved tags"))
+    },
+    onCommitPendingTagWrite: (
+        pending: TagWriteOutcome.RequiresWritePermission,
+        songId: Long,
+        tags: EditableAudioTags,
+        newCoverUri: android.net.Uri?,
+        deleteArtwork: Boolean,
+        refetchLyrics: Boolean
+    ) -> Unit = { _, _, _, _, _, _ -> },
     lyricsOffsetMs: Long = 0L,
     onAdjustLyricsOffset: (Long) -> Unit = {},
     onResetLyricsOffset: () -> Unit = {},
@@ -718,6 +740,7 @@ fun NowPlayingOverlay(
     var customizeDidReset by remember { mutableStateOf(false) }
     var peekFullScreen by remember { mutableStateOf(false) }
     var showEditTrackInfoDialog by remember { mutableStateOf(false) }
+    var showTagEditorSheet by remember { mutableStateOf(false) }
     var showLayoutPickerDialog by remember { mutableStateOf(false) }
     var isScrubbingSeekBar by remember { mutableStateOf(false) }
     var playerSubPaneOpen by remember(nowPlayingLook) { mutableStateOf(false) }
@@ -1609,41 +1632,6 @@ fun NowPlayingOverlay(
                                     color = menuUnselectedBg,
                                     onClick = {
                                         audioMenuExpanded = false
-                                        showEditTrackInfoDialog = true
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("now_playing_edit_track_info")
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = null,
-                                            tint = menuAccentColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "Info",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = menuTextColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = menuUnselectedBg,
-                                    onClick = {
-                                        audioMenuExpanded = false
                                         onOpenEqualizer()
                                     },
                                     modifier = Modifier
@@ -1668,6 +1656,49 @@ fun NowPlayingOverlay(
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = menuTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = menuUnselectedBg,
+                                onClick = {
+                                    audioMenuExpanded = false
+                                    showTagEditorSheet = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("now_playing_tag_editor_button")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Sell,
+                                        contentDescription = null,
+                                        tint = menuAccentColor,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Tag Editor",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = menuTextColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Edit file tags & embedded artwork",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = menuMutedTextColor,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -2209,7 +2240,7 @@ fun NowPlayingOverlay(
 
                 Spacer(Modifier.width(6.dp))
 
-                // Corner Three-Dots button expanding Look switcher, Edit Track Info, and Speed & Pitch
+                // Corner Three-Dots button expanding Look switcher, Tag Editor, and Speed & Pitch
                 Box {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -3920,6 +3951,15 @@ fun NowPlayingOverlay(
                 )
             },
             onDismiss = { showEditTrackInfoDialog = false }
+        )
+    }
+
+    if (showTagEditorSheet) {
+        TagEditorSheet(
+            song = song,
+            onSaveTags = onEditTrackTags,
+            onCommitPendingWrite = onCommitPendingTagWrite,
+            onDismiss = { showTagEditorSheet = false }
         )
     }
 }

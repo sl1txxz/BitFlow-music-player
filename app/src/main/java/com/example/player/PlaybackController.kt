@@ -441,7 +441,10 @@ class PlaybackController(
         album: String,
         albumArtist: String,
         genre: String,
-        customArtUri: String?
+        customArtUri: String?,
+        composer: String? = null,
+        year: Int? = null,
+        trackNumber: Int? = null
     ) {
         _state.update { current ->
             val updatedQueue = current.queue.map { item ->
@@ -451,6 +454,9 @@ class PlaybackController(
                         artist = artist,
                         album = album,
                         albumArtist = albumArtist,
+                        composer = composer ?: item.composer,
+                        year = year ?: item.year,
+                        trackNumber = trackNumber ?: item.trackNumber,
                         genre = genre,
                         customArtUri = customArtUri,
                         metadataEdited = true
@@ -463,6 +469,9 @@ class PlaybackController(
                     artist = artist,
                     album = album,
                     albumArtist = albumArtist,
+                    composer = composer ?: current.currentSong.composer,
+                    year = year ?: current.currentSong.year,
+                    trackNumber = trackNumber ?: current.currentSong.trackNumber,
                     genre = genre,
                     customArtUri = customArtUri,
                     metadataEdited = true

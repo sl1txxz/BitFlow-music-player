@@ -52,6 +52,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.SongEntity
 import com.example.data.local.SonoraDatabase
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import com.example.data.lyrics.LyricsContent
@@ -547,7 +548,8 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("now_playing_pitch_slider").assertDoesNotExist()
 
         composeRule.onNodeWithTag("now_playing_more_button").performClick()
-        composeRule.onNodeWithTag("now_playing_edit_track_info").assertIsDisplayed()
+        composeRule.onNodeWithTag("now_playing_edit_track_info").assertDoesNotExist()
+        composeRule.onNodeWithTag("now_playing_tag_editor_button").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_speed_slider").assertIsDisplayed()
         composeRule.onNodeWithTag("now_playing_pitch_slider").assertIsDisplayed()
 
@@ -2344,14 +2346,14 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `version bumped to 1_1_0 with monotonic versionCode and matching package id for dirty updates`() {
+    fun `version bumped to 1_2_0 with monotonic versionCode and matching package id for dirty updates`() {
         assertEquals("com.bitflow.music.app", BuildConfig.APPLICATION_ID)
-        assertEquals("1.1.0", BuildConfig.VERSION_NAME)
-        assertEquals(2, BuildConfig.VERSION_CODE)
+        assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+        assertEquals(3, BuildConfig.VERSION_CODE)
     }
 
     @Test
-    fun `settings sheet displays bumped app version 1_1_0`() {
+    fun `settings sheet displays bumped app version 1_2_0`() {
         composeRule.setContent {
             SonoraTheme {
                 EchoXSettingsSheet(
@@ -2375,7 +2377,7 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("settings_app_version")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("BitFlow v1.1.0 (2)")
+            .assertTextEquals("BitFlow v1.2.0 (3)")
     }
 
     @Test
@@ -2434,6 +2436,63 @@ class ExampleRobolectricTest {
                 val lyrics = dao.getLyrics("dirty update song::echox")
                 assertNotNull(lyrics)
                 assertEquals("Still here after update", lyrics?.plainLyrics)
+            }
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun `room database preserves partial smart_playlists and waveforms on upgrade from v7 schema`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "dirty_update_v7_test.db"
+        context.deleteDatabase(dbName)
+
+        val dbFile = context.getDatabasePath(dbName)
+        dbFile.parentFile?.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { v7Db ->
+            v7Db.execSQL(
+                "CREATE TABLE `songs` (`id` INTEGER NOT NULL PRIMARY KEY, `uri` TEXT NOT NULL, " +
+                    "`title` TEXT NOT NULL, `artist` TEXT NOT NULL, `album` TEXT NOT NULL)"
+            )
+            v7Db.execSQL(
+                "CREATE TABLE `playlists` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)"
+            )
+            v7Db.execSQL(
+                "CREATE TABLE `playlist_songs` (`playlistId` INTEGER NOT NULL, `songId` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`playlistId`, `songId`))"
+            )
+            v7Db.execSQL(
+                "CREATE TABLE `lyrics` (`trackKey` TEXT NOT NULL PRIMARY KEY, `title` TEXT NOT NULL, " +
+                    "`artist` TEXT NOT NULL, `plainLyrics` TEXT NOT NULL)"
+            )
+            v7Db.execSQL(
+                "CREATE TABLE `smart_playlists` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL)"
+            )
+            v7Db.execSQL(
+                "CREATE TABLE `waveforms` (`songId` INTEGER NOT NULL PRIMARY KEY, `peaksBase64` TEXT NOT NULL)"
+            )
+            v7Db.execSQL("INSERT INTO `smart_playlists` (`id`, `name`) VALUES (3, 'Night Drive')")
+            v7Db.execSQL("INSERT INTO `waveforms` (`songId`, `peaksBase64`) VALUES (42, 'AAAA')")
+            v7Db.version = 7
+        }
+
+        val migratedDb = Room.databaseBuilder(context, SonoraDatabase::class.java, dbName)
+            .addMigrations(*SonoraDatabase.buildInPlaceUpgradeMigrations())
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            runBlocking {
+                val dao = migratedDb.musicDao()
+                val smartPlaylists = dao.observeSmartPlaylists().first()
+                assertEquals(1, smartPlaylists.size)
+                assertEquals("Night Drive", smartPlaylists.first().name)
+
+                val waveform = dao.getWaveform(42L)
+                assertNotNull(waveform)
+                assertEquals("AAAA", waveform?.peaksBase64)
             }
         } finally {
             migratedDb.close()
@@ -3369,7 +3428,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun `shiftXpressive mini player and NavigationStyle round-trip via backup and update from settings sheet`() {
-        assertEquals(4, MiniPlayerStyle.entries.size)
+        assertEquals(5, MiniPlayerStyle.entries.size)
         assertEquals("shiftXpressive", MiniPlayerStyle.SHIFT_XPRESSIVE.label)
         assertEquals(NavigationStyle.DEFAULT, UserPreferences().navigationStyle)
         assertEquals(NavigationStyle.DEFAULT, MusicLibraryUiState().navigationStyle)

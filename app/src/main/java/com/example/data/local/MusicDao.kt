@@ -68,6 +68,25 @@ interface MusicDao {
     )
 
     @Query(
+        "UPDATE songs SET title = :title, artist = :artist, album = :album, " +
+            "albumArtist = :albumArtist, composer = :composer, genre = :genre, " +
+            "year = :year, trackNumber = :trackNumber, customArtUri = :customArtUri, " +
+            "metadataEdited = 1 WHERE id = :songId"
+    )
+    suspend fun updateFullTrackTags(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String,
+        composer: String,
+        genre: String,
+        year: Int,
+        trackNumber: Int,
+        customArtUri: String?
+    )
+
+    @Query(
         """
         SELECT p.id, p.name, p.createdAtMs,
                COUNT(ps.songId) AS songCount,

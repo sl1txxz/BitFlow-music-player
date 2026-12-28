@@ -10,6 +10,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -142,6 +143,7 @@ import com.example.ui.screens.ExteraMiniPlayerBar
 import com.example.ui.screens.FirstTimeSetupScreen
 import com.example.ui.screens.HomeLayoutCustomizeSheet
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.KodaMiniPlayerBar
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.MiniPlayerBar
 import com.example.ui.screens.NowPlayingOverlay
@@ -656,9 +658,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
 
         val reducedMotion = rememberReducedMotion()
         var isBottomNavVisible by remember { mutableStateOf(true) }
+        var isKodaMiniCompact by remember { mutableStateOf(false) }
         val currentAutoHide by rememberUpdatedState(true)
+        val currentMiniPlayerStyle by rememberUpdatedState(uiState.miniPlayerStyle)
+        val currentHasMiniPlayer by rememberUpdatedState(hasMiniPlayer)
         LaunchedEffect(currentRoute) {
             isBottomNavVisible = true
+            isKodaMiniCompact = false
+        }
+        LaunchedEffect(uiState.miniPlayerStyle, hasMiniPlayer) {
+            if (uiState.miniPlayerStyle != MiniPlayerStyle.KODA || !hasMiniPlayer) {
+                isKodaMiniCompact = false
+            }
         }
         val nestedScrollConnection = remember {
             var scrollDeltaAccumulator = 0f
@@ -667,6 +678,7 @@ fun SonoraApp(viewModel: MusicViewModel) {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                     if (!currentAutoHide) {
                         if (!isBottomNavVisible) isBottomNavVisible = true
+                        if (isKodaMiniCompact) isKodaMiniCompact = false
                         return Offset.Zero
                     }
                     if (source == NestedScrollSource.UserInput && available.y != 0f) {
@@ -676,11 +688,24 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             scrollDeltaAccumulator = 0f
                         }
                         scrollDeltaAccumulator += available.y
-                        if (scrollDeltaAccumulator < -thresholdPx && isBottomNavVisible) {
-                            isBottomNavVisible = false
+                        if (scrollDeltaAccumulator < -thresholdPx) {
+                            if (isBottomNavVisible) {
+                                isBottomNavVisible = false
+                            }
+                            if (currentMiniPlayerStyle == MiniPlayerStyle.KODA &&
+                                currentHasMiniPlayer &&
+                                !isKodaMiniCompact
+                            ) {
+                                isKodaMiniCompact = true
+                            }
                             scrollDeltaAccumulator = 0f
-                        } else if (scrollDeltaAccumulator > thresholdPx && !isBottomNavVisible) {
-                            isBottomNavVisible = true
+                        } else if (scrollDeltaAccumulator > thresholdPx) {
+                            if (!isBottomNavVisible) {
+                                isBottomNavVisible = true
+                            }
+                            if (isKodaMiniCompact) {
+                                isKodaMiniCompact = false
+                            }
                             scrollDeltaAccumulator = 0f
                         }
                     }
@@ -1194,11 +1219,16 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                 enter = fadeIn(ExpressiveMotion.snappyTween(220, reducedMotion = reducedMotion)),
                                 exit = fadeOut(ExpressiveMotion.snappyTween(160, reducedMotion = reducedMotion))
                             ) {
+                                val miniPlayerBottomPad by animateDpAsState(
+                                    targetValue = if (isBottomNavVisible) 0.dp else 10.dp,
+                                    animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
+                                    label = "miniPlayerBottomPad"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 14.dp)
-                                        .padding(bottom = if (isBottomNavVisible) 0.dp else 10.dp)
+                                        .padding(bottom = miniPlayerBottomPad)
                                 ) {
                                     if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
                                         ExteraMiniPlayerBar(
@@ -1234,6 +1264,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                             onSkipPrevious = viewModel::skipPrevious,
                                             onToggleFavorite = viewModel::toggleFavorite,
                                             onOpenQueue = { showMiniQueueSheet = true },
+                                            sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                            animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                        )
+                                    } else if (uiState.miniPlayerStyle == MiniPlayerStyle.KODA) {
+                                        KodaMiniPlayerBar(
+                                            playbackState = playbackState,
+                                            onExpand = expandFromMiniPlayer,
+                                            onTogglePlayPause = viewModel::togglePlayPause,
+                                            onSkipNext = viewModel::skipNext,
+                                            onSkipPrevious = viewModel::skipPrevious,
+                                            compact = isKodaMiniCompact,
+                                            onExpandFromCompact = { isKodaMiniCompact = false },
                                             sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
                                             animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
                                         )
@@ -1304,6 +1346,18 @@ fun SonoraApp(viewModel: MusicViewModel) {
                                     onSkipPrevious = viewModel::skipPrevious,
                                     onToggleFavorite = viewModel::toggleFavorite,
                                     onOpenQueue = { showMiniQueueSheet = true },
+                                    sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
+                                    animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
+                                )
+                            } else if (uiState.miniPlayerStyle == MiniPlayerStyle.KODA) {
+                                KodaMiniPlayerBar(
+                                    playbackState = playbackState,
+                                    onExpand = expandFromMiniPlayer,
+                                    onTogglePlayPause = viewModel::togglePlayPause,
+                                    onSkipNext = viewModel::skipNext,
+                                    onSkipPrevious = viewModel::skipPrevious,
+                                    compact = isKodaMiniCompact,
+                                    onExpandFromCompact = { isKodaMiniCompact = false },
                                     sharedTransitionScope = if (expandFromSongOrigin) null else this@SharedTransitionLayout,
                                     animatedVisibilityScope = if (expandFromSongOrigin) null else this@AnimatedVisibility
                                 )
@@ -1461,6 +1515,8 @@ fun SonoraApp(viewModel: MusicViewModel) {
                         onResetAudioParams = viewModel::resetAudioParameters,
                         onSelectQueueIndex = viewModel::skipToQueueIndex,
                         onEditTrackMetadata = viewModel::editTrackMetadata,
+                        onEditTrackTags = viewModel::editTrackTags,
+                        onCommitPendingTagWrite = viewModel::commitPendingTagWrite,
                         lyricsOffsetMs = playbackState.currentSong?.id?.let { uiState.lyricsOffsetsMs[it] } ?: 0L,
                         onAdjustLyricsOffset = { delta ->
                             playbackState.currentSong?.id?.let { id ->

@@ -38,6 +38,9 @@ class SonoraApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching {
+            java.util.logging.Logger.getLogger("org.jaudiotagger").level = java.util.logging.Level.OFF
+        }
         database = SonoraDatabase.getInstance(this)
         preferencesRepository = UserPreferencesRepository(this)
         val scanner = DeviceMusicScanner(this)

@@ -3215,7 +3215,7 @@ fun EchoXSettingsSheet(
                                         )
                                     }
                                     Text(
-                                        text = "Default Home screen layout, quick action pills, welcome banner, and Suggestions collage inspired by and adapted from Retro Music Player for Android.",
+                                        text = "Default Home screen layout, quick action pills, welcome banner, Suggestions collage, and the embedded Tag Editor writer engine (TagWriter.kt, powered by jaudiotagger) inspired by and adapted from Retro Music Player for Android.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -3317,7 +3317,7 @@ fun EchoXSettingsSheet(
                                         )
                                     }
                                     Text(
-                                        text = "Editorial two-tone magazine player look, morphing die-cut polygon artwork, italic serif headline & asymmetric PLAY/PAUSE word-pill layout inspired by and adapted from Koda by Ivor (com.ivor.ivormusic).",
+                                        text = "Editorial two-tone magazine player look and Koda mini player bar (wavy pill progress, spinning morphing artwork, shape outline & swipe carousel) inspired by and adapted from Koda by Ivor (com.ivor.ivormusic).",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

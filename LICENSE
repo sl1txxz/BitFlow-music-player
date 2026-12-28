@@ -26,6 +26,8 @@ Third-Party Attributions:
    License: GNU General Public License v3.0 (GPL-3.0)
    Default Home screen layout, welcome banner, quick action pills, and Suggestions
    collage inspired by and adapted in RetroDefaultHomeSection.kt.
+   Audio Tag Editor writer engine adapted from activities/tageditor/TagWriter.kt
+   into data/tags/TagWriter.kt (powered by jaudiotagger, LGPL-2.1).
 
 2. exteraGram (https://github.com/exteraSquad/exteraGram)
    Copyright (C) 2022-2026 @exteraGram
@@ -33,9 +35,9 @@ Third-Party Attributions:
    Adapted in ExteraPlayer.kt, ExteraPlayerComponents.kt, and ExteraMiniPlayer.kt.
 
 3. Koda (com.ivor.ivormusic) by Ivor
-   Editorial two-tone player look, morphing die-cut polygon artwork, italic serif
-   headline, and asymmetric PLAY/PAUSE word-pill layout inspired by and adapted in
-   EditorialPlayer.kt.
+   Editorial two-tone player look and Koda mini player bar (wavy pill fill,
+   spinning morphing artwork, shape outline, and swipe carousel) inspired by
+   and adapted in EditorialPlayer.kt and KodaMiniPlayer.kt.
 
 4. Shift (https://github.com/isaiahscape/shift)
    License: GNU General Public License v3.0 (GPL-3.0)

@@ -479,7 +479,8 @@ enum class MiniPlayerStyle(val label: String) {
     EXPRESSIVE("Expressive"),
     EXTERA("Extera"),
     SHIFT("Shift"),
-    SHIFT_XPRESSIVE("shiftXpressive")
+    SHIFT_XPRESSIVE("shiftXpressive"),
+    KODA("Koda")
 }
 
 enum class NavigationStyle(val label: String) {

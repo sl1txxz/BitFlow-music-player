@@ -13,4 +13,11 @@
     <string name="widget_echox_lyrics_name">BitFlow Lyrics</string>
     <string name="widget_echox_lyrics_description">Minimal live lyrics pill with album art and Monet theming.</string>
     <string name="widget_lyrics_not_playing">not playing</string>
+    <string name="mini_player_play">Play</string>
+    <string name="mini_player_pause">Pause</string>
+    <string name="mini_player_next">Next track</string>
+    <string name="mini_player_previous">Previous track</string>
+    <string name="mini_player_album_art">Album cover</string>
+    <string name="mini_player_expand_pill">Expand mini player</string>
+    <string name="mini_player_open_now_playing">Open Now Playing</string>
 </resources>

@@ -71,10 +71,10 @@ jobs:
             echo "Using existing debug.keystore."
           elif [ -f debug.keystore.base64 ]; then
             echo "Restoring debug.keystore from debug.keystore.base64..."
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
           elif [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
             echo "Restoring debug.keystore from DEBUG_KEYSTORE_BASE64 secret..."
-            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > debug.keystore
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
           else
             echo "::warning::debug.keystore.base64 not found in repo; generating temporary debug keystore for PR/fork build."
             keytool -genkey -v -keystore debug.keystore \
@@ -82,12 +82,26 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          test -s debug.keystore
+          keytool -list -v -keystore debug.keystore -storepass android | grep -E "Alias name:|SHA1:|SHA256:" || true
 
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Build Debug & Release APKs and Release Bundle
-        run: ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon
+        run: |
+          CI_VERSION_CODE=$((3 + GITHUB_RUN_NUMBER))
+          echo "Building release artifacts with versionCode=$CI_VERSION_CODE"
+          ./gradlew :app:assembleDebug :app:assembleRelease :app:bundleRelease -PversionCode="$CI_VERSION_CODE" --no-daemon
+
+      - name: Verify Release & Debug APK Signatures
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner | head -n 1)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify -v --print-certs app/build/outputs/apk/release/app-release.apk
+            "$APKSIGNER" verify -v --print-certs app/build/outputs/apk/debug/app-debug.apk
+          fi
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4

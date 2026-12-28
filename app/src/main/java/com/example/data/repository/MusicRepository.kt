@@ -167,6 +167,32 @@ class MusicRepository(
         dao.updateTrackMetadata(songId, title, artist, album, albumArtist, genre, customArtUri)
     }
 
+    suspend fun updateFullTrackTags(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String,
+        composer: String,
+        genre: String,
+        year: Int,
+        trackNumber: Int,
+        customArtUri: String?
+    ) = withContext(Dispatchers.IO) {
+        dao.updateFullTrackTags(
+            songId = songId,
+            title = title,
+            artist = artist,
+            album = album,
+            albumArtist = albumArtist,
+            composer = composer,
+            genre = genre,
+            year = year,
+            trackNumber = trackNumber,
+            customArtUri = customArtUri
+        )
+    }
+
     suspend fun createPlaylist(name: String): Long = withContext(Dispatchers.IO) {
         dao.insertPlaylist(PlaylistEntity(name = name.trim()))
     }

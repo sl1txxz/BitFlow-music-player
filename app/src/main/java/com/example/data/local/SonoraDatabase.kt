@@ -169,6 +169,18 @@ abstract class SonoraDatabase : RoomDatabase() {
                     "`limitCount` INTEGER NOT NULL DEFAULT 0, " +
                     "`createdAtMs` INTEGER NOT NULL DEFAULT 0)"
             )
+            ensureColumns(
+                db = db,
+                table = "smart_playlists",
+                columns = listOf(
+                    "matchAll" to "INTEGER NOT NULL DEFAULT 1",
+                    "rulesJson" to "TEXT NOT NULL DEFAULT '[]'",
+                    "sortField" to "TEXT NOT NULL DEFAULT 'DATE_ADDED'",
+                    "sortDescending" to "INTEGER NOT NULL DEFAULT 1",
+                    "limitCount" to "INTEGER NOT NULL DEFAULT 0",
+                    "createdAtMs" to "INTEGER NOT NULL DEFAULT 0"
+                )
+            )
 
             // 6. Cached audio waveforms table (v8)
             db.execSQL(
@@ -179,6 +191,15 @@ abstract class SonoraDatabase : RoomDatabase() {
                     "`peaksBase64` TEXT NOT NULL, " +
                     "`updatedAtMs` INTEGER NOT NULL DEFAULT 0, " +
                     "PRIMARY KEY(`songId`))"
+            )
+            ensureColumns(
+                db = db,
+                table = "waveforms",
+                columns = listOf(
+                    "dateModifiedSec" to "INTEGER NOT NULL DEFAULT 0",
+                    "sizeBytes" to "INTEGER NOT NULL DEFAULT 0",
+                    "updatedAtMs" to "INTEGER NOT NULL DEFAULT 0"
+                )
             )
         }
 

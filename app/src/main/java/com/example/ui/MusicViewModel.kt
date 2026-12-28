@@ -37,6 +37,9 @@ import com.example.ui.components.persistCustomSongCover
 import com.example.ui.components.persistHomeCustomBanner
 import com.example.ui.components.persistHomeUserAvatar
 import com.example.data.preferences.UserPreferences
+import com.example.data.tags.EditableAudioTags
+import com.example.data.tags.TagWriteOutcome
+import com.example.data.tags.TagWriter
 import com.example.player.BackgroundPlaybackHelper
 import com.example.player.DEFAULT_SHAKE_SENSITIVITY
 import com.example.player.EqualizerSpec
@@ -767,6 +770,187 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 fetchLyrics()
             }
             _events.emit("Updated track info: \"$cleanTitle\"")
+        }
+    }
+
+    fun editTrackTags(
+        songId: Long,
+        tags: EditableAudioTags,
+        newCoverUri: Uri? = null,
+        deleteArtwork: Boolean = false,
+        writeToFile: Boolean = true,
+        refetchLyrics: Boolean = true,
+        onResult: (TagWriteOutcome) -> Unit = {}
+    ) {
+        val cleanTitle = tags.title.trim()
+        val cleanArtist = tags.artist.trim().ifBlank { "Unknown Artist" }
+        val cleanAlbum = tags.album.trim().ifBlank { "Unknown Album" }
+        val cleanAlbumArtist = tags.albumArtist.trim()
+        val cleanComposer = tags.composer.trim()
+        val cleanGenre = tags.genre.trim()
+        val parsedYear = tags.year.trim().take(4).toIntOrNull()?.takeIf { it in 1000..2100 } ?: 0
+        val parsedTrack = tags.trackNumber.trim().substringBefore('/').toIntOrNull()?.coerceAtLeast(0) ?: 0
+        if (cleanTitle.isBlank()) {
+            onResult(TagWriteOutcome.Failure("Title cannot be empty."))
+            return
+        }
+
+        viewModelScope.launch {
+            val existingSong = withContext(Dispatchers.IO) {
+                app.database.musicDao().getSongById(songId)
+            }
+            if (existingSong == null) {
+                onResult(TagWriteOutcome.Failure("Track not found in library."))
+                return@launch
+            }
+
+            val resolvedCustomArtUri = when {
+                newCoverUri != null -> {
+                    val saved = persistCustomSongCover(app, songId, newCoverUri)
+                    saved ?: existingSong.customArtUri
+                }
+                deleteArtwork -> {
+                    clearPersistedCustomSongCover(app, songId, existingSong.customArtUri)
+                    null
+                }
+                else -> existingSong.customArtUri
+            }
+
+            var fileOutcome: TagWriteOutcome = TagWriteOutcome.Success(
+                wroteEmbeddedFile = false,
+                message = "Saved tags in BitFlow library"
+            )
+
+            if (writeToFile) {
+                fileOutcome = TagWriter.writeTagsForSong(
+                    context = app,
+                    song = existingSong,
+                    tags = tags.copy(
+                        title = cleanTitle,
+                        artist = cleanArtist,
+                        album = cleanAlbum,
+                        albumArtist = cleanAlbumArtist,
+                        composer = cleanComposer,
+                        genre = cleanGenre
+                    ),
+                    newCoverUri = newCoverUri,
+                    deleteEmbeddedArtwork = deleteArtwork
+                )
+            }
+
+            // If Android 11+ scoped storage permission is required, defer final toast until approval
+            if (fileOutcome is TagWriteOutcome.RequiresWritePermission) {
+                persistFullTagsToLibrary(
+                    songId = songId,
+                    title = cleanTitle,
+                    artist = cleanArtist,
+                    album = cleanAlbum,
+                    albumArtist = cleanAlbumArtist,
+                    composer = cleanComposer,
+                    genre = cleanGenre,
+                    year = parsedYear,
+                    trackNumber = parsedTrack,
+                    customArtUri = resolvedCustomArtUri,
+                    refetchLyrics = refetchLyrics
+                )
+                onResult(fileOutcome)
+                return@launch
+            }
+
+            persistFullTagsToLibrary(
+                songId = songId,
+                title = cleanTitle,
+                artist = cleanArtist,
+                album = cleanAlbum,
+                albumArtist = cleanAlbumArtist,
+                composer = cleanComposer,
+                genre = cleanGenre,
+                year = parsedYear,
+                trackNumber = parsedTrack,
+                customArtUri = resolvedCustomArtUri,
+                refetchLyrics = refetchLyrics
+            )
+
+            when (fileOutcome) {
+                is TagWriteOutcome.Success -> {
+                    val suffix = if (fileOutcome.wroteEmbeddedFile) " (written to file)" else ""
+                    _events.emit("Saved tags for \"$cleanTitle\"$suffix")
+                }
+                is TagWriteOutcome.Failure -> {
+                    _events.emit("Saved in library · ${fileOutcome.message}")
+                }
+                else -> Unit
+            }
+            onResult(fileOutcome)
+        }
+    }
+
+    fun commitPendingTagWrite(
+        pending: TagWriteOutcome.RequiresWritePermission,
+        songId: Long,
+        tags: EditableAudioTags,
+        newCoverUri: Uri?,
+        deleteArtwork: Boolean,
+        refetchLyrics: Boolean
+    ) {
+        viewModelScope.launch {
+            val outcome = TagWriter.commitStagedWrite(app, pending)
+            when (outcome) {
+                is TagWriteOutcome.Success -> _events.emit("Saved tags to \"${tags.title.ifBlank { "audio file" }}\"")
+                is TagWriteOutcome.Failure -> _events.emit(outcome.message)
+                else -> Unit
+            }
+        }
+    }
+
+    private suspend fun persistFullTagsToLibrary(
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String,
+        composer: String,
+        genre: String,
+        year: Int,
+        trackNumber: Int,
+        customArtUri: String?,
+        refetchLyrics: Boolean
+    ) {
+        repository.updateFullTrackTags(
+            songId = songId,
+            title = title,
+            artist = artist,
+            album = album,
+            albumArtist = albumArtist,
+            composer = composer,
+            genre = genre,
+            year = year,
+            trackNumber = trackNumber,
+            customArtUri = customArtUri
+        )
+        playbackController.updateCurrentSongMetadata(
+            songId = songId,
+            title = title,
+            artist = artist,
+            album = album,
+            albumArtist = albumArtist,
+            genre = genre,
+            customArtUri = customArtUri,
+            composer = composer,
+            year = year,
+            trackNumber = trackNumber
+        )
+        _lyricsState.update {
+            it.copy(
+                songId = songId,
+                queryTitle = title,
+                queryArtist = cleanArtistName(artist),
+                lyricsContent = null,
+                errorMessage = null
+            )
+        }
+        if (refetchLyrics) {
+            fetchLyrics()
         }
     }
 
