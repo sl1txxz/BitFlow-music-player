@@ -10,8 +10,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -1221,14 +1223,21 @@ fun SonoraApp(viewModel: MusicViewModel) {
                             ) {
                                 val miniPlayerBottomPad by animateDpAsState(
                                     targetValue = if (isBottomNavVisible) 0.dp else 10.dp,
-                                    animationSpec = ExpressiveMotion.snappySpatialSpec(reducedMotion),
+                                    animationSpec = if (reducedMotion) {
+                                        snap()
+                                    } else {
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    },
                                     label = "miniPlayerBottomPad"
                                 )
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 14.dp)
-                                        .padding(bottom = miniPlayerBottomPad)
+                                        .padding(bottom = miniPlayerBottomPad.coerceAtLeast(0.dp))
                                 ) {
                                     if (uiState.miniPlayerStyle == MiniPlayerStyle.EXTERA) {
                                         ExteraMiniPlayerBar(

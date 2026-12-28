@@ -243,7 +243,11 @@ internal fun ExpressivePlusNowPlayingContent(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = artTopPad, start = artHorizontalPad, end = artHorizontalPad)
+                .padding(
+                    top = artTopPad.coerceAtLeast(0.dp),
+                    start = artHorizontalPad.coerceAtLeast(0.dp),
+                    end = artHorizontalPad.coerceAtLeast(0.dp)
+                )
                 .height(artHeight)
                 .graphicsLayer {
                     translationX = maxShiftX.toPx() * safeHAlign
